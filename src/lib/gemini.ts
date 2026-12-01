@@ -7,7 +7,7 @@ export function getGeminiClient(): GoogleGenAI {
       "Gemini API key is not configured. Set GEMINI_API_KEY or AI_API_KEY in your .env file."
     );
   }
-  return new GoogleGenAI({ apiKey });
+  return new GoogleGenAI({ apiKey, apiVersion: "v1beta" });
 }
 
 export const DEFAULT_GEMINI_MODEL =

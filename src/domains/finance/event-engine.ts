@@ -147,6 +147,21 @@ export async function processAccountingEvent(payload: AccountingEventPayload) {
         } else if (line.sourceReferenceId === "ACCOUNTS_RECEIVABLE") {
           autoAccount = orgAccounts.find(a => a.code === "1210" || a.code === "AR-CTRL" || a.name.toLowerCase().includes("receivable"))
             || orgAccounts.find(a => a.category === "ASSET");
+        } else if (line.sourceReferenceId === "SALARY_EXPENSE") {
+          autoAccount = orgAccounts.find(a => {
+            const n = a.name.toLowerCase();
+            return (n.includes("salary") || n.includes("wages") || n.includes("payroll")) && a.category === "EXPENSE";
+          }) || orgAccounts.find(a => a.category === "EXPENSE");
+        } else if (line.sourceReferenceId === "SALARY_PAYABLE") {
+          autoAccount = orgAccounts.find(a => {
+            const n = a.name.toLowerCase();
+            return (n.includes("salary") || n.includes("wages") || n.includes("payroll")) && a.category === "LIABILITY";
+          }) || orgAccounts.find(a => a.category === "LIABILITY");
+        } else if (line.sourceReferenceId === "STATUTORY_PAYABLE") {
+          autoAccount = orgAccounts.find(a => {
+            const n = a.name.toLowerCase();
+            return (n.includes("statutory") || n.includes("pf") || n.includes("esi") || n.includes("tds")) && a.category === "LIABILITY";
+          }) || orgAccounts.find(a => a.category === "LIABILITY");
         }
 
         if (autoAccount) {

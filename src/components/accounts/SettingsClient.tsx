@@ -24,6 +24,9 @@ export function AccountsSettingsClient() {
     { sourceModule: "SYSTEM", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "INTER_BRANCH_PAYABLE", label: "Inter-Branch Payable", helper: "Liability account for inter-branch balancing" },
     { sourceModule: "SALES", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "CASH_SHORTAGE_EXPENSE", label: "EOD Cash Shortage", helper: "Expense account when drawer cash is less than billings" },
     { sourceModule: "SALES", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "CASH_OVERAGE_REVENUE", label: "EOD Cash Overage", helper: "Revenue account when drawer cash exceeds billings" },
+    { sourceModule: "PAYROLL", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "SALARY_EXPENSE", label: "Salary & Wages Expense", helper: "Debits gross salary expense when payroll is processed" },
+    { sourceModule: "PAYROLL", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "SALARY_PAYABLE", label: "Salary Payable", helper: "Credits net salary payable to employees" },
+    { sourceModule: "PAYROLL", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "STATUTORY_PAYABLE", label: "Statutory Deductions Payable", helper: "Credits EPF, ESI, PT, and other statutory deductions" },
   ];
 
   // Payment Method Tender Mappings
