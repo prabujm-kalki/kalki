@@ -9,7 +9,7 @@ import { headers } from "next/headers";
 import { getSessionContext } from "@/domains/session/service";
 import { processAccountingEvent } from "@/domains/finance/event-engine";
 
-export async function generateDraftPayroll(frequency: string, startDate: string, endDate: string) {
+export async function generateDraftPayroll(organizationId: string, locationId: string, frequency: string, startDate: string, endDate: string) {
   try {
     const configs = await db
       .select({
@@ -21,6 +21,8 @@ export async function generateDraftPayroll(frequency: string, startDate: string,
       .innerJoin(employees, eq(employeeSalaryStructures.employeeId, employees.id))
       .innerJoin(people, eq(employees.personId, people.id))
       .where(and(
+        eq(employees.organizationId, organizationId),
+        eq(employees.locationId, locationId),
         eq(employeeSalaryStructures.payBasis, frequency),
         eq(employeeSalaryStructures.isActive, true),
         inArray(employees.status, ["ACTIVE"])

@@ -346,8 +346,11 @@ export default function ReportsClient({
                 anomalies.push("MISSING OUT PUNCH");
                 status = "ABSENT";
               }
+            } else if (!pi) {
+              anomalies.push(po ? "MISSING IN PUNCH" : "NO PUNCH");
+              status = "ABSENT";
             } else {
-              anomalies.push(pi ? "NO SHIFT ASSIGNED" : "NO PUNCH");
+              anomalies.push("NO SHIFT ASSIGNED");
               if (!po) {
                 anomalies.push("MISSING OUT PUNCH");
                 status = "ABSENT";
@@ -681,8 +684,11 @@ export default function ReportsClient({
               anomalies.push("MISSING OUT PUNCH");
               status = "ABSENT";
             }
+          } else if (!pi) {
+            anomalies.push(po ? "MISSING IN PUNCH" : "NO PUNCH");
+            status = "ABSENT";
           } else {
-            anomalies.push(pi ? "NO SHIFT" : "NO PUNCH");
+            anomalies.push("NO SHIFT");
             if (!po) {
               anomalies.push("MISSING OUT PUNCH");
               status = "ABSENT";
@@ -1383,8 +1389,11 @@ export default function ReportsClient({
                               anomalies.push("MISSING OUT PUNCH");
                               status = "ABSENT";
                             }
+                          } else if (!pi) {
+                            anomalies.push(po ? "MISSING IN PUNCH" : "NO PUNCH");
+                            status = "ABSENT";
                           } else {
-                            anomalies.push(pi ? "NO SHIFT ASSIGNED" : "NO PUNCH");
+                            anomalies.push("NO SHIFT ASSIGNED");
                             if (!po) {
                               anomalies.push("MISSING OUT PUNCH");
                               status = "ABSENT";

@@ -270,7 +270,13 @@ export function PayrollProcessingTab() {
       return;
     }
 
-    const res = await generateDraftPayroll(frequency, start, end);
+    if (!organizationId || !selected?.locationId) {
+      setErrors(["Please select an organization and location."]);
+      setLoading(false);
+      return;
+    }
+
+    const res = await generateDraftPayroll(organizationId, selected.locationId, frequency, start, end);
     if (res.success) {
       setResults(res.data || []);
       if (res.errors && res.errors.length > 0) {
