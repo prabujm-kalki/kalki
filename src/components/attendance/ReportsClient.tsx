@@ -89,6 +89,19 @@ function isEmployeeActiveOnDate(
   return emp.status === "ACTIVE" || !emp.status;
 }
 
+/** Returns true when a date is in the future or today before the employee's shift start time. */
+function isShiftNotStartedYet(dateStr: string, emp: any): boolean {
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  if (dateStr > todayStr) return true;
+  if (dateStr < todayStr) return false;
+  if (!emp?.shiftStartTime) return false;
+  const [hh = "0", mm = "0", ss = "0"] = String(emp.shiftStartTime).split(":");
+  const shiftStart = new Date(now);
+  shiftStart.setHours(parseInt(hh, 10), parseInt(mm, 10), parseInt(ss, 10), 0);
+  return now.getTime() < shiftStart.getTime();
+}
+
 export default function ReportsClient({ 
   departments, 
   roles, 
@@ -397,7 +410,7 @@ export default function ReportsClient({
 
             const dayPunches = reportData.filter(r => r.employeeId === emp.id && new Date(r.punchTimestamp).toISOString().split("T")[0] === d);
             if (dayPunches.length === 0) {
-              if (!isEmployeeActiveOnDate(emp, d, statusHistories)) {
+              if (!isEmployeeActiveOnDate(emp, d, statusHistories) || isShiftNotStartedYet(d, emp)) {
                 return;
               }
               absentCount++;
@@ -893,7 +906,7 @@ export default function ReportsClient({
             (r) => r.employeeId === emp.id && new Date(r.punchTimestamp).toISOString().split("T")[0] === d
           );
           if (dayPunches.length === 0) {
-            if (!isEmployeeActiveOnDate(emp, d, statusHistories)) {
+            if (!isEmployeeActiveOnDate(emp, d, statusHistories) || isShiftNotStartedYet(d, emp)) {
               return;
             }
             absentCount++;
@@ -1132,7 +1145,7 @@ export default function ReportsClient({
             }
             const dayPunches = reportData.filter(r => r.employeeId === emp.id && new Date(r.punchTimestamp).toISOString().split("T")[0] === d);
             if (dayPunches.length === 0) {
-              if (isEmployeeActiveOnDate(emp, d, statusHistories)) {
+              if (isEmployeeActiveOnDate(emp, d, statusHistories) && !isShiftNotStartedYet(d, emp)) {
                 hasAbsent = true;
               }
               return;
@@ -1325,6 +1338,25 @@ export default function ReportsClient({
                           const dayPunches = reportData.filter(r => r.employeeId === emp.id && new Date(r.punchTimestamp).toISOString().split("T")[0] === d);
                           
                           if (dayPunches.length === 0) {
+                            if (isShiftNotStartedYet(d, emp)) {
+                              return (
+                                <tr key={d} style={{ backgroundColor: "#f8fafc" }}>
+                                  <td style={{ fontWeight: 500 }}>{d}</td>
+                                  <td>-</td>
+                                  <td>-</td>
+                                  <td>-</td>
+                                  <td>-</td>
+                                  <td>
+                                    <div style={{ display: "flex", flexDirection: "column", gap: "0.2rem" }}>
+                                      <span style={{ color: "#475569", fontWeight: 600 }}>SHIFT NOT STARTED</span>
+                                      <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
+                                        {emp.shiftStartTime ? `Starts at ${String(emp.shiftStartTime).slice(0, 5)}` : "Scheduled later"}
+                                      </span>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            }
                             return (
                               <tr key={d} style={{ backgroundColor: "#fff5f5" }}>
                                 <td style={{ fontWeight: 500 }}>{d}</td>
@@ -1482,7 +1514,7 @@ export default function ReportsClient({
 
                     const dayPunches = reportData.filter(r => r.employeeId === emp.id && new Date(r.punchTimestamp).toISOString().split("T")[0] === d);
                     if (dayPunches.length === 0) {
-                      if (!isEmployeeActiveOnDate(emp, d, statusHistories)) {
+                      if (!isEmployeeActiveOnDate(emp, d, statusHistories) || isShiftNotStartedYet(d, emp)) {
                         return;
                       }
                       absentCount++;
