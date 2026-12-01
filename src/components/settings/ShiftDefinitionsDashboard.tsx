@@ -27,6 +27,8 @@ export function ShiftDefinitionsDashboard() {
     minHoursHalfDay: "4.00",
     minHoursFullDay: "8.00",
     restBreakMinutes: 60,
+    autoPunchOutEnabled: false,
+    autoPunchOutTime: "18:30:00",
     isActive: true
   };
 
@@ -69,6 +71,8 @@ export function ShiftDefinitionsDashboard() {
       minHoursHalfDay: shift.minHoursHalfDay ?? "4.00",
       minHoursFullDay: shift.minHoursFullDay ?? "8.00",
       restBreakMinutes: shift.restBreakMinutes ?? 60,
+      autoPunchOutEnabled: shift.autoPunchOutEnabled ?? false,
+      autoPunchOutTime: shift.autoPunchOutTime ?? shift.endTime ?? "18:30:00",
       isActive: shift.isActive ?? true
     });
     setError("");
@@ -178,6 +182,11 @@ export function ShiftDefinitionsDashboard() {
                     <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "2px" }}>
                       Break: {shift.restBreakMinutes ?? 60}m
                     </div>
+                    {shift.autoPunchOutEnabled && shift.autoPunchOutTime && (
+                      <div style={{ fontSize: "0.72rem", color: "#0369a1", backgroundColor: "#e0f2fe", padding: "2px 6px", borderRadius: "4px", display: "inline-block", marginTop: "4px", fontWeight: 600 }}>
+                        Auto Out: {shift.autoPunchOutTime.slice(0, 5)}
+                      </div>
+                    )}
                   </td>
                   <td style={{ padding: "16px 20px", verticalAlign: "middle" }}>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", backgroundColor: "#fef3c7", color: "#92400e", padding: "4px 10px", borderRadius: "12px", fontSize: "0.75rem", fontWeight: 600 }}>
@@ -426,6 +435,41 @@ export function ShiftDefinitionsDashboard() {
                       </select>
                     </div>
                   </div>
+                </div>
+
+                {/* Section 5: Auto Punch-Out */}
+                <div style={{ padding: "1rem", borderRadius: "8px", border: "1px solid #e2e8f0", backgroundColor: "#f8fafc" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem" }}>
+                    <div>
+                      <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "#0f172a" }}>
+                        Auto Punch-Out
+                      </div>
+                      <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "2px" }}>
+                        Automatically punch out employees in this shift who have punched in but not manually punched out by the configured time.
+                      </div>
+                    </div>
+                    <select
+                      className="kalki-select"
+                      style={{ width: "130px", flexShrink: 0 }}
+                      value={formData.autoPunchOutEnabled ? "true" : "false"}
+                      onChange={e => setFormData({ ...formData, autoPunchOutEnabled: e.target.value === "true" })}
+                    >
+                      <option value="false">Disabled</option>
+                      <option value="true">Enabled</option>
+                    </select>
+                  </div>
+                  {formData.autoPunchOutEnabled && (
+                    <div className="kalki-field" style={{ margin: "0.75rem 0 0 0", maxWidth: "220px" }}>
+                      <label className="kalki-label">Auto Punch-Out Time</label>
+                      <input
+                        required
+                        type="time"
+                        className="kalki-input"
+                        value={formData.autoPunchOutTime ? formData.autoPunchOutTime.slice(0, 5) : ""}
+                        onChange={e => setFormData({ ...formData, autoPunchOutTime: e.target.value.length === 5 ? `${e.target.value}:00` : e.target.value })}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
 

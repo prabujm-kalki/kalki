@@ -42,6 +42,16 @@ cron.schedule("* * * * *", async () => {
   } catch (error) {
     logError("Routine Purchase Tasks Generator", error);
   }
+
+  try {
+    const { runAutoPunchOut } = await import("../domains/attendance/autoPunchOutService");
+    const result = await runAutoPunchOut();
+    if (result.success && result.punchedOutCount > 0) {
+      console.log(`[CRON] Auto punched out ${result.punchedOutCount} employee(s).`);
+    }
+  } catch (error) {
+    logError("Auto Punch-Out Scheduler", error);
+  }
 });
 
 // 0.2 Hourly Task Engine Check for Daily Stock Assessment

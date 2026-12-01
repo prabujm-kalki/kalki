@@ -34,6 +34,8 @@ export async function saveShift(payload: {
   minHoursHalfDay: string;
   minHoursFullDay: string;
   restBreakMinutes: number;
+  autoPunchOutEnabled?: boolean;
+  autoPunchOutTime?: string | null;
   isActive: boolean;
 }) {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -54,6 +56,8 @@ export async function saveShift(payload: {
         minHoursHalfDay: payload.minHoursHalfDay,
         minHoursFullDay: payload.minHoursFullDay,
         restBreakMinutes: payload.restBreakMinutes,
+        autoPunchOutEnabled: payload.autoPunchOutEnabled ?? false,
+        autoPunchOutTime: payload.autoPunchOutEnabled ? (payload.autoPunchOutTime || null) : null,
         isActive: payload.isActive,
         updatedAt: new Date()
       })
@@ -73,6 +77,8 @@ export async function saveShift(payload: {
       minHoursHalfDay: payload.minHoursHalfDay,
       minHoursFullDay: payload.minHoursFullDay,
       restBreakMinutes: payload.restBreakMinutes,
+      autoPunchOutEnabled: payload.autoPunchOutEnabled ?? false,
+      autoPunchOutTime: payload.autoPunchOutEnabled ? (payload.autoPunchOutTime || null) : null,
       isActive: payload.isActive
     });
   }

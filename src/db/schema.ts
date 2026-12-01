@@ -2678,6 +2678,8 @@ export const shiftDefinitions = pgTable("shift_definitions", {
     .notNull(),
   restBreakMinutes: integer("rest_break_minutes").default(60).notNull(),
   isCrossMidnight: boolean("is_cross_midnight").default(false).notNull(),
+  autoPunchOutEnabled: boolean("auto_punch_out_enabled").default(false).notNull(),
+  autoPunchOutTime: time("auto_punch_out_time"),
   isActive: boolean("is_active").default(true).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()

@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 
 export default function RegularizationApprovalList({ requests }: { requests: any[] }) {
   const router = useRouter();
+  const [items, setItems] = useState<any[]>(requests);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [isMounted, setIsMounted] = useState(false);
 
@@ -14,7 +15,11 @@ export default function RegularizationApprovalList({ requests }: { requests: any
     setIsMounted(true);
   }, []);
 
-  if (!requests.length) {
+  useEffect(() => {
+    setItems(requests);
+  }, [requests]);
+
+  if (!items.length) {
     return (
       <div className="att-card" style={{ padding: "3rem", textAlign: "center", color: "var(--att-text-muted)" }}>
         No pending regularization requests.
@@ -23,11 +28,15 @@ export default function RegularizationApprovalList({ requests }: { requests: any
   }
 
   async function handleAction(id: string, action: "APPROVE" | "REJECT") {
+    if (processingId) return;
     setProcessingId(id);
     try {
       const res = await processRegularizationRequest(id, action);
       if (res.success) {
+        setItems(prev => prev.filter(r => r.id !== id));
         router.refresh();
+      } else {
+        alert(res.error || "Failed to process request");
       }
     } catch (err: any) {
       alert(err.message || "Failed to process request");
@@ -55,7 +64,7 @@ export default function RegularizationApprovalList({ requests }: { requests: any
             </tr>
           </thead>
           <tbody>
-            {requests.map(req => (
+            {items.map(req => (
               <tr key={req.id} style={{ borderBottom: "1px solid var(--att-border)", opacity: processingId === req.id ? 0.5 : 1 }}>
                 <td style={{ padding: "1rem 1.5rem" }}>
                   <div style={{ fontWeight: 500 }}>{req.employeeName}</div>
@@ -79,7 +88,7 @@ export default function RegularizationApprovalList({ requests }: { requests: any
                   <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end" }}>
                     <button 
                       onClick={() => handleAction(req.id, "APPROVE")}
-                      disabled={processingId === req.id}
+                      disabled={processingId !== null}
                       className="att-button" 
                       style={{ padding: "0.5rem 1rem", background: "var(--att-success)", color: "#fff", display: "flex", alignItems: "center", gap: "0.25rem" }}
                     >
@@ -87,7 +96,7 @@ export default function RegularizationApprovalList({ requests }: { requests: any
                     </button>
                     <button 
                       onClick={() => handleAction(req.id, "REJECT")}
-                      disabled={processingId === req.id}
+                      disabled={processingId !== null}
                       className="att-button" 
                       style={{ padding: "0.5rem 1rem", background: "var(--att-destructive)", color: "#fff", display: "flex", alignItems: "center", gap: "0.25rem" }}
                     >

@@ -130,57 +130,63 @@ export async function getMissingPunchTypesForDate(date: string, organizationId: 
 }
 
 export async function processRegularizationRequest(requestId: string, action: "APPROVE" | "REJECT") {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session?.user?.id) throw new Error("Unauthorized");
-  
-  const context = await getSessionContext(session.user);
-  
-  const requests = await db.select().from(attendanceRegularizationRequests).where(eq(attendanceRegularizationRequests.id, requestId));
-  const req = requests[0];
-  if (!req) throw new Error("Request not found");
+  try {
+    const session = await auth.api.getSession({ headers: await headers() });
+    if (!session?.user?.id) return { success: false, error: "Unauthorized" };
+    
+    const context = await getSessionContext(session.user);
+    
+    const requests = await db.select().from(attendanceRegularizationRequests).where(eq(attendanceRegularizationRequests.id, requestId));
+    const req = requests[0];
+    if (!req) return { success: false, error: "Request not found" };
+    if (req.status !== "PENDING") return { success: true };
 
-  const scope = context.scopes.find(s => s.organizationId === req.organizationId && s.locationId === req.locationId);
-  if (!scope) throw new Error("Forbidden");
-  
-  // Basic RBAC: owner or manager
-  if (!context.isOwner) {
-    const hasApprovalsAccess = scope.permissions.includes("attendance.approvals:execute");
-    if (!hasApprovalsAccess) throw new Error("Forbidden: Missing approvals permission");
-  }
+    const scope = context.scopes.find(s => s.organizationId === req.organizationId && s.locationId === req.locationId);
+    if (!scope) return { success: false, error: "Forbidden" };
+    
+    // Basic RBAC: owner or manager
+    if (!context.isOwner) {
+      const hasApprovalsAccess = scope.permissions.includes("attendance.approvals:execute");
+      if (!hasApprovalsAccess) return { success: false, error: "Forbidden: Missing approvals permission" };
+    }
 
-  const managerRecords = await db.select().from(employees).where(
-    and(eq(employees.userId, session.user.id), eq(employees.organizationId, req.organizationId))
-  );
-  const managerId = managerRecords[0]?.id;
+    const managerRecords = await db.select().from(employees).where(
+      and(eq(employees.userId, session.user.id), eq(employees.organizationId, req.organizationId))
+    );
+    const managerId = managerRecords[0]?.id;
 
-  if (action === "REJECT") {
-    await db.update(attendanceRegularizationRequests)
-      .set({ status: "REJECTED", approvedBy: managerId })
-      .where(eq(attendanceRegularizationRequests.id, requestId));
-    return { success: true };
-  }
+    if (action === "REJECT") {
+      await db.update(attendanceRegularizationRequests)
+        .set({ status: "REJECTED", approvedBy: managerId })
+        .where(eq(attendanceRegularizationRequests.id, requestId));
+      return { success: true };
+    }
 
-  // If APPROVE
-  await db.transaction(async (tx) => {
-    await tx.update(attendanceRegularizationRequests)
-      .set({ status: "APPROVED", approvedBy: managerId })
-      .where(eq(attendanceRegularizationRequests.id, requestId));
+    // If APPROVE
+    await db.transaction(async (tx) => {
+      await tx.update(attendanceRegularizationRequests)
+        .set({ status: "APPROVED", approvedBy: managerId })
+        .where(eq(attendanceRegularizationRequests.id, requestId));
 
-    // Fetch employee to get biometricId
-    const emps = await tx.select().from(employees).where(eq(employees.id, req.employeeId));
-    const emp = emps[0];
+      // Fetch employee to get biometricId
+      const emps = await tx.select().from(employees).where(eq(employees.id, req.employeeId));
+      const emp = emps[0];
 
-    await tx.insert(rawBiometricPunches).values({
-      organizationId: req.organizationId,
-      locationId: req.locationId,
-      employeeId: req.employeeId,
-      biometricId: emp?.biometricId || req.employeeId,
-      punchTimestamp: req.requestedTime,
-      punchType: req.requestedPunchType,
-      sourceType: "MANUAL_REGULARIZATION",
-      machineId: "SYSTEM",
+      await tx.insert(rawBiometricPunches).values({
+        organizationId: req.organizationId,
+        locationId: req.locationId,
+        employeeId: req.employeeId,
+        biometricId: emp?.biometricId || req.employeeId,
+        punchTimestamp: req.requestedTime,
+        punchType: req.requestedPunchType,
+        sourceType: "MANUAL_REGULARIZATION",
+        machineId: "SYSTEM",
+      });
     });
-  });
 
-  return { success: true };
+    return { success: true };
+  } catch (err: any) {
+    console.error("processRegularizationRequest error:", err);
+    return { success: false, error: err?.message || "Failed to process regularization request" };
+  }
 }
