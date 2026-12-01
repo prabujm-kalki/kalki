@@ -106,6 +106,7 @@ export async function calculateEmployeePayroll(
   const components = await db
     .select({
       id: employeeSalaryStructureComponents.id,
+      componentId: salaryComponents.id,
       amount: employeeSalaryStructureComponents.amount,
       type: salaryComponents.type,
       name: salaryComponents.name,
@@ -166,7 +167,7 @@ export async function calculateEmployeePayroll(
     const proRatedAmount = Number(c.amount) * multiplier;
     const rounded = Math.round(proRatedAmount * 100) / 100;
     gross += rounded;
-    generatedComponents.push({ componentId: c.id, componentName: c.name, type: c.type, amount: rounded });
+    generatedComponents.push({ componentId: c.componentId, componentName: c.name, type: c.type, amount: rounded });
   });
 
   // 4. Loans & Advances Stub
@@ -201,7 +202,7 @@ export async function calculateEmployeePayroll(
   if (pt > 0) generatedComponents.push({ componentName: "Professional Tax", type: "DEDUCTION", amount: Math.round(pt * 100) / 100 });
   
   components.filter(d => d.type === "DEDUCTION").forEach(d => {
-    generatedComponents.push({ componentId: d.id, componentName: d.name, type: d.type, amount: Number(d.amount) });
+    generatedComponents.push({ componentId: d.componentId, componentName: d.name, type: d.type, amount: Number(d.amount) });
   });
   if (loansAndAdvances > 0) generatedComponents.push({ componentName: "Loans & Advances", type: "DEDUCTION", amount: loansAndAdvances });
 
