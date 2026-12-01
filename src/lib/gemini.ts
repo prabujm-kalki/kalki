@@ -1,0 +1,14 @@
+import { GoogleGenAI } from "@google/genai";
+
+export function getGeminiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY || process.env.AI_API_KEY;
+  if (!apiKey) {
+    throw new Error(
+      "Gemini API key is not configured. Set GEMINI_API_KEY or AI_API_KEY in your .env file."
+    );
+  }
+  return new GoogleGenAI({ apiKey });
+}
+
+export const DEFAULT_GEMINI_MODEL =
+  process.env.AI_MODEL || "gemini-4-hydrogen";

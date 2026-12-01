@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle, FileText, X } from "lucide-react";
+import { CheckCircle, FileText, Sparkles, X } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { InvoiceScannerModal } from "@/components/ai/InvoiceScannerModal";
 
 export function BillsQueue({ initialPos }: { initialPos: any[] }) {
   const [pos, setPos] = useState(initialPos);
@@ -10,6 +11,7 @@ export function BillsQueue({ initialPos }: { initialPos: any[] }) {
   const [viewingPo, setViewingPo] = useState<any | null>(null);
   const [poLines, setPoLines] = useState<any[]>([]);
   const [loadingLines, setLoadingLines] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const router = useRouter();
 
   const formatCurrency = (val: any) => {
@@ -83,6 +85,29 @@ export function BillsQueue({ initialPos }: { initialPos: any[] }) {
 
   return (
     <>
+      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "0.75rem" }}>
+        <button
+          type="button"
+          onClick={() => setScannerOpen(true)}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "0.45rem",
+            padding: "0.5rem 0.9rem",
+            borderRadius: "0.375rem",
+            border: "1px solid #bfdbfe",
+            backgroundColor: "#eff6ff",
+            color: "#1d4ed8",
+            fontWeight: 600,
+            fontSize: "0.875rem",
+            cursor: "pointer",
+          }}
+        >
+          <Sparkles size={16} />
+          Scan Invoice (AI)
+        </button>
+      </div>
+      <InvoiceScannerModal isOpen={scannerOpen} onClose={() => setScannerOpen(false)} />
       <div className="card" style={{ backgroundColor: 'white', borderRadius: '0.5rem', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
           <thead>
