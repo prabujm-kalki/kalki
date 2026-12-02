@@ -47,7 +47,8 @@ function AppShellContent({ children }: { children: ReactNode }) {
       if (cancelled) return;
       if ("status" in caught && caught.status === 401) {
         authClient.signOut().finally(() => {
-          window.location.href = `/login?next=${encodeURIComponent(`${pathname}?${searchParams.toString()}`)}`;
+          const next = `${window.location.pathname}${window.location.search}`;
+          window.location.href = `/login?next=${encodeURIComponent(next)}`;
         });
         return;
       }
@@ -56,7 +57,7 @@ function AppShellContent({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [pathname, router, searchParams]);
+  }, []);
 
   // Initialize Native Push Notifications & Capgo OTA Updater when on native device
   useEffect(() => {
