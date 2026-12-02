@@ -23,9 +23,18 @@ async function requireFeedbackPermission(permission: FeedbackPermission) {
   if (!user) {
     throw new Error("Unauthorized");
   }
-  const grants = await loadAuthorizationGrants(user.id);
-  const perms: string[] = (grants as { permissions?: string[] })?.permissions ?? [];
-  const isSuper = (user as { role?: string }).role === "SUPER_ADMIN" || (grants as { isSuperAdmin?: boolean })?.isSuperAdmin;
+  const grants = (await loadAuthorizationGrants(user.id)) as {
+    permissions?: string[];
+    isSuperAdmin?: boolean;
+    isAdmin?: boolean;
+  };
+  const perms: string[] = grants?.permissions ?? [];
+  const isSuper =
+    (user as { role?: string }).role === "SUPER_ADMIN" ||
+    (user as { role?: string }).role === "ADMIN" ||
+    grants?.isSuperAdmin ||
+    grants?.isAdmin ||
+    perms.includes("*");
   if (!isSuper && !perms.includes(permission) && !perms.includes("crm.feedback.manage")) {
     throw new Error(`Forbidden: missing permission ${permission}`);
   }
