@@ -23,19 +23,14 @@ async function requireFeedbackPermission(permission: FeedbackPermission) {
   if (!user) {
     throw new Error("Unauthorized");
   }
-  const grants = (await loadAuthorizationGrants(user.id)) as {
-    permissions?: string[];
-    isSuperAdmin?: boolean;
-    isAdmin?: boolean;
-  };
-  const perms: string[] = grants?.permissions ?? [];
-  const isSuper =
-    (user as { role?: string }).role === "SUPER_ADMIN" ||
-    (user as { role?: string }).role === "ADMIN" ||
-    grants?.isSuperAdmin ||
-    grants?.isAdmin ||
-    perms.includes("*");
-  if (!isSuper && !perms.includes(permission) && !perms.includes("crm.feedback.manage")) {
+  const grants = await loadAuthorizationGrants(user.id);
+  if (grants.isOwner) {
+    return user;
+  }
+  const orgPerms = grants.organizationPermissions.map((p: { permissionCode?: string; code?: string }) => p.permissionCode || p.code || "");
+  const locPerms = grants.locationPermissions.map((p: { permissionCode?: string; code?: string }) => p.permissionCode || p.code || "");
+  const allPerms = new Set([...orgPerms, ...locPerms]);
+  if (!allPerms.has(permission) && !allPerms.has("crm.feedback.manage")) {
     throw new Error(`Forbidden: missing permission ${permission}`);
   }
   return user;
