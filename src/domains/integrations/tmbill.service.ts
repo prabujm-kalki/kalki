@@ -21,6 +21,7 @@ import { eq, and, sql, inArray, gte, lte } from "drizzle-orm";
 import { posChannelMappings } from "@/db/schema";
 import { randomUUID } from "crypto";
 import { evaluateSalesConversionForCustomer } from "@/domains/marketing/attributionService";
+import { enqueueInvoiceForFeedback } from "@/domains/crm/feedback-sync.service";
 
 const TMBILL_BASE_URL = "https://api.tmbill.com/tp/v1";
 
@@ -422,6 +423,26 @@ export class TMBillService {
           tmbillRawData: order.rawData,
           createdUserId: userId
         });
+
+        try {
+          await enqueueInvoiceForFeedback(
+            {
+              organizationId: this.organizationId,
+              locationId: order.locationId || this.organizationId,
+              salesInvoiceId: invoiceId,
+              customerId,
+              customerName,
+              customerPhone,
+              invoiceDate: order.orderDateTime || new Date(),
+              invoiceNumber: "TM-" + String(order.tmbillOrderId),
+              orderCategory: "DINE_IN",
+              grandTotal: order.orderTotal || 0,
+            },
+            tx
+          );
+        } catch (feedbackErr) {
+          console.error("Feedback auto-enqueue failed for invoice", invoiceId, feedbackErr);
+        }
 
         // Generate receipt if PAID
         if (paymentStatus === "PAID") {

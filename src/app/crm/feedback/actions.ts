@@ -15,6 +15,7 @@ import {
 import { requireAuthenticatedUser, loadAuthorizationGrants } from "@/lib/authorization";
 import { eq, and, desc, gte, lte, lt, gt, inArray, isNull, sql, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { syncFeedbackBillsFromStartDate } from "@/domains/crm/feedback-sync.service";
 
 export type FeedbackPermission = "crm.feedback.execute" | "crm.feedback.manage";
 
@@ -175,95 +176,9 @@ export async function saveFeedbackConfig(input: {
 
 export async function syncFeedbackQueue(organizationId: string, locationId: string) {
   await requireFeedbackPermission("crm.feedback.execute");
-  const cfg = await getFeedbackConfig(organizationId, locationId);
-
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayStr = yesterday.toISOString().slice(0, 10);
-  const dayStart = new Date(`${yesterdayStr}T00:00:00.000Z`);
-  const dayEnd = new Date(`${yesterdayStr}T23:59:59.999Z`);
-
-  const cooldownCutoff = new Date();
-  cooldownCutoff.setDate(cooldownCutoff.getDate() - cfg.cooldownDays);
-
-  // Pull yesterday's invoices for this location joined with customer phone
-  const invoices = await db
-    .select({
-      id: salesInvoices.id,
-      customerId: salesInvoices.customerId,
-      customerName: salesInvoices.customerName,
-      customerPhone: customers.phone,
-      invoiceNumber: salesInvoices.invoiceNumber,
-      orderCategory: salesInvoices.orderCategory,
-      grandTotal: salesInvoices.grandTotal,
-    })
-    .from(salesInvoices)
-    .leftJoin(customers, eq(salesInvoices.customerId, customers.id))
-    .where(
-      and(
-        eq(salesInvoices.organizationId, organizationId),
-        eq(salesInvoices.locationId, locationId),
-        gte(salesInvoices.invoiceDate, dayStart),
-        lte(salesInvoices.invoiceDate, dayEnd)
-      )
-    )
-    .orderBy(desc(salesInvoices.grandTotal));
-
-  // Deduplicate by normalized phone (keep highest grandTotal since ordered DESC)
-  const phoneMap = new Map<string, typeof invoices[number]>();
-  for (const inv of invoices) {
-    const phone = normalizePhone(inv.customerPhone);
-    if (!phone) continue;
-    if (!phoneMap.has(phone)) {
-      phoneMap.set(phone, inv);
-    }
-  }
-
-  if (phoneMap.size === 0) {
-    return { queued: 0 };
-  }
-
-  const phones = Array.from(phoneMap.keys());
-
-  // Check recent calls within cooldown or DND
-  const recentOrDnd = await db
-    .select({ customerPhone: feedbackCalls.customerPhone, status: feedbackCalls.status })
-    .from(feedbackCalls)
-    .where(
-      and(
-        eq(feedbackCalls.organizationId, organizationId),
-        inArray(feedbackCalls.customerPhone, phones),
-        or(eq(feedbackCalls.status, "DND"), gte(feedbackCalls.createdAt, cooldownCutoff))
-      )
-    );
-  const blockedPhones = new Set(recentOrDnd.map((r) => r.customerPhone));
-
-  let queued = 0;
-  for (const [phone, inv] of phoneMap.entries()) {
-    if (blockedPhones.has(phone)) continue;
-    const inserted = await db
-      .insert(feedbackCalls)
-      .values({
-        organizationId,
-        locationId,
-        salesInvoiceId: inv.id,
-        customerId: inv.customerId,
-        customerName: inv.customerName || "Guest",
-        customerPhone: phone,
-        billDate: yesterdayStr,
-        billNumber: inv.invoiceNumber,
-        orderCategory: (inv.orderCategory || "DINE_IN").toUpperCase(),
-        billAmount: String(inv.grandTotal ?? "0.00"),
-        status: "PENDING",
-      })
-      .onConflictDoNothing({ target: feedbackCalls.salesInvoiceId })
-      .returning({ id: feedbackCalls.id });
-
-    if (inserted.length > 0) queued++;
-  }
-
+  const res = await syncFeedbackBillsFromStartDate(organizationId, locationId);
   revalidatePath("/crm/feedback");
-  return { queued };
+  return res;
 }
 
 export async function getFeedbackQueue(organizationId: string, locationId: string) {

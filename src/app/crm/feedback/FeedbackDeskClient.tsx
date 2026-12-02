@@ -84,7 +84,7 @@ export default function FeedbackDeskClient({
     startTransition(async () => {
       try {
         const res = await syncFeedbackQueue(organizationId, locationId);
-        setStatusMsg(`Synced ${res.queued} new bill(s) from yesterday.`);
+        setStatusMsg(`Synced ${res.queued} new bill(s) since Dec 1, 2026.`);
       } catch (err) {
         setStatusMsg(err instanceof Error ? err.message : "Sync failed");
       }
@@ -625,7 +625,7 @@ export default function FeedbackDeskClient({
         <div>
           {initialQueue.round1.length === 0 ? (
             <p style={{ textAlign: "center", color: "#64748b", padding: "2rem 0" }}>
-              No fresh calls in Round 1. Tap Sync Bills to pull yesterday&apos;s invoices.
+              No fresh calls in Round 1. Tap Sync Bills to pull invoices since Dec 1, 2026.
             </p>
           ) : (
             initialQueue.round1.map((item) => renderCard(item))
