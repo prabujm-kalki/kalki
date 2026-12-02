@@ -36,6 +36,8 @@ export const PERMISSIONS_REGISTRY: PermissionDefinition[] = [
   // CRM Module
   { code: "crm.customers:read", name: "View Customers" },
   { code: "crm.customers:write", name: "Manage Customers" },
+  { code: "crm.feedback.execute", name: "Execute Post-Dining Feedback Calls" },
+  { code: "crm.feedback.manage", name: "Manage Feedback Settings & Reports" },
 
   // Inventory Module
   { code: "inventory.items:read", name: "View Inventory Items" },

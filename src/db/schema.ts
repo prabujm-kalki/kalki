@@ -4482,3 +4482,116 @@ export const branchIntelligenceSnapshots = pgTable(
     index("branch_intel_org_loc_date_idx").on(table.organizationId, table.locationId, table.snapshotDate),
   ]
 );
+
+// ==========================================
+// CRM Post-Dining Feedback Module
+// ==========================================
+
+export const feedbackConfig = pgTable(
+  "feedback_config",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    locationId: uuid("location_id").references(() => locations.id),
+    cooldownDays: integer("cooldown_days").notNull().default(14),
+    maxAttempts: integer("max_attempts").notNull().default(2),
+    retryMode: varchar("retry_mode", { length: 30 }).notNull().default("FIXED_SLOTS"),
+    retryDelayMinutes: integer("retry_delay_minutes").notNull().default(180),
+    fixedRoutineSlots: jsonb("fixed_routine_slots").notNull().default(["10:30", "15:30"]),
+    autoExpireAtMidnight: boolean("auto_expire_at_midnight").notNull().default(true),
+    escalationThreshold: integer("escalation_threshold").notNull().default(2),
+    positiveTags: jsonb("positive_tags")
+      .notNull()
+      .default(["Great Taste", "Polite Staff", "Fast Service", "Value for Money"]),
+    negativeTags: jsonb("negative_tags")
+      .notNull()
+      .default(["Too Spicy", "Served Cold", "Long Wait", "Portion Size", "Cleanliness", "Billing Delay"]),
+    googleReviewTemplateName: varchar("google_review_template_name", { length: 150 }),
+    fallbackFeedbackTemplateName: varchar("fallback_feedback_template_name", { length: 150 }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique("feedback_config_org_loc_unique").on(table.organizationId, table.locationId),
+  ]
+);
+
+export const feedbackCalls = pgTable(
+  "feedback_calls",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    locationId: uuid("location_id")
+      .notNull()
+      .references(() => locations.id),
+    salesInvoiceId: uuid("sales_invoice_id")
+      .notNull()
+      .unique()
+      .references(() => salesInvoices.id),
+    customerId: uuid("customer_id").references(() => customers.id),
+    customerName: varchar("customer_name", { length: 200 }).notNull(),
+    customerPhone: varchar("customer_phone", { length: 30 }).notNull(),
+    billDate: date("bill_date").notNull(),
+    billNumber: varchar("bill_number", { length: 100 }).notNull(),
+    orderCategory: varchar("order_category", { length: 30 }).notNull(),
+    billAmount: numeric("bill_amount", { precision: 14, scale: 2 }).notNull(),
+    status: varchar("status", { length: 30 }).notNull().default("PENDING"),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    lastDisposition: varchar("last_disposition", { length: 40 }),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    lockedByUserId: text("locked_by_user_id").references(() => authUsers.id),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    foodRating: integer("food_rating"),
+    serviceRating: integer("service_rating"),
+    ambienceRating: integer("ambience_rating"),
+    tags: jsonb("tags").notNull().default([]),
+    remarks: text("remarks"),
+    completedByUserId: text("completed_by_user_id").references(() => authUsers.id),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("feedback_calls_queue_idx").on(
+      table.organizationId,
+      table.locationId,
+      table.status,
+      table.nextAttemptAt
+    ),
+    index("feedback_calls_phone_date_idx").on(
+      table.organizationId,
+      table.customerPhone,
+      table.billDate
+    ),
+  ]
+);
+
+export const feedbackCallAttempts = pgTable(
+  "feedback_call_attempts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    feedbackCallId: uuid("feedback_call_id")
+      .notNull()
+      .references(() => feedbackCalls.id, { onDelete: "cascade" }),
+    attemptNumber: integer("attempt_number").notNull(),
+    calledByUserId: text("called_by_user_id")
+      .notNull()
+      .references(() => authUsers.id),
+    disposition: varchar("disposition", { length: 40 }).notNull(),
+    notes: text("notes"),
+    attemptedAt: timestamp("attempted_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("feedback_call_attempts_call_idx").on(table.feedbackCallId),
+    index("feedback_call_attempts_caller_idx").on(
+      table.organizationId,
+      table.calledByUserId,
+      table.attemptedAt
+    ),
+  ]
+);
