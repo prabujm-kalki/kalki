@@ -36,33 +36,25 @@ import Link from "next/link";
 
 import { useRouter } from 'next/navigation';
 
-export function SalesOverview({
-  onNavigate,
-  initialMetrics,
-}: {
-  onNavigate?: (tab: 'dashboard' | 'billing' | 'config') => void;
-  initialMetrics?: any;
-}) {
+export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' | 'billing' | 'config') => void }) {
   const router = useRouter();
   const { session, selected } = useSessionView();
-  const [loading, setLoading] = useState(!initialMetrics);
+  const [loading, setLoading] = useState(true);
   const [dateRange, setDateRange] = useState<'Last 7 Days' | 'Last 30 Days' | 'This Month' | 'Last Month' | 'Last 3 Months' | 'Last 6 Months' | 'Last 12 Months' | 'This Year'>('Last 30 Days');
   const [grouping, setGrouping] = useState<'Daily' | 'Weekly' | 'Monthly'>('Daily');
   
-  const [metrics, setMetrics] = useState(
-    initialMetrics ?? {
-      totalSales: 0,
-      totalInvoices: 0,
-      receivables: 0,
-      overdue: 0,
-      avgOrderValue: 0,
-      recentSales: [] as any[],
-      topCustomers: [] as any[],
-      trendData: [] as any[],
-      categoryData: [] as any[],
-      deltas: { totalSales: 0, totalInvoices: 0, receivables: 0, overdue: 0, avgOrderValue: 0 },
-    }
-  );
+  const [metrics, setMetrics] = useState({
+    totalSales: 0,
+    totalInvoices: 0,
+    receivables: 0,
+    overdue: 0,
+    avgOrderValue: 0,
+    recentSales: [] as any[],
+    topCustomers: [] as any[],
+    trendData: [] as any[],
+    categoryData: [] as any[],
+    deltas: { totalSales: 0, totalInvoices: 0, receivables: 0, overdue: 0, avgOrderValue: 0 }
+  });
 
   useEffect(() => {
     if (!selected) return;
