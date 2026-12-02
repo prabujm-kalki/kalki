@@ -24,7 +24,7 @@ export function CrmNav() {
   ];
 
   return (
-    <nav className="kalki-module-topbar" style={{ display: "flex", gap: "0.25rem", borderBottom: "1px solid #e2e8f0", backgroundColor: "#ffffff", padding: "0 1.5rem", overflowX: "auto" }}>
+    <nav className="kalki-module-topbar" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.15rem", borderBottom: "1px solid #e2e8f0", backgroundColor: "#ffffff", padding: "0 1rem" }}>
       {allLinks.map((link) => {
         const Icon = link.icon;
         const isActive = pathname === link.href || (link.href !== "/crm" && pathname.startsWith(`${link.href}/`));
@@ -36,9 +36,9 @@ export function CrmNav() {
             style={{
               display: "flex",
               alignItems: "center",
-              gap: "0.45rem",
-              padding: "0.75rem 0.9rem",
-              fontSize: "0.85rem",
+              gap: "0.35rem",
+              padding: "0.65rem 0.65rem",
+              fontSize: "0.8rem",
               fontWeight: isActive ? 600 : 500,
               color: isActive ? "#d97706" : "#64748b",
               borderBottom: isActive ? "2px solid #d97706" : "2px solid transparent",
@@ -47,7 +47,7 @@ export function CrmNav() {
               transition: "all 0.15s ease",
             }}
           >
-            <Icon size={16} />
+            <Icon size={14} />
             {link.label}
           </Link>
         );
