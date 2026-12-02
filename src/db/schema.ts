@@ -3420,7 +3420,11 @@ export const salesInvoices = pgTable("b2b_sales_invoices", {
   status: text("status").default("ISSUED").notNull(), 
   createdUserId: text("created_user_id").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+},
+  (table) => [
+    index("b2b_sales_invoices_org_loc_issue_idx").on(table.organizationId, table.locationId, table.issueDate),
+  ]
+);
 
 export const salesInvoiceLines = pgTable("b2b_sales_invoice_lines", {
   id: uuid("id").primaryKey().defaultRandom(),
