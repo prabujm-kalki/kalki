@@ -13,6 +13,7 @@ import {
   salesInvoices,
   salesInvoiceLines,
   customers,
+  crmCustomerProfiles,
   salesReceipts,
   items,
   itemCategories
@@ -368,6 +369,26 @@ export class TMBillService {
             name: customerName,
             phone: customerPhone
           });
+        }
+
+        // Ensure CRM profile exists with a preferredLocationId
+        const existingProfile = await tx
+          .select({ id: crmCustomerProfiles.id, preferredLocationId: crmCustomerProfiles.preferredLocationId })
+          .from(crmCustomerProfiles)
+          .where(eq(crmCustomerProfiles.customerId, customerId))
+          .limit(1);
+
+        if (existingProfile.length === 0) {
+          await tx.insert(crmCustomerProfiles).values({
+            organizationId: this.organizationId,
+            customerId,
+            preferredLocationId: this.locationId,
+          });
+        } else if (!existingProfile[0].preferredLocationId) {
+          await tx
+            .update(crmCustomerProfiles)
+            .set({ preferredLocationId: this.locationId })
+            .where(eq(crmCustomerProfiles.id, existingProfile[0].id));
         }
 
         // Step 2: Insert into salesInvoices

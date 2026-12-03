@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuthenticatedUser } from "@/lib/authorization";
 import { db } from "@/db";
 import { customers } from "@/db/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, or, exists } from "drizzle-orm";
 
 export async function GET(req: NextRequest) {
   try {
@@ -16,11 +16,27 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "organizationId is required" }, { status: 400 });
     }
 
-    const { crmCustomerProfiles } = await import("@/db/schema");
+    const { crmCustomerProfiles, tmbillOrders } = await import("@/db/schema");
 
     const conditions = [eq(customers.organizationId, organizationId)];
     if (locationId && locationId !== "ALL") {
-      conditions.push(eq(crmCustomerProfiles.preferredLocationId, locationId));
+      conditions.push(
+        or(
+          eq(crmCustomerProfiles.preferredLocationId, locationId),
+          exists(
+            db
+              .select({ id: tmbillOrders.id })
+              .from(tmbillOrders)
+              .where(
+                and(
+                  eq(tmbillOrders.organizationId, customers.organizationId),
+                  eq(tmbillOrders.customerPhone, customers.phone),
+                  eq(tmbillOrders.locationId, locationId)
+                )
+              )
+          )
+        )!
+      );
     }
 
     const data = await db
