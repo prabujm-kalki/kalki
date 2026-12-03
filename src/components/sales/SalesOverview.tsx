@@ -106,11 +106,18 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
       if(grouping === 'Daily') setGrouping('Monthly');
     }
 
+    const toLocalDateString = (d: Date) => {
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    };
+
     fetchSalesDashboardMetrics(selected.organizationId, selected.locationId, {
-      startDate: startDate.toISOString().split('T')[0],
-      endDate: endDate.toISOString().split('T')[0],
-      prevStartDate: prevStartDate.toISOString().split('T')[0],
-      prevEndDate: prevEndDate.toISOString().split('T')[0],
+      startDate: toLocalDateString(startDate),
+      endDate: toLocalDateString(endDate),
+      prevStartDate: toLocalDateString(prevStartDate),
+      prevEndDate: toLocalDateString(prevEndDate),
       viewType: grouping
     }).then((res) => {
       if (res.success && res.data) {
