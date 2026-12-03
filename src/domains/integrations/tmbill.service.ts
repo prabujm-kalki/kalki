@@ -332,6 +332,26 @@ export class TMBillService {
       let insertedCount = 0; 
 
       for (const order of ordersToProcess) {
+        const expectedInvoiceNumber = "TM-" + String(order.tmbillOrderId);
+        const existingInv = await tx
+          .select({ id: salesInvoices.id })
+          .from(salesInvoices)
+          .where(
+            and(
+              eq(salesInvoices.organizationId, this.organizationId),
+              eq(salesInvoices.invoiceNumber, expectedInvoiceNumber)
+            )
+          )
+          .limit(1);
+
+        if (existingInv.length > 0) {
+          await tx
+            .update(tmbillOrders)
+            .set({ isSyncedToFinance: true })
+            .where(eq(tmbillOrders.id, order.id));
+          continue;
+        }
+
         // Step 1: Find or Create Customer
         let customerId = "";
         const customerName = order.customerName || "Walk-in Customer";
