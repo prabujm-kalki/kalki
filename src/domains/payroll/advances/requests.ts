@@ -246,7 +246,131 @@ export async function getAdvanceRequests(organizationId: string) {
     .where(eq(employeeAdvanceRequests.organizationId, organizationId))
     .orderBy(desc(employeeAdvanceRequests.createdAt));
     
-  return requests;
+  const { advanceRepaymentSchedules } = await import("@/db/schema");
+  const { inArray, asc } = await import("drizzle-orm");
+
+  const requestIds = requests.map((r) => r.id);
+  const allSchedules = requestIds.length > 0
+    ? await db
+        .select({
+          id: advanceRepaymentSchedules.id,
+          advanceRequestId: advanceRepaymentSchedules.advanceRequestId,
+          installmentNumber: advanceRepaymentSchedules.installmentNumber,
+          cycleEndDate: advanceRepaymentSchedules.cycleEndDate,
+          deductionAmount: advanceRepaymentSchedules.deductionAmount,
+          status: advanceRepaymentSchedules.status,
+        })
+        .from(advanceRepaymentSchedules)
+        .where(inArray(advanceRepaymentSchedules.advanceRequestId, requestIds))
+        .orderBy(asc(advanceRepaymentSchedules.installmentNumber))
+    : [];
+
+  const schedulesByReq = new Map<string, typeof allSchedules>();
+  for (const s of allSchedules) {
+    const list = schedulesByReq.get(s.advanceRequestId) || [];
+    list.push(s);
+    schedulesByReq.set(s.advanceRequestId, list);
+  }
+
+  return requests.map((r) => {
+    const schedule = schedulesByReq.get(r.id) || [];
+    const totalCount = schedule.length;
+    const paidCount = schedule.filter((s) => s.status !== "PENDING").length;
+    const pendingCount = totalCount - paidCount;
+    const paidAmount = schedule
+      .filter((s) => s.status !== "PENDING")
+      .reduce((sum, s) => sum + Number(s.deductionAmount || 0), 0);
+    const remainingAmount = schedule
+      .filter((s) => s.status === "PENDING")
+      .reduce((sum, s) => sum + Number(s.deductionAmount || 0), 0);
+
+    return {
+      ...r,
+      installments: {
+        totalCount,
+        paidCount,
+        pendingCount,
+        paidAmount,
+        remainingAmount,
+        schedule: schedule.map((s) => ({
+          id: s.id,
+          installmentNumber: s.installmentNumber,
+          cycleEndDate: s.cycleEndDate,
+          deductionAmount: Number(s.deductionAmount || 0),
+          status: s.status,
+        })),
+      },
+    };
+  });
+}
+
+export async function getEmployeeOngoingInstallments(employeeId: string) {
+  const { advanceRepaymentSchedules } = await import("@/db/schema");
+  const { inArray, asc } = await import("drizzle-orm");
+
+  const disbursed = await db
+    .select({
+      id: employeeAdvanceRequests.id,
+      approvedAmount: employeeAdvanceRequests.approvedAmount,
+      requestedAmount: employeeAdvanceRequests.requestedAmount,
+      repaymentMonths: employeeAdvanceRequests.repaymentMonths,
+      advanceTypeName: advanceTypeDefinitions.name,
+    })
+    .from(employeeAdvanceRequests)
+    .innerJoin(advanceTypeDefinitions, eq(employeeAdvanceRequests.advanceTypeId, advanceTypeDefinitions.id))
+    .where(
+      and(
+        eq(employeeAdvanceRequests.employeeId, employeeId),
+        eq(employeeAdvanceRequests.status, "DISBURSED")
+      )
+    );
+
+  if (disbursed.length === 0) return [];
+
+  const ids = disbursed.map((d) => d.id);
+  const schedules = await db
+    .select({
+      advanceRequestId: advanceRepaymentSchedules.advanceRequestId,
+      installmentNumber: advanceRepaymentSchedules.installmentNumber,
+      cycleEndDate: advanceRepaymentSchedules.cycleEndDate,
+      deductionAmount: advanceRepaymentSchedules.deductionAmount,
+      status: advanceRepaymentSchedules.status,
+    })
+    .from(advanceRepaymentSchedules)
+    .where(inArray(advanceRepaymentSchedules.advanceRequestId, ids))
+    .orderBy(asc(advanceRepaymentSchedules.installmentNumber));
+
+  const byId = new Map<string, typeof schedules>();
+  for (const s of schedules) {
+    const list = byId.get(s.advanceRequestId) || [];
+    list.push(s);
+    byId.set(s.advanceRequestId, list);
+  }
+
+  return disbursed
+    .map((d) => {
+      const sched = byId.get(d.id) || [];
+      const totalCount = sched.length;
+      const paidCount = sched.filter((s) => s.status !== "PENDING").length;
+      const pendingCount = totalCount - paidCount;
+      const nextPending = sched.find((s) => s.status === "PENDING");
+      const remainingAmount = sched
+        .filter((s) => s.status === "PENDING")
+        .reduce((sum, s) => sum + Number(s.deductionAmount || 0), 0);
+
+      return {
+        id: d.id,
+        advanceTypeName: d.advanceTypeName,
+        totalAmount: Number(d.approvedAmount ?? d.requestedAmount ?? 0),
+        totalCount,
+        paidCount,
+        pendingCount,
+        remainingAmount,
+        nextDeductionAmount: nextPending ? Number(nextPending.deductionAmount || 0) : 0,
+        nextDueDate: nextPending?.cycleEndDate ? String(nextPending.cycleEndDate) : null,
+      };
+    })
+    .filter((item) => item.pendingCount > 0);
 }
 
 export async function processAdvanceRequest(

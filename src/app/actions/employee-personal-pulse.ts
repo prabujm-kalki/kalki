@@ -16,6 +16,7 @@ import {
   authUsers
 } from "@/db/schema";
 import { fetchAdvancesDashboardData } from "@/app/payroll/advances/actions";
+import { getEmployeeOngoingInstallments } from "@/domains/payroll/advances/requests";
 import { eq, and, desc, gte, lte, or, inArray } from "drizzle-orm";
 import { getEffectiveUserAuthority } from "@/domains/session/delegationAuthority";
 
@@ -51,6 +52,17 @@ export interface EmployeeDashboardPulse {
     actionLabel?: string | null;
   }[];
   pendingDisbursementsCount?: number;
+  ongoingInstallments?: {
+    id: string;
+    advanceTypeName: string;
+    totalAmount: number;
+    totalCount: number;
+    paidCount: number;
+    pendingCount: number;
+    remainingAmount: number;
+    nextDeductionAmount: number;
+    nextDueDate: string | null;
+  }[];
 }
 
 export async function fetchEmployeePersonalPulse(params?: {
@@ -270,11 +282,14 @@ export async function fetchEmployeePersonalPulse(params?: {
       }
     }
 
+    const ongoingInstallments = await getEmployeeOngoingInstallments(emp.id);
+
     return {
       success: true,
       isExecutive,
       data: {
         pendingDisbursementsCount,
+        ongoingInstallments,
         employee: {
           id: emp.id,
           employeeCode: emp.employeeCode,

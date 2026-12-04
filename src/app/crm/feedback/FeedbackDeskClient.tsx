@@ -87,7 +87,7 @@ export default function FeedbackDeskClient({
     startTransition(async () => {
       try {
         const res = await syncFeedbackQueue(organizationId, locationId);
-        setStatusMsg(`Synced ${res.queued} new bill(s) from the last 7 days.`);
+        setStatusMsg(`Synced ${res.queued} new bill(s) from the last 2 days.`);
       } catch (err) {
         setStatusMsg(err instanceof Error ? err.message : "Sync failed");
       }

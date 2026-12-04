@@ -389,6 +389,61 @@ export function EmployeeDailyHubClient({
         </Link>
       )}
 
+      {/* Employee Ongoing Advance Installments */}
+      {pulse.ongoingInstallments && pulse.ongoingInstallments.length > 0 && (
+        <div className="card" style={{ padding: "1.25rem", display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: 700, fontSize: "0.95rem", color: "#0f172a" }}>
+              <Banknote size={18} color="#2563eb" />
+              Active Advance Installments ({pulse.ongoingInstallments.length})
+            </div>
+            <Link href={`/people${qs}`} style={{ fontSize: "0.8rem", color: "#2563eb", textDecoration: "none", fontWeight: 600 }}>
+              View Details →
+            </Link>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.75rem" }}>
+            {pulse.ongoingInstallments.map((inst) => (
+              <div
+                key={inst.id}
+                style={{
+                  padding: "0.85rem 1rem",
+                  borderRadius: "10px",
+                  background: "#f8fafc",
+                  border: "1px solid #e2e8f0",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.35rem",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontWeight: 600, fontSize: "0.875rem", color: "#0f172a" }}>
+                    {inst.advanceTypeName}
+                  </span>
+                  <span style={{
+                    fontSize: "0.75rem",
+                    fontWeight: 600,
+                    background: "#dbeafe",
+                    color: "#1d4ed8",
+                    padding: "0.15rem 0.5rem",
+                    borderRadius: "999px",
+                  }}>
+                    {inst.paidCount}/{inst.totalCount} Paid
+                  </span>
+                </div>
+                <div style={{ fontSize: "0.8rem", color: "#475569" }}>
+                  Remaining: <strong>₹{inst.remainingAmount.toLocaleString("en-IN")}</strong> of ₹{inst.totalAmount.toLocaleString("en-IN")}
+                </div>
+                {inst.nextDueDate && (
+                  <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
+                    Next deduction: ₹{inst.nextDeductionAmount.toLocaleString("en-IN")} on {new Date(inst.nextDueDate).toLocaleDateString("en-IN")}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Card 3: Today's Assigned Tasks & Shift Routines */}
       <div className="card" style={{ padding: "1.25rem", borderRadius: "14px", display: "flex", flexDirection: "column", gap: "1rem" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1px solid #f1f5f9", paddingBottom: "0.75rem" }}>

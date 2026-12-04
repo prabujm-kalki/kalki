@@ -15,7 +15,7 @@ import {
 import { requireAuthenticatedUser, loadAuthorizationGrants } from "@/lib/authorization";
 import { eq, and, desc, gte, lte, lt, gt, inArray, isNull, sql, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { syncFeedbackBillsFromStartDate, getLast7DaysStartDate } from "@/domains/crm/feedback-sync.service";
+import { syncFeedbackBillsFromStartDate, getLast2DaysStartDate } from "@/domains/crm/feedback-sync.service";
 
 export type FeedbackPermission = "crm.feedback.execute" | "crm.feedback.manage";
 
@@ -194,7 +194,7 @@ export async function getFeedbackQueue(organizationId: string, locationId: strin
       and(
         eq(feedbackCalls.organizationId, organizationId),
         eq(feedbackCalls.locationId, locationId),
-        gte(feedbackCalls.billDate, getLast7DaysStartDate()),
+        gte(feedbackCalls.billDate, getLast2DaysStartDate()),
         or(
           inArray(feedbackCalls.status, ["PENDING", "RETRY", "CALLBACK"]),
           gte(feedbackCalls.createdAt, todayStart)

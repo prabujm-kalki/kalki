@@ -29,6 +29,7 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [isApproveModalOpen, setIsApproveModalOpen] = useState(false);
   const [isDisburseModalOpen, setIsDisburseModalOpen] = useState(false);
+  const [scheduleModalRequest, setScheduleModalRequest] = useState<any>(null);
   const [paymentAccounts, setPaymentAccounts] = useState<any[]>([]);
   const [disburseForm, setDisburseForm] = useState({
     paymentMode: "CASH" as "CASH" | "GPAY" | "NEFT" | "BANK_TRANSFER" | "UPI",
@@ -266,6 +267,28 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
                 {r.status === "DISBURSED" && r.paymentMode && (
                   <div style={{ fontSize: "11px", color: "#666", marginTop: "2px" }}>
                     via {r.paymentMode}
+                  </div>
+                )}
+                {r.installments?.totalCount > 0 && (
+                  <div style={{ marginTop: "4px", display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                    <span style={{ fontSize: "11px", fontWeight: 600, color: "#0f172a" }}>
+                      {r.installments.paidCount}/{r.installments.totalCount} paid
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setScheduleModalRequest(r)}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        padding: 0,
+                        fontSize: "11px",
+                        color: "#2563eb",
+                        textDecoration: "underline",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Schedule
+                    </button>
                   </div>
                 )}
               </td>
@@ -626,6 +649,60 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
         </div>
       )}
 
+      {/* REPAYMENT SCHEDULE MODAL */}
+      {scheduleModalRequest && (
+        <div className={styles.modalOverlay}>
+          <div className={styles.modalContent} style={{ maxWidth: "560px" }}>
+            <div className={styles.modalHeader}>
+              <h2 className={styles.modalTitle}>
+                Installment Schedule — {scheduleModalRequest.employeeName}
+              </h2>
+              <button className={styles.closeBtn} onClick={() => setScheduleModalRequest(null)}>
+                <X size={20} />
+              </button>
+            </div>
+            <div style={{ marginBottom: "1rem", fontSize: "0.875rem", color: "#475569", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
+              <span>
+                Completed: <strong>{scheduleModalRequest.installments?.paidCount || 0} / {scheduleModalRequest.installments?.totalCount || 0}</strong>
+              </span>
+              <span>
+                Remaining: <strong>₹{Number(scheduleModalRequest.installments?.remainingAmount || 0).toLocaleString("en-IN")}</strong>
+              </span>
+            </div>
+            <div style={{ maxHeight: "340px", overflowY: "auto" }}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Cycle Date</th>
+                    <th>Amount</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(scheduleModalRequest.installments?.schedule || []).map((inst: any) => (
+                    <tr key={inst.id}>
+                      <td>{inst.installmentNumber}</td>
+                      <td>{inst.cycleEndDate ? new Date(inst.cycleEndDate).toLocaleDateString("en-IN") : "-"}</td>
+                      <td>₹{Number(inst.deductionAmount || 0).toLocaleString("en-IN")}</td>
+                      <td>
+                        <span className={`${styles.badge} ${inst.status === "PENDING" ? styles.badgePending : styles.badgeApproved}`}>
+                          {inst.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className={styles.modalFooter}>
+              <button className={`${styles.btn} ${styles.btnOutline}`} onClick={() => setScheduleModalRequest(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
