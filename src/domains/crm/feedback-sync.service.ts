@@ -1,10 +1,11 @@
 import { db } from "@/db";
-import { customers, feedbackCalls, salesInvoices } from "@/db/schema";
-import { and, desc, eq, gte } from "drizzle-orm";
+import { customers, feedbackCalls, feedbackConfig, salesInvoices } from "@/db/schema";
+import { and, desc, eq, gte, isNull } from "drizzle-orm";
 
-export function getLast2DaysStartDate(): string {
+export function getSyncStartDate(syncDays: number = 2): string {
+  const days = Math.max(1, Math.floor(syncDays || 2));
   const d = new Date();
-  d.setDate(d.getDate() - 2);
+  d.setDate(d.getDate() - days);
   return d.toISOString().slice(0, 10);
 }
 
@@ -35,6 +36,8 @@ export interface EnqueueFeedbackInvoiceInput {
   invoiceNumber: string;
   orderCategory?: string | null;
   grandTotal?: string | number | null;
+  syncDays?: number;
+  cooldownDays?: number;
 }
 
 /**
@@ -46,7 +49,9 @@ export async function enqueueInvoiceForFeedback(
   input: EnqueueFeedbackInvoiceInput,
   executor: DbExecutor = db
 ): Promise<boolean> {
-  const startBoundary = new Date(`${getLast2DaysStartDate()}T00:00:00.000Z`);
+  const syncDays = input.syncDays ?? 2;
+  const cooldownDays = input.cooldownDays ?? 14;
+  const startBoundary = new Date(`${getSyncStartDate(syncDays)}T00:00:00.000Z`);
   if (input.invoiceDate < startBoundary) {
     return false;
   }
@@ -73,6 +78,47 @@ export async function enqueueInvoiceForFeedback(
   }
 
   const billDateStr = input.invoiceDate.toISOString().slice(0, 10);
+
+  // Same-day deduplication: only one feedback call per customer per day
+  const [sameDayRecord] = await executor
+    .select({ id: feedbackCalls.id })
+    .from(feedbackCalls)
+    .where(
+      and(
+        eq(feedbackCalls.organizationId, input.organizationId),
+        eq(feedbackCalls.customerPhone, phone),
+        eq(feedbackCalls.billDate, billDateStr)
+      )
+    )
+    .limit(1);
+
+  if (sameDayRecord) {
+    return false;
+  }
+
+  // Cooldown period: if customer already completed feedback within cooldownDays, skip
+  if (cooldownDays > 0) {
+    const cooldownStart = new Date(input.invoiceDate);
+    cooldownStart.setDate(cooldownStart.getDate() - cooldownDays);
+    const cooldownStartStr = cooldownStart.toISOString().slice(0, 10);
+
+    const [recentCompleted] = await executor
+      .select({ id: feedbackCalls.id })
+      .from(feedbackCalls)
+      .where(
+        and(
+          eq(feedbackCalls.organizationId, input.organizationId),
+          eq(feedbackCalls.customerPhone, phone),
+          eq(feedbackCalls.status, "COMPLETED"),
+          gte(feedbackCalls.billDate, cooldownStartStr)
+        )
+      )
+      .limit(1);
+
+    if (recentCompleted) {
+      return false;
+    }
+  }
 
   const inserted = await executor
     .insert(feedbackCalls)
@@ -101,9 +147,26 @@ export async function enqueueInvoiceForFeedback(
 export async function syncFeedbackBillsFromStartDate(
   organizationId: string,
   locationId: string,
-  startDate: string = getLast2DaysStartDate()
-): Promise<{ queued: number }> {
-  const startBoundary = new Date(`${startDate}T00:00:00.000Z`);
+  startDate?: string
+): Promise<{ queued: number; syncDays: number }> {
+  const [locCfg] = await db
+    .select({ syncDays: feedbackConfig.syncDays, cooldownDays: feedbackConfig.cooldownDays })
+    .from(feedbackConfig)
+    .where(and(eq(feedbackConfig.organizationId, organizationId), eq(feedbackConfig.locationId, locationId)))
+    .limit(1);
+
+  const [orgCfg] = !locCfg
+    ? await db
+        .select({ syncDays: feedbackConfig.syncDays, cooldownDays: feedbackConfig.cooldownDays })
+        .from(feedbackConfig)
+        .where(and(eq(feedbackConfig.organizationId, organizationId), isNull(feedbackConfig.locationId)))
+        .limit(1)
+    : [null];
+
+  const syncDays = locCfg?.syncDays ?? orgCfg?.syncDays ?? 2;
+  const cooldownDays = locCfg?.cooldownDays ?? orgCfg?.cooldownDays ?? 14;
+  const effectiveStartDate = startDate ?? getSyncStartDate(syncDays);
+  const startBoundary = new Date(`${effectiveStartDate}T00:00:00.000Z`);
 
   const invoices = await db
     .select({
@@ -140,9 +203,11 @@ export async function syncFeedbackBillsFromStartDate(
       invoiceNumber: inv.invoiceNumber,
       orderCategory: inv.orderCategory,
       grandTotal: inv.grandTotal,
+      syncDays,
+      cooldownDays,
     });
     if (didInsert) queued++;
   }
 
-  return { queued };
+  return { queued, syncDays };
 }

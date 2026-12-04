@@ -233,6 +233,8 @@ export async function getAdvanceRequests(organizationId: string) {
       approvedAmount: employeeAdvanceRequests.approvedAmount,
       repaymentMonths: employeeAdvanceRequests.repaymentMonths,
       status: employeeAdvanceRequests.status,
+      disbursedAt: employeeAdvanceRequests.updatedAt,
+      paymentMode: employeeAdvanceRequests.paymentMode,
       createdAt: employeeAdvanceRequests.createdAt,
       employeeId: employees.id,
       employeeCode: employees.employeeCode,

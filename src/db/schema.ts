@@ -4501,6 +4501,7 @@ export const feedbackConfig = pgTable(
       .references(() => organizations.id),
     locationId: uuid("location_id").references(() => locations.id),
     cooldownDays: integer("cooldown_days").notNull().default(14),
+    syncDays: integer("sync_days").notNull().default(2),
     maxAttempts: integer("max_attempts").notNull().default(2),
     retryMode: varchar("retry_mode", { length: 30 }).notNull().default("FIXED_SLOTS"),
     retryDelayMinutes: integer("retry_delay_minutes").notNull().default(180),

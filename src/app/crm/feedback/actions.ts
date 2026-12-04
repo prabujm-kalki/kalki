@@ -15,7 +15,7 @@ import {
 import { requireAuthenticatedUser, loadAuthorizationGrants } from "@/lib/authorization";
 import { eq, and, desc, gte, lte, lt, gt, inArray, isNull, sql, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { syncFeedbackBillsFromStartDate, getLast2DaysStartDate } from "@/domains/crm/feedback-sync.service";
+import { syncFeedbackBillsFromStartDate, getSyncStartDate } from "@/domains/crm/feedback-sync.service";
 
 export type FeedbackPermission = "crm.feedback.execute" | "crm.feedback.manage";
 
@@ -52,20 +52,29 @@ function computeNextAttemptAt(
   fixedRoutineSlots: string[]
 ): Date {
   const now = new Date();
+  const coolingMinutes = Math.max(retryDelayMinutes || 60, 30);
+  const minReadyTime = new Date(now.getTime() + coolingMinutes * 60 * 1000);
+
   if (retryMode === "ROLLING_DELAY") {
-    return new Date(now.getTime() + retryDelayMinutes * 60 * 1000);
+    return minReadyTime;
   }
-  // FIXED_SLOTS: pick the next upcoming HH:MM slot today (or first slot tomorrow)
+  // FIXED_SLOTS: pick the next upcoming HH:MM slot after the cooling period
   const sortedSlots = [...fixedRoutineSlots].sort();
-  const currentHHMM = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-  const nextSlotToday = sortedSlots.find((s) => s > currentHHMM);
-  const target = new Date(now);
-  if (nextSlotToday) {
-    const [hh, mm] = nextSlotToday.split(":").map(Number);
-    target.setHours(hh, mm, 0, 0);
-    return target;
+  const minReadyHHMM = `${String(minReadyTime.getHours()).padStart(2, "0")}:${String(minReadyTime.getMinutes()).padStart(2, "0")}`;
+  const isSameDay = minReadyTime.toDateString() === now.toDateString();
+
+  if (isSameDay) {
+    const nextSlotToday = sortedSlots.find((s) => s > minReadyHHMM);
+    if (nextSlotToday) {
+      const [hh, mm] = nextSlotToday.split(":").map(Number);
+      const target = new Date(now);
+      target.setHours(hh, mm, 0, 0);
+      return target;
+    }
   }
+
   const [hh, mm] = (sortedSlots[0] || "10:30").split(":").map(Number);
+  const target = new Date(now);
   target.setDate(target.getDate() + 1);
   target.setHours(hh, mm, 0, 0);
   return target;
@@ -94,6 +103,7 @@ export async function getFeedbackConfig(organizationId: string, locationId?: str
     organizationId,
     locationId: locationId ?? null,
     cooldownDays: 14,
+    syncDays: 2,
     maxAttempts: 2,
     retryMode: "FIXED_SLOTS",
     retryDelayMinutes: 180,
@@ -111,6 +121,7 @@ export async function saveFeedbackConfig(input: {
   organizationId: string;
   locationId?: string | null;
   cooldownDays: number;
+  syncDays?: number;
   maxAttempts: number;
   retryMode: "FIXED_SLOTS" | "ROLLING_DELAY";
   retryDelayMinutes: number;
@@ -139,6 +150,7 @@ export async function saveFeedbackConfig(input: {
       .update(feedbackConfig)
       .set({
         cooldownDays: input.cooldownDays,
+        syncDays: input.syncDays ?? 2,
         maxAttempts: input.maxAttempts,
         retryMode: input.retryMode,
         retryDelayMinutes: input.retryDelayMinutes,
@@ -157,6 +169,7 @@ export async function saveFeedbackConfig(input: {
       organizationId: input.organizationId,
       locationId: input.locationId ?? null,
       cooldownDays: input.cooldownDays,
+      syncDays: input.syncDays ?? 2,
       maxAttempts: input.maxAttempts,
       retryMode: input.retryMode,
       retryDelayMinutes: input.retryDelayMinutes,
@@ -183,6 +196,7 @@ export async function syncFeedbackQueue(organizationId: string, locationId: stri
 
 export async function getFeedbackQueue(organizationId: string, locationId: string) {
   await requireFeedbackPermission("crm.feedback.execute");
+  const cfg = await getFeedbackConfig(organizationId, locationId);
   const now = new Date();
   const todayStart = new Date(now);
   todayStart.setHours(0, 0, 0, 0);
@@ -194,7 +208,7 @@ export async function getFeedbackQueue(organizationId: string, locationId: strin
       and(
         eq(feedbackCalls.organizationId, organizationId),
         eq(feedbackCalls.locationId, locationId),
-        gte(feedbackCalls.billDate, getLast2DaysStartDate()),
+        gte(feedbackCalls.billDate, getSyncStartDate(cfg.syncDays)),
         or(
           inArray(feedbackCalls.status, ["PENDING", "RETRY", "CALLBACK"]),
           gte(feedbackCalls.createdAt, todayStart)
@@ -285,7 +299,15 @@ export async function releaseFeedbackLock(callId: string) {
 
 export async function logCallDisposition(input: {
   callId: string;
-  disposition: "NO_ANSWER" | "BUSY" | "SWITCHED_OFF" | "NOT_REACHABLE" | "CALLBACK_REQUESTED" | "WRONG_NUMBER" | "DND";
+  disposition:
+    | "NO_ANSWER"
+    | "BUSY"
+    | "SWITCHED_OFF"
+    | "NOT_REACHABLE"
+    | "CALL_WAITING"
+    | "CALLBACK_REQUESTED"
+    | "WRONG_NUMBER"
+    | "DND";
   callbackAt?: string | null;
   notes?: string | null;
 }) {
@@ -358,7 +380,7 @@ export async function submitFeedbackRating(input: {
     service?: string[];
     ambience?: string[];
   };
-  itemRatings?: { itemName: string; quantity: string; rating: number }[];
+  itemRatings?: { itemName: string; quantity: string; rating: number; voiceNoteUrl?: string | null }[];
   remarks?: string | null;
 }) {
   const user = await requireFeedbackPermission("crm.feedback.execute");

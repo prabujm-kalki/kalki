@@ -9,6 +9,7 @@ interface Props {
   locationId: string | null;
   initialConfig: {
     cooldownDays: number;
+    syncDays?: number;
     maxAttempts: number;
     retryMode: "FIXED_SLOTS" | "ROLLING_DELAY";
     retryDelayMinutes: number;
@@ -24,6 +25,7 @@ interface Props {
 
 export default function FeedbackSettingsClient({ organizationId, locationId, initialConfig }: Props) {
   const [cooldownDays, setCooldownDays] = useState(initialConfig.cooldownDays);
+  const [syncDays, setSyncDays] = useState(initialConfig.syncDays ?? 2);
   const [maxAttempts, setMaxAttempts] = useState(initialConfig.maxAttempts);
   const [retryMode, setRetryMode] = useState<"FIXED_SLOTS" | "ROLLING_DELAY">(initialConfig.retryMode);
   const [retryDelayMinutes, setRetryDelayMinutes] = useState(initialConfig.retryDelayMinutes);
@@ -48,6 +50,7 @@ export default function FeedbackSettingsClient({ organizationId, locationId, ini
           organizationId,
           locationId,
           cooldownDays: Number(cooldownDays),
+          syncDays: Number(syncDays),
           maxAttempts: Number(maxAttempts),
           retryMode,
           retryDelayMinutes: Number(retryDelayMinutes),
@@ -126,6 +129,17 @@ export default function FeedbackSettingsClient({ organizationId, locationId, ini
               min={1}
               value={cooldownDays}
               onChange={(e) => setCooldownDays(Number(e.target.value))}
+              style={inputStyle}
+            />
+          </label>
+          <label style={labelStyle}>
+            Sync Sales Window (Days)
+            <input
+              type="number"
+              min={1}
+              max={30}
+              value={syncDays}
+              onChange={(e) => setSyncDays(Number(e.target.value))}
               style={inputStyle}
             />
           </label>

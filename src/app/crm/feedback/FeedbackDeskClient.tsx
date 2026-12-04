@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
+import React, { useState, useTransition, useRef } from "react";
 import {
   Phone,
   RefreshCw,
@@ -11,6 +11,9 @@ import {
   CheckCircle2,
   XCircle,
   MessageSquare,
+  Mic,
+  Square,
+  Trash2,
 } from "lucide-react";
 import {
   syncFeedbackQueue,
@@ -74,6 +77,11 @@ export default function FeedbackDeskClient({
   const [serviceTags, setServiceTags] = useState<string[]>([]);
   const [ambienceTags, setAmbienceTags] = useState<string[]>([]);
   const [itemRatings, setItemRatings] = useState<Record<number, number>>({});
+  const [itemVoiceNotes, setItemVoiceNotes] = useState<Record<number, string>>({});
+  const [recordingItemIdx, setRecordingItemIdx] = useState<number | null>(null);
+  const [uploadingVoiceIdx, setUploadingVoiceIdx] = useState<number | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
   const [remarks, setRemarks] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -87,20 +95,20 @@ export default function FeedbackDeskClient({
     startTransition(async () => {
       try {
         const res = await syncFeedbackQueue(organizationId, locationId);
-        setStatusMsg(`Synced ${res.queued} new bill(s) from the last 2 days.`);
+        setStatusMsg(`Synced ${res.queued} new bill(s) from the last ${res.syncDays} day(s).`);
       } catch (err) {
         setStatusMsg(err instanceof Error ? err.message : "Sync failed");
       }
     });
   };
 
-  const handleDial = (item: QueueItem) => {
+  const openCallModal = (item: QueueItem, directFeedback: boolean) => {
     setStatusMsg(null);
     startTransition(async () => {
       try {
         await claimFeedbackCall(item.id);
         setActiveCall(item);
-        setShowRatingForm(false);
+        setShowRatingForm(directFeedback);
         setFoodRating(0);
         setServiceRating(0);
         setAmbienceRating(0);
@@ -108,13 +116,20 @@ export default function FeedbackDeskClient({
         setServiceTags([]);
         setAmbienceTags([]);
         setItemRatings({});
+        setItemVoiceNotes({});
+        setRecordingItemIdx(null);
         setRemarks("");
-        window.location.href = `tel:+91${item.customerPhone}`;
+        if (!directFeedback) {
+          window.location.href = `tel:+91${item.customerPhone}`;
+        }
       } catch (err) {
         setStatusMsg(err instanceof Error ? err.message : "Unable to claim call");
       }
     });
   };
+
+  const handleDial = (item: QueueItem) => openCallModal(item, false);
+  const handleDirectFeedback = (item: QueueItem) => openCallModal(item, true);
 
   const handleReleaseLock = () => {
     if (!activeCall) return;
@@ -127,7 +142,15 @@ export default function FeedbackDeskClient({
   };
 
   const handleDisposition = (
-    disposition: "NO_ANSWER" | "BUSY" | "SWITCHED_OFF" | "NOT_REACHABLE" | "CALLBACK_REQUESTED" | "DND"
+    disposition:
+      | "NO_ANSWER"
+      | "BUSY"
+      | "SWITCHED_OFF"
+      | "NOT_REACHABLE"
+      | "CALL_WAITING"
+      | "CALLBACK_REQUESTED"
+      | "WRONG_NUMBER"
+      | "DND"
   ) => {
     if (!activeCall) return;
     startTransition(async () => {
@@ -154,8 +177,9 @@ export default function FeedbackDeskClient({
         itemName: line.itemName,
         quantity: line.quantity,
         rating: itemRatings[idx] || 0,
+        voiceNoteUrl: itemVoiceNotes[idx] ?? null,
       }))
-      .filter((r) => r.rating > 0);
+      .filter((r) => r.rating > 0 || r.voiceNoteUrl);
 
     startTransition(async () => {
       try {
@@ -209,7 +233,7 @@ export default function FeedbackDeskClient({
         <div>
           <div style={{ fontWeight: 700, fontSize: "1rem", color: "#0f172a" }}>{item.customerName}</div>
           <div style={{ fontSize: "0.85rem", color: "#475569", marginTop: "2px" }}>
-            +91 {item.customerPhone} • #{item.billNumber} •{" "}
+            +91 {item.customerPhone} •{" "}
             <span style={{ fontWeight: 600, color: "#0f172a" }}>
               Billed: {item.billDate}
             </span>
@@ -258,29 +282,53 @@ export default function FeedbackDeskClient({
         </div>
 
         {activeTab !== "CLOSED" && (
-          <button
-            type="button"
-            disabled={disabled || isPending}
-            onClick={() => handleDial(item)}
-            style={{
-              minHeight: "44px",
-              minWidth: "88px",
-              padding: "0 1rem",
-              borderRadius: "10px",
-              border: "none",
-              background: disabled ? "#cbd5e1" : "#2563eb",
-              color: "#ffffff",
-              fontWeight: 600,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: "6px",
-              cursor: disabled ? "not-allowed" : "pointer",
-            }}
-          >
-            <Phone size={16} />
-            Call
-          </button>
+          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+            <button
+              type="button"
+              disabled={disabled || isPending}
+              onClick={() => handleDirectFeedback(item)}
+              style={{
+                minHeight: "44px",
+                padding: "0 0.875rem",
+                borderRadius: "10px",
+                border: "1px solid #cbd5e1",
+                background: disabled ? "#f1f5f9" : "#ffffff",
+                color: disabled ? "#94a3b8" : "#0f172a",
+                fontWeight: 600,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "6px",
+                cursor: disabled ? "not-allowed" : "pointer",
+              }}
+            >
+              <MessageSquare size={16} />
+              Feedback
+            </button>
+            <button
+              type="button"
+              disabled={disabled || isPending}
+              onClick={() => handleDial(item)}
+              style={{
+                minHeight: "44px",
+                minWidth: "88px",
+                padding: "0 1rem",
+                borderRadius: "10px",
+                border: "none",
+                background: disabled ? "#cbd5e1" : "#2563eb",
+                color: "#ffffff",
+                fontWeight: 600,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "6px",
+                cursor: disabled ? "not-allowed" : "pointer",
+              }}
+            >
+              <Phone size={16} />
+              Call
+            </button>
+          </div>
         )}
       </div>
 
@@ -318,6 +366,58 @@ export default function FeedbackDeskClient({
       )}
     </div>
   );
+
+  const toggleVoiceRecording = async (idx: number) => {
+    if (recordingItemIdx === idx && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setRecordingItemIdx(null);
+      return;
+    }
+
+    if (recordingItemIdx !== null && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setRecordingItemIdx(null);
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      audioChunksRef.current = [];
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        if (blob.size === 0) return;
+
+        setUploadingVoiceIdx(idx);
+        try {
+          const formData = new FormData();
+          formData.append("audio", blob, "voice-note.webm");
+          const res = await fetch("/api/crm/feedback/voice-note", {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Upload failed");
+          setItemVoiceNotes((prev) => ({ ...prev, [idx]: data.url }));
+        } catch (err) {
+          setStatusMsg(err instanceof Error ? err.message : "Failed to upload voice note");
+        } finally {
+          setUploadingVoiceIdx(null);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecordingItemIdx(idx);
+    } catch {
+      setStatusMsg("Microphone access denied or unavailable.");
+    }
+  };
 
   return (
     <div style={{ maxWidth: "640px", margin: "0 auto", padding: "1rem" }}>
@@ -483,6 +583,20 @@ export default function FeedbackDeskClient({
               </button>
               <button
                 type="button"
+                onClick={() => handleDisposition("CALL_WAITING")}
+                style={{
+                  minHeight: "44px",
+                  borderRadius: "10px",
+                  border: "1px solid #cbd5e1",
+                  background: "#ffffff",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Call Waiting
+              </button>
+              <button
+                type="button"
                 onClick={() => handleDisposition("CALLBACK_REQUESTED")}
                 style={{
                   minHeight: "44px",
@@ -502,6 +616,26 @@ export default function FeedbackDeskClient({
               </button>
               <button
                 type="button"
+                onClick={() => handleDisposition("WRONG_NUMBER")}
+                style={{
+                  minHeight: "44px",
+                  borderRadius: "10px",
+                  border: "1px solid #fed7aa",
+                  background: "#fff7ed",
+                  color: "#c2410c",
+                  fontWeight: 600,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "4px",
+                  cursor: "pointer",
+                }}
+              >
+                <XCircle size={15} />
+                Wrong Number
+              </button>
+              <button
+                type="button"
                 onClick={() => handleDisposition("DND")}
                 style={{
                   minHeight: "44px",
@@ -518,7 +652,7 @@ export default function FeedbackDeskClient({
                 }}
               >
                 <XCircle size={15} />
-                Wrong No / DND
+                DND
               </button>
             </div>
           ) : (
@@ -551,7 +685,59 @@ export default function FeedbackDeskClient({
               ].map((pillar) => {
                 const isNeg = pillar.value > 0 && pillar.value <= 3;
                 const catTags = isNeg ? negativeTags : positiveTags;
-                return (
+                const toggleVoiceRecording = async (idx: number) => {
+    if (recordingItemIdx === idx && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setRecordingItemIdx(null);
+      return;
+    }
+
+    if (recordingItemIdx !== null && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setRecordingItemIdx(null);
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      audioChunksRef.current = [];
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        if (blob.size === 0) return;
+
+        setUploadingVoiceIdx(idx);
+        try {
+          const formData = new FormData();
+          formData.append("audio", blob, "voice-note.webm");
+          const res = await fetch("/api/crm/feedback/voice-note", {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Upload failed");
+          setItemVoiceNotes((prev) => ({ ...prev, [idx]: data.url }));
+        } catch (err) {
+          setStatusMsg(err instanceof Error ? err.message : "Failed to upload voice note");
+        } finally {
+          setUploadingVoiceIdx(null);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecordingItemIdx(idx);
+    } catch {
+      setStatusMsg("Microphone access denied or unavailable.");
+    }
+  };
+
+  return (
                   <div
                     key={pillar.label}
                     style={{
@@ -608,7 +794,59 @@ export default function FeedbackDeskClient({
                         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
                           {catTags.map((tag) => {
                             const active = pillar.selected.includes(tag);
-                            return (
+                            const toggleVoiceRecording = async (idx: number) => {
+    if (recordingItemIdx === idx && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setRecordingItemIdx(null);
+      return;
+    }
+
+    if (recordingItemIdx !== null && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setRecordingItemIdx(null);
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      audioChunksRef.current = [];
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        if (blob.size === 0) return;
+
+        setUploadingVoiceIdx(idx);
+        try {
+          const formData = new FormData();
+          formData.append("audio", blob, "voice-note.webm");
+          const res = await fetch("/api/crm/feedback/voice-note", {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Upload failed");
+          setItemVoiceNotes((prev) => ({ ...prev, [idx]: data.url }));
+        } catch (err) {
+          setStatusMsg(err instanceof Error ? err.message : "Failed to upload voice note");
+        } finally {
+          setUploadingVoiceIdx(null);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecordingItemIdx(idx);
+    } catch {
+      setStatusMsg("Microphone access denied or unavailable.");
+    }
+  };
+
+  return (
                               <button
                                 key={tag}
                                 type="button"
@@ -644,7 +882,59 @@ export default function FeedbackDeskClient({
                   <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
                     {activeCall.items.map((line, idx) => {
                       const currentItemRating = itemRatings[idx] || 0;
-                      return (
+                      const toggleVoiceRecording = async (idx: number) => {
+    if (recordingItemIdx === idx && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setRecordingItemIdx(null);
+      return;
+    }
+
+    if (recordingItemIdx !== null && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setRecordingItemIdx(null);
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      audioChunksRef.current = [];
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        if (blob.size === 0) return;
+
+        setUploadingVoiceIdx(idx);
+        try {
+          const formData = new FormData();
+          formData.append("audio", blob, "voice-note.webm");
+          const res = await fetch("/api/crm/feedback/voice-note", {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Upload failed");
+          setItemVoiceNotes((prev) => ({ ...prev, [idx]: data.url }));
+        } catch (err) {
+          setStatusMsg(err instanceof Error ? err.message : "Failed to upload voice note");
+        } finally {
+          setUploadingVoiceIdx(null);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecordingItemIdx(idx);
+    } catch {
+      setStatusMsg("Microphone access denied or unavailable.");
+    }
+  };
+
+  return (
                         <div
                           key={idx}
                           style={{

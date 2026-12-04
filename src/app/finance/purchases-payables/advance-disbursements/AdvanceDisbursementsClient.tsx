@@ -18,6 +18,7 @@ export default function AdvanceDisbursementsClient() {
 
   const [isDisburseModalOpen, setIsDisburseModalOpen] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState<any>(null);
+  const [scheduleRequest, setScheduleRequest] = useState<any>(null);
   const [disburseForm, setDisburseForm] = useState({
     paymentMode: "CASH",
     paymentAccountId: "",
@@ -225,11 +226,19 @@ export default function AdvanceDisbursementsClient() {
                 <th style={{ padding: "0.75rem 0.5rem" }}>Advance Type</th>
                 <th style={{ padding: "0.75rem 0.5rem" }}>Amount</th>
                 <th style={{ padding: "0.75rem 0.5rem" }}>Mode</th>
+                <th style={{ padding: "0.75rem 0.5rem" }}>Cycles</th>
               </tr>
             </thead>
             <tbody>
               {disbursedHistory.slice(0, 20).map((r) => (
-                <tr key={r.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                <tr
+                  key={r.id}
+                  onClick={() => r.installments?.totalCount > 0 && setScheduleRequest(r)}
+                  style={{
+                    borderBottom: "1px solid #f1f5f9",
+                    cursor: r.installments?.totalCount > 0 ? "pointer" : "default",
+                  }}
+                >
                   <td style={{ padding: "0.75rem 0.5rem", color: "#334155" }}>
                     {r.disbursedAt ? new Date(r.disbursedAt).toLocaleDateString("en-IN") : "-"}
                   </td>
@@ -249,6 +258,20 @@ export default function AdvanceDisbursementsClient() {
                   </td>
                   <td style={{ padding: "0.75rem 0.5rem", color: "#475569" }}>
                     {r.paymentMode || "-"}
+                  </td>
+                  <td style={{ padding: "0.75rem 0.5rem" }}>
+                    {r.installments?.totalCount > 0 ? (
+                      <span style={{
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        color: "#1d4ed8",
+                        background: "#dbeafe",
+                        padding: "0.2rem 0.55rem",
+                        borderRadius: "999px",
+                      }}>
+                        {r.installments.paidCount} / {r.installments.totalCount} Paid
+                      </span>
+                    ) : "-"}
                   </td>
                 </tr>
               ))}
@@ -408,6 +431,114 @@ export default function AdvanceDisbursementsClient() {
               >
                 <CheckCircle size={16} />
                 {submitting ? "Disbursing..." : "Confirm Disbursement"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Repayment Schedule Modal */}
+      {scheduleRequest && (
+        <div style={{
+          position: "fixed",
+          inset: 0,
+          background: "rgba(15, 23, 42, 0.5)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          zIndex: 1000,
+          padding: "1rem",
+        }}>
+          <div style={{
+            background: "#ffffff",
+            borderRadius: "12px",
+            width: "100%",
+            maxWidth: "540px",
+            padding: "1.5rem",
+            boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.1)",
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
+              <h3 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 700, color: "#0f172a" }}>
+                Installment Schedule — {scheduleRequest.employeeName}
+              </h3>
+              <button
+                onClick={() => setScheduleRequest(null)}
+                style={{ background: "none", border: "none", cursor: "pointer", color: "#64748b" }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div style={{
+              display: "flex",
+              justifyContent: "space-between",
+              background: "#f8fafc",
+              padding: "0.75rem 1rem",
+              borderRadius: "8px",
+              marginBottom: "1rem",
+              fontSize: "0.85rem",
+              color: "#475569",
+            }}>
+              <span>
+                Completed: <strong>{scheduleRequest.installments?.paidCount || 0} / {scheduleRequest.installments?.totalCount || 0}</strong>
+              </span>
+              <span>
+                Remaining: <strong>₹{Number(scheduleRequest.installments?.remainingAmount || 0).toLocaleString("en-IN")}</strong>
+              </span>
+            </div>
+
+            <div style={{ maxHeight: "320px", overflowY: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
+                <thead>
+                  <tr style={{ borderBottom: "1px solid #e2e8f0", textAlign: "left", color: "#64748b" }}>
+                    <th style={{ padding: "0.6rem 0.5rem" }}>#</th>
+                    <th style={{ padding: "0.6rem 0.5rem" }}>Cycle Date</th>
+                    <th style={{ padding: "0.6rem 0.5rem" }}>Amount</th>
+                    <th style={{ padding: "0.6rem 0.5rem" }}>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(scheduleRequest.installments?.schedule || []).map((inst: any) => (
+                    <tr key={inst.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                      <td style={{ padding: "0.6rem 0.5rem" }}>{inst.installmentNumber}</td>
+                      <td style={{ padding: "0.6rem 0.5rem" }}>
+                        {inst.cycleEndDate ? new Date(inst.cycleEndDate).toLocaleDateString("en-IN") : "-"}
+                      </td>
+                      <td style={{ padding: "0.6rem 0.5rem", fontWeight: 600 }}>
+                        ₹{Number(inst.deductionAmount || 0).toLocaleString("en-IN")}
+                      </td>
+                      <td style={{ padding: "0.6rem 0.5rem" }}>
+                        <span style={{
+                          padding: "0.15rem 0.5rem",
+                          borderRadius: "999px",
+                          fontSize: "0.75rem",
+                          fontWeight: 600,
+                          background: inst.status === "PENDING" ? "#fef3c7" : "#dcfce7",
+                          color: inst.status === "PENDING" ? "#92400e" : "#166534",
+                        }}>
+                          {inst.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "1.25rem" }}>
+              <button
+                onClick={() => setScheduleRequest(null)}
+                style={{
+                  padding: "0.5rem 1rem",
+                  borderRadius: "6px",
+                  border: "1px solid #cbd5e1",
+                  background: "#ffffff",
+                  color: "#334155",
+                  fontSize: "0.85rem",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Close
               </button>
             </div>
           </div>
