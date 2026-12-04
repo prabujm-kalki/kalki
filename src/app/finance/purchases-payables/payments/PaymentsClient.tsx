@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useSessionView } from "@/components/AppShell";
 import { fetchBankAccounts } from "@/app/finance/banking-actions";
+import { fetchVendorBalances } from "@/app/finance/payables-actions";
 import { AlertCircle, ShieldAlert, CheckCircle2 } from "lucide-react";
 
 export default function PaymentsClient() {
@@ -28,7 +29,19 @@ export default function PaymentsClient() {
     if (selected) {
       fetch(`/api/vendors?organizationId=${selected.organizationId}&locationId=${selected.locationId}`)
         .then(r => r.json())
-        .then(data => setVendors(Array.isArray(data.items) ? data.items : []))
+        .then(async (data) => {
+          const branchVendors = Array.isArray(data.items) ? data.items : [];
+          if (branchVendors.length > 0) {
+            setVendors(branchVendors);
+          } else {
+            const balRes = await fetchVendorBalances(selected.organizationId);
+            if (balRes.success && Array.isArray(balRes.data)) {
+              setVendors(balRes.data.map((v: any) => ({ id: v.vendorId, name: v.vendorName })));
+            } else {
+              setVendors([]);
+            }
+          }
+        })
         .catch(console.error);
 
       // Load branch cash and bank accounts with real-time balances
