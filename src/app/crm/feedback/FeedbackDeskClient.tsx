@@ -77,9 +77,9 @@ export default function FeedbackDeskClient({
   const [serviceTags, setServiceTags] = useState<string[]>([]);
   const [ambienceTags, setAmbienceTags] = useState<string[]>([]);
   const [itemRatings, setItemRatings] = useState<Record<number, number>>({});
-  const [itemVoiceNotes, setItemVoiceNotes] = useState<Record<number, string>>({});
-  const [recordingItemIdx, setRecordingItemIdx] = useState<number | null>(null);
-  const [uploadingVoiceIdx, setUploadingVoiceIdx] = useState<number | null>(null);
+  const [voiceNoteUrl, setVoiceNoteUrl] = useState<string | null>(null);
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [isUploadingVoice, setIsUploadingVoice] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const [remarks, setRemarks] = useState("");
@@ -116,8 +116,8 @@ export default function FeedbackDeskClient({
         setServiceTags([]);
         setAmbienceTags([]);
         setItemRatings({});
-        setItemVoiceNotes({});
-        setRecordingItemIdx(null);
+        setVoiceNoteUrl(null);
+        setIsRecordingVoice(false);
         setRemarks("");
         if (!directFeedback) {
           window.location.href = `tel:+91${item.customerPhone}`;
@@ -177,9 +177,8 @@ export default function FeedbackDeskClient({
         itemName: line.itemName,
         quantity: line.quantity,
         rating: itemRatings[idx] || 0,
-        voiceNoteUrl: itemVoiceNotes[idx] ?? null,
       }))
-      .filter((r) => r.rating > 0 || r.voiceNoteUrl);
+      .filter((r) => r.rating > 0);
 
     startTransition(async () => {
       try {
@@ -193,6 +192,7 @@ export default function FeedbackDeskClient({
             food: foodTags,
             service: serviceTags,
             ambience: isDineIn ? ambienceTags : [],
+            voiceNoteUrl,
           },
           itemRatings: ratedItems,
           remarks,
@@ -367,16 +367,11 @@ export default function FeedbackDeskClient({
     </div>
   );
 
-  const toggleVoiceRecording = async (idx: number) => {
-    if (recordingItemIdx === idx && mediaRecorderRef.current) {
+  const toggleVoiceRecording = async () => {
+    if (isRecordingVoice && mediaRecorderRef.current) {
       mediaRecorderRef.current.stop();
-      setRecordingItemIdx(null);
+      setIsRecordingVoice(false);
       return;
-    }
-
-    if (recordingItemIdx !== null && mediaRecorderRef.current) {
-      mediaRecorderRef.current.stop();
-      setRecordingItemIdx(null);
     }
 
     try {
@@ -393,7 +388,7 @@ export default function FeedbackDeskClient({
         const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
         if (blob.size === 0) return;
 
-        setUploadingVoiceIdx(idx);
+        setIsUploadingVoice(true);
         try {
           const formData = new FormData();
           formData.append("audio", blob, "voice-note.webm");
@@ -403,17 +398,17 @@ export default function FeedbackDeskClient({
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || "Upload failed");
-          setItemVoiceNotes((prev) => ({ ...prev, [idx]: data.url }));
+          setVoiceNoteUrl(data.url);
         } catch (err) {
           setStatusMsg(err instanceof Error ? err.message : "Failed to upload voice note");
         } finally {
-          setUploadingVoiceIdx(null);
+          setIsUploadingVoice(false);
         }
       };
 
       mediaRecorderRef.current = recorder;
       recorder.start();
-      setRecordingItemIdx(idx);
+      setIsRecordingVoice(true);
     } catch {
       setStatusMsg("Microphone access denied or unavailable.");
     }
@@ -685,16 +680,11 @@ export default function FeedbackDeskClient({
               ].map((pillar) => {
                 const isNeg = pillar.value > 0 && pillar.value <= 3;
                 const catTags = isNeg ? negativeTags : positiveTags;
-                const toggleVoiceRecording = async (idx: number) => {
-    if (recordingItemIdx === idx && mediaRecorderRef.current) {
+                const toggleVoiceRecording = async () => {
+    if (isRecordingVoice && mediaRecorderRef.current) {
       mediaRecorderRef.current.stop();
-      setRecordingItemIdx(null);
+      setIsRecordingVoice(false);
       return;
-    }
-
-    if (recordingItemIdx !== null && mediaRecorderRef.current) {
-      mediaRecorderRef.current.stop();
-      setRecordingItemIdx(null);
     }
 
     try {
@@ -711,7 +701,7 @@ export default function FeedbackDeskClient({
         const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
         if (blob.size === 0) return;
 
-        setUploadingVoiceIdx(idx);
+        setIsUploadingVoice(true);
         try {
           const formData = new FormData();
           formData.append("audio", blob, "voice-note.webm");
@@ -721,17 +711,17 @@ export default function FeedbackDeskClient({
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || "Upload failed");
-          setItemVoiceNotes((prev) => ({ ...prev, [idx]: data.url }));
+          setVoiceNoteUrl(data.url);
         } catch (err) {
           setStatusMsg(err instanceof Error ? err.message : "Failed to upload voice note");
         } finally {
-          setUploadingVoiceIdx(null);
+          setIsUploadingVoice(false);
         }
       };
 
       mediaRecorderRef.current = recorder;
       recorder.start();
-      setRecordingItemIdx(idx);
+      setIsRecordingVoice(true);
     } catch {
       setStatusMsg("Microphone access denied or unavailable.");
     }
@@ -794,16 +784,11 @@ export default function FeedbackDeskClient({
                         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
                           {catTags.map((tag) => {
                             const active = pillar.selected.includes(tag);
-                            const toggleVoiceRecording = async (idx: number) => {
-    if (recordingItemIdx === idx && mediaRecorderRef.current) {
+                            const toggleVoiceRecording = async () => {
+    if (isRecordingVoice && mediaRecorderRef.current) {
       mediaRecorderRef.current.stop();
-      setRecordingItemIdx(null);
+      setIsRecordingVoice(false);
       return;
-    }
-
-    if (recordingItemIdx !== null && mediaRecorderRef.current) {
-      mediaRecorderRef.current.stop();
-      setRecordingItemIdx(null);
     }
 
     try {
@@ -820,7 +805,7 @@ export default function FeedbackDeskClient({
         const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
         if (blob.size === 0) return;
 
-        setUploadingVoiceIdx(idx);
+        setIsUploadingVoice(true);
         try {
           const formData = new FormData();
           formData.append("audio", blob, "voice-note.webm");
@@ -830,17 +815,17 @@ export default function FeedbackDeskClient({
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || "Upload failed");
-          setItemVoiceNotes((prev) => ({ ...prev, [idx]: data.url }));
+          setVoiceNoteUrl(data.url);
         } catch (err) {
           setStatusMsg(err instanceof Error ? err.message : "Failed to upload voice note");
         } finally {
-          setUploadingVoiceIdx(null);
+          setIsUploadingVoice(false);
         }
       };
 
       mediaRecorderRef.current = recorder;
       recorder.start();
-      setRecordingItemIdx(idx);
+      setIsRecordingVoice(true);
     } catch {
       setStatusMsg("Microphone access denied or unavailable.");
     }
@@ -882,16 +867,11 @@ export default function FeedbackDeskClient({
                   <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
                     {activeCall.items.map((line, idx) => {
                       const currentItemRating = itemRatings[idx] || 0;
-                      const toggleVoiceRecording = async (idx: number) => {
-    if (recordingItemIdx === idx && mediaRecorderRef.current) {
+                      const toggleVoiceRecording = async () => {
+    if (isRecordingVoice && mediaRecorderRef.current) {
       mediaRecorderRef.current.stop();
-      setRecordingItemIdx(null);
+      setIsRecordingVoice(false);
       return;
-    }
-
-    if (recordingItemIdx !== null && mediaRecorderRef.current) {
-      mediaRecorderRef.current.stop();
-      setRecordingItemIdx(null);
     }
 
     try {
@@ -908,7 +888,7 @@ export default function FeedbackDeskClient({
         const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
         if (blob.size === 0) return;
 
-        setUploadingVoiceIdx(idx);
+        setIsUploadingVoice(true);
         try {
           const formData = new FormData();
           formData.append("audio", blob, "voice-note.webm");
@@ -918,17 +898,17 @@ export default function FeedbackDeskClient({
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || "Upload failed");
-          setItemVoiceNotes((prev) => ({ ...prev, [idx]: data.url }));
+          setVoiceNoteUrl(data.url);
         } catch (err) {
           setStatusMsg(err instanceof Error ? err.message : "Failed to upload voice note");
         } finally {
-          setUploadingVoiceIdx(null);
+          setIsUploadingVoice(false);
         }
       };
 
       mediaRecorderRef.current = recorder;
       recorder.start();
-      setRecordingItemIdx(idx);
+      setIsRecordingVoice(true);
     } catch {
       setStatusMsg("Microphone access denied or unavailable.");
     }
@@ -976,57 +956,8 @@ export default function FeedbackDeskClient({
                                   <Star size={13} fill="currentColor" />
                                 </button>
                               ))}
-                              <button
-                                type="button"
-                                disabled={uploadingVoiceIdx === idx}
-                                onClick={() => toggleVoiceRecording(idx)}
-                                title={recordingItemIdx === idx ? "Stop Recording" : "Record Voice Note"}
-                                style={{
-                                  minWidth: "28px",
-                                  minHeight: "28px",
-                                  borderRadius: "6px",
-                                  border: "none",
-                                  background: recordingItemIdx === idx ? "#dc2626" : "#e2e8f0",
-                                  color: recordingItemIdx === idx ? "#ffffff" : "#334155",
-                                  display: "flex",
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                  cursor: uploadingVoiceIdx === idx ? "wait" : "pointer",
-                                  marginLeft: "0.25rem",
-                                }}
-                              >
-                                {recordingItemIdx === idx ? <Square size={12} fill="currentColor" /> : <Mic size={13} />}
-                              </button>
                             </div>
                           </div>
-                          {uploadingVoiceIdx === idx && (
-                            <span style={{ fontSize: "0.75rem", color: "#64748b" }}>Uploading voice note...</span>
-                          )}
-                          {itemVoiceNotes[idx] && (
-                            <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-                              <audio controls src={itemVoiceNotes[idx]} style={{ height: "28px", flex: 1 }} />
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setItemVoiceNotes((prev) => {
-                                    const next = { ...prev };
-                                    delete next[idx];
-                                    return next;
-                                  })
-                                }
-                                title="Remove voice note"
-                                style={{
-                                  border: "none",
-                                  background: "transparent",
-                                  color: "#ef4444",
-                                  cursor: "pointer",
-                                  padding: "4px",
-                                }}
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
-                          )}
                         </div>
                       );
                     })}
@@ -1049,30 +980,97 @@ export default function FeedbackDeskClient({
                 }}
               />
 
-              <button
-                type="button"
-                disabled={isPending}
-                onClick={handleSubmitRating}
-                style={{
-                  width: "100%",
-                  minHeight: "46px",
-                  marginTop: "0.75rem",
-                  borderRadius: "10px",
-                  border: "none",
-                  background: "#2563eb",
-                  color: "#ffffff",
-                  fontWeight: 700,
-                  fontSize: "0.95rem",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "6px",
-                  cursor: "pointer",
-                }}
-              >
-                <MessageSquare size={18} />
-                Submit Feedback
-              </button>
+              {isUploadingVoice && (
+                <div style={{ fontSize: "0.8rem", color: "#64748b", marginTop: "0.5rem" }}>
+                  Uploading voice note...
+                </div>
+              )}
+              {voiceNoteUrl && (
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.5rem" }}>
+                  <audio controls src={voiceNoteUrl} style={{ height: "32px", flex: 1 }} />
+                  <button
+                    type="button"
+                    onClick={() => setVoiceNoteUrl(null)}
+                    title="Remove voice note"
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      color: "#ef4444",
+                      cursor: "pointer",
+                      padding: "4px",
+                    }}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              )}
+
+              <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.75rem" }}>
+                <button
+                  type="button"
+                  disabled={isUploadingVoice}
+                  onClick={toggleVoiceRecording}
+                  title={isRecordingVoice ? "Stop Recording" : "Record Voice Note"}
+                  style={{
+                    minHeight: "46px",
+                    padding: "0 1rem",
+                    borderRadius: "10px",
+                    border: "1px solid #cbd5e1",
+                    background: isRecordingVoice ? "#dc2626" : "#ffffff",
+                    color: isRecordingVoice ? "#ffffff" : "#334155",
+                    fontWeight: 600,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "6px",
+                    cursor: isUploadingVoice ? "wait" : "pointer",
+                  }}
+                >
+                  {isRecordingVoice ? <Square size={15} fill="currentColor" /> : <Mic size={16} />}
+                  {isRecordingVoice ? "Stop" : "Record"}
+                </button>
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={handleReleaseLock}
+                  style={{
+                    minHeight: "46px",
+                    padding: "0 1.25rem",
+                    borderRadius: "10px",
+                    border: "1px solid #cbd5e1",
+                    background: "#ffffff",
+                    color: "#334155",
+                    fontWeight: 600,
+                    fontSize: "0.95rem",
+                    cursor: "pointer",
+                  }}
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={handleSubmitRating}
+                  style={{
+                    flex: 1,
+                    minHeight: "46px",
+                    borderRadius: "10px",
+                    border: "none",
+                    background: "#2563eb",
+                    color: "#ffffff",
+                    fontWeight: 700,
+                    fontSize: "0.95rem",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "6px",
+                    cursor: "pointer",
+                  }}
+                >
+                  <MessageSquare size={18} />
+                  Submit Feedback
+                </button>
+              </div>
             </div>
           )}
         </div>

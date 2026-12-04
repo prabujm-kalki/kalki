@@ -381,8 +381,9 @@ export async function submitFeedbackRating(input: {
     food?: string[];
     service?: string[];
     ambience?: string[];
+    voiceNoteUrl?: string | null;
   };
-  itemRatings?: { itemName: string; quantity: string; rating: number; voiceNoteUrl?: string | null }[];
+  itemRatings?: { itemName: string; quantity: string; rating: number }[];
   remarks?: string | null;
 }) {
   const user = await requireFeedbackPermission("crm.feedback.execute");
