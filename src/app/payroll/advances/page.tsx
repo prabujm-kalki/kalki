@@ -18,6 +18,7 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
   const { selected } = useSessionView();
   const searchParams = useSearchParams();
   const orgId = searchParams.get("organizationId") || selected?.organizationId;
+  const locationId = searchParams.get("locationId") || selected?.locationId;
 
   const [requests, setRequests] = useState<any[]>([]);
   const [types, setTypes] = useState<any[]>([]);
@@ -38,6 +39,13 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
   
   const [selectedRequest, setSelectedRequest] = useState<any>(null);
 
+  // History Filters
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [employeeFilter, setEmployeeFilter] = useState("");
+  const [typeFilter, setTypeFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+
   // New Request Form
   const [reqForm, setReqForm] = useState({
     employeeId: "",
@@ -56,7 +64,7 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
     setIsLoading(true);
     setError("");
     try {
-      const res = await fetchAdvancesDashboardData(orgId || undefined);
+      const res = await fetchAdvancesDashboardData(orgId || undefined, locationId || undefined);
       if (res.success && res.data) {
         setRequests(res.data.requests || []);
         setTypes(res.data.types || []);
@@ -77,7 +85,7 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
 
   useEffect(() => {
     loadData();
-  }, [orgId]);
+  }, [orgId, locationId]);
 
   const handleSubmitRequest = async () => {
     if (!reqForm.employeeId || !reqForm.advanceTypeId || !reqForm.requestedAmount) {
@@ -174,6 +182,115 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
     return styles.badgePending;
   };
 
+  const pendingRequests = requests.filter(
+    r => r.status === "PENDING"
+  );
+
+  const historyRequests = requests.filter(
+    r => r.status !== "PENDING"
+  );
+
+  const filteredHistoryRequests = historyRequests.filter(r => {
+    const reqDate = new Date(r.createdAt);
+    if (dateFrom) {
+      const from = new Date(dateFrom);
+      from.setHours(0, 0, 0, 0);
+      if (reqDate < from) return false;
+    }
+    if (dateTo) {
+      const to = new Date(dateTo);
+      to.setHours(23, 59, 59, 999);
+      if (reqDate > to) return false;
+    }
+    if (employeeFilter.trim()) {
+      const q = employeeFilter.trim().toLowerCase();
+      const nameMatch = (r.employeeName || "").toLowerCase().includes(q);
+      const codeMatch = (r.employeeCode || "").toLowerCase().includes(q);
+      if (!nameMatch && !codeMatch) return false;
+    }
+    if (typeFilter && r.advanceTypeName !== typeFilter && r.advanceTypeId !== typeFilter) {
+      return false;
+    }
+    if (statusFilter && r.status !== statusFilter) {
+      return false;
+    }
+    return true;
+  });
+
+  const hasActiveFilters = Boolean(dateFrom || dateTo || employeeFilter || typeFilter || statusFilter);
+  const totalHistoryAmount = filteredHistoryRequests.reduce(
+    (sum, r) => sum + Number(r.approvedAmount || r.requestedAmount || 0),
+    0
+  );
+
+  const renderRequestsTable = (rows: any[], showActions: boolean) => (
+    <div className={styles.tableWrapper}>
+      <table className={styles.table}>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Employee</th>
+            <th>Advance Type</th>
+            <th>Requested Amt</th>
+            <th>Approved Amt</th>
+            <th>Status</th>
+            {showActions && <th>Actions</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.id}>
+              <td>{new Date(r.createdAt).toLocaleDateString()}</td>
+              <td>
+                <div style={{ fontWeight: 500 }}>{r.employeeName}</div>
+                <div style={{ fontSize: '12px', color: '#666' }}>{r.employeeCode}</div>
+              </td>
+              <td>{r.advanceTypeName}</td>
+              <td>
+                ₹{Number(r.requestedAmount).toLocaleString()}
+                {r.repaymentMonths ? (() => {
+                  const reqType = types.find(t => t.id === r.advanceTypeId || t.name === r.advanceTypeName);
+                  const unitShort = reqType?.repaymentUnit === "WEEKS" ? "wk" : reqType?.repaymentUnit === "PAY_CYCLES" ? "cyc" : "mo";
+                  return <span style={{ color: '#666', fontSize: '12px', marginLeft: '4px' }}>({r.repaymentMonths}{unitShort})</span>;
+                })() : null}
+              </td>
+              <td>{r.approvedAmount ? `₹${Number(r.approvedAmount).toLocaleString()} (${r.repaymentMonths}mo)` : '-'}</td>
+              <td>
+                <span className={`${styles.badge} ${getBadgeClass(r.status)}`}>
+                  {r.status === "APPROVED" ? "PENDING DISBURSEMENT" : r.status}
+                </span>
+                {r.status === "DISBURSED" && r.paymentMode && (
+                  <div style={{ fontSize: "11px", color: "#666", marginTop: "2px" }}>
+                    via {r.paymentMode}
+                  </div>
+                )}
+              </td>
+              {showActions && (
+                <td>
+                  {r.status === "PENDING" && (
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button className={`${styles.btn} ${styles.btnApprove}`} onClick={() => handleOpenApprove(r)}>
+                        Approve
+                      </button>
+                      <button className={`${styles.btn} ${styles.btnReject}`} onClick={() => handleReject(r)}>
+                        Reject
+                      </button>
+                    </div>
+                  )}
+                  {r.status === "APPROVED" && (
+                    <button className={`${styles.btn} ${styles.btnApprove}`} onClick={() => handleOpenDisburse(r)}>
+                      Disburse
+                    </button>
+                  )}
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
   return (
     <div className={styles.container} style={hideHeader ? { padding: 0 } : undefined}>
       <div className={styles.header} style={hideHeader ? { marginBottom: '16px' } : undefined}>
@@ -199,75 +316,106 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
 
       {error && <div className={styles.error}>{error}</div>}
 
-      <div className={styles.card}>
+      {/* TOP SECTION: NEW & PENDING REQUESTS */}
+      <div className={styles.card} style={{ marginBottom: '24px' }}>
+        <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--kalki-border, #e5e7eb)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600 }}>
+            Pending Requests & Approvals ({pendingRequests.length})
+          </h3>
+        </div>
         {isLoading ? (
           <div className={styles.noData}>Loading requests...</div>
-        ) : requests.length === 0 ? (
-          <div className={styles.noData}>No advance requests found.</div>
+        ) : pendingRequests.length === 0 ? (
+          <div className={styles.noData}>No pending advance requests.</div>
         ) : (
-          <div className={styles.tableWrapper}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Employee</th>
-                  <th>Advance Type</th>
-                  <th>Requested Amt</th>
-                  <th>Approved Amt</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {requests.map(r => (
-                  <tr key={r.id}>
-                    <td>{new Date(r.createdAt).toLocaleDateString()}</td>
-                    <td>
-                      <div style={{ fontWeight: 500 }}>{r.employeeName}</div>
-                      <div style={{ fontSize: '12px', color: '#666' }}>{r.employeeCode}</div>
-                    </td>
-                    <td>{r.advanceTypeName}</td>
-                    <td>
-                      ₹{Number(r.requestedAmount).toLocaleString()}
-                      {r.repaymentMonths ? (() => {
-                        const reqType = types.find(t => t.id === r.advanceTypeId || t.name === r.advanceTypeName);
-                        const unitShort = reqType?.repaymentUnit === "WEEKS" ? "wk" : reqType?.repaymentUnit === "PAY_CYCLES" ? "cyc" : "mo";
-                        return <span style={{ color: '#666', fontSize: '12px', marginLeft: '4px' }}>({r.repaymentMonths}{unitShort})</span>;
-                      })() : null}
-                    </td>
-                    <td>{r.approvedAmount ? `₹${Number(r.approvedAmount).toLocaleString()} (${r.repaymentMonths}mo)` : '-'}</td>
-                    <td>
-                      <span className={`${styles.badge} ${getBadgeClass(r.status)}`}>
-                        {r.status === "APPROVED" ? "PENDING DISBURSEMENT" : r.status}
-                      </span>
-                      {r.status === "DISBURSED" && r.paymentMode && (
-                        <div style={{ fontSize: "11px", color: "#666", marginTop: "2px" }}>
-                          via {r.paymentMode}
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      {r.status === "PENDING" && (
-                        <div style={{ display: 'flex', gap: '8px' }}>
-                          <button className={`${styles.btn} ${styles.btnApprove}`} onClick={() => handleOpenApprove(r)}>
-                            Approve
-                          </button>
-                          <button className={`${styles.btn} ${styles.btnReject}`} onClick={() => handleReject(r)}>
-                            Reject
-                          </button>
-                        </div>
-                      )}
-                      {r.status === "APPROVED" && (
-                        <button className={`${styles.btn} ${styles.btnApprove}`} onClick={() => handleOpenDisburse(r)}>
-                          Disburse
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          renderRequestsTable(pendingRequests, true)
+        )}
+      </div>
+
+      {/* BOTTOM SECTION: APPROVED & DISBURSED HISTORY */}
+      <div className={styles.card}>
+        <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--kalki-border, #e5e7eb)', display: 'flex', flexWrap: 'wrap', gap: '12px', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600 }}>
+              Approved & Disbursed History ({filteredHistoryRequests.length})
+            </h3>
+            {!isLoading && filteredHistoryRequests.length > 0 && (
+              <div style={{ fontSize: '12px', color: '#666', marginTop: '2px' }}>
+                Total Amount: <strong>₹{totalHistoryAmount.toLocaleString()}</strong>
+              </div>
+            )}
           </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              title="From Date"
+              style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px' }}
+            />
+            <span style={{ fontSize: '12px', color: '#666' }}>to</span>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              title="To Date"
+              style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px' }}
+            />
+            <input
+              type="text"
+              placeholder="Search employee..."
+              value={employeeFilter}
+              onChange={(e) => setEmployeeFilter(e.target.value)}
+              style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', minWidth: '160px' }}
+            />
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px' }}
+            >
+              <option value="">All Types</option>
+              {types.map(t => (
+                <option key={t.id} value={t.name}>{t.name}</option>
+              ))}
+            </select>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px' }}
+            >
+              <option value="">All Statuses</option>
+              <option value="APPROVED">Pending Disbursement</option>
+              <option value="DISBURSED">Disbursed</option>
+              <option value="SETTLED">Settled</option>
+              <option value="REJECTED">Rejected</option>
+            </select>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDateFrom("");
+                  setDateTo("");
+                  setEmployeeFilter("");
+                  setTypeFilter("");
+                  setStatusFilter("");
+                }}
+                style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #d1d5db', background: '#f9fafb', fontSize: '12px', cursor: 'pointer' }}
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+
+        {isLoading ? (
+          <div className={styles.noData}>Loading history...</div>
+        ) : filteredHistoryRequests.length === 0 ? (
+          <div className={styles.noData}>
+            {hasActiveFilters ? "No records match the selected filters." : "No approved or disbursed history yet."}
+          </div>
+        ) : (
+          renderRequestsTable(filteredHistoryRequests, true)
         )}
       </div>
 

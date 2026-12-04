@@ -9,7 +9,7 @@ import { db } from "@/db";
 import { employees, people, employeeAdvanceRequests, advanceTypeDefinitions } from "@/db/schema";
 import { eq, and, desc } from "drizzle-orm";
 
-export async function fetchAdvancesDashboardData(clientOrgId?: string) {
+export async function fetchAdvancesDashboardData(clientOrgId?: string, clientLocationId?: string) {
   try {
     const session = await auth.api.getSession({ headers: await headers() });
     if (!session?.user) throw new Error("Unauthorized");
@@ -18,9 +18,17 @@ export async function fetchAdvancesDashboardData(clientOrgId?: string) {
     const orgId = clientOrgId || context.scopes?.[0]?.organizationId;
     if (!orgId) throw new Error("No active organization found");
 
-    const requests = await getAdvanceRequests(orgId);
+    const allRequests = await getAdvanceRequests(orgId);
     const types = await getAdvanceTypes(orgId);
     
+    const empConditions = [
+      eq(employees.status, "ACTIVE"),
+      eq(employees.organizationId, orgId),
+    ];
+    if (clientLocationId) {
+      empConditions.push(eq(employees.locationId, clientLocationId));
+    }
+
     const activeEmployees = await db
       .select({
         id: employees.id,
@@ -29,7 +37,19 @@ export async function fetchAdvancesDashboardData(clientOrgId?: string) {
       })
       .from(employees)
       .innerJoin(people, eq(employees.personId, people.id))
-      .where(eq(employees.status, "ACTIVE"));
+      .where(and(...empConditions));
+
+    let requests = allRequests;
+    if (clientLocationId) {
+      const locationEmpRows = await db
+        .select({ id: employees.id })
+        .from(employees)
+        .where(and(eq(employees.organizationId, orgId), eq(employees.locationId, clientLocationId)));
+      const locationEmpIds = new Set(locationEmpRows.map(e => e.id));
+      requests = allRequests.filter((r: any) =>
+        r.locationId ? r.locationId === clientLocationId : locationEmpIds.has(r.employeeId)
+      );
+    }
 
     return { 
       success: true, 
