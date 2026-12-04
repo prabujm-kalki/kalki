@@ -172,3 +172,56 @@ export async function approveOrRejectAdvanceAction(requestId: string, status: "A
     return { success: false, error: err.message };
   }
 }
+
+export async function fetchPaymentAccountsAction(clientOrgId?: string) {
+  try {
+    const session = await auth.api.getSession({ headers: await headers() });
+    if (!session?.user) throw new Error("Unauthorized");
+    const context = await getSessionContext(session.user);
+    const organizationId = clientOrgId || context.scopes?.[0]?.organizationId;
+    if (!organizationId) throw new Error("Organization not found");
+
+    const { accounts, accountGroups } = await import("@/db/schema");
+    const rows = await db
+      .select({ id: accounts.id, name: accounts.name, code: accounts.code })
+      .from(accounts)
+      .innerJoin(accountGroups, eq(accounts.accountGroupId, accountGroups.id))
+      .where(and(eq(accounts.organizationId, organizationId), eq(accountGroups.systemCategory, "BANK_CASH")));
+
+    return { success: true, data: rows };
+  } catch (err: any) {
+    return { success: false, error: err.message };
+  }
+}
+
+export async function disburseAdvanceAction(payload: {
+  requestId: string;
+  organizationId?: string;
+  paymentMode: "CASH" | "GPAY" | "NEFT" | "BANK_TRANSFER" | "UPI";
+  paymentAccountId?: string;
+  referenceNumber?: string;
+  disbursementDate?: string;
+}) {
+  try {
+    const session = await auth.api.getSession({ headers: await headers() });
+    if (!session?.user) throw new Error("Unauthorized");
+    const context = await getSessionContext(session.user);
+    const organizationId = payload.organizationId || context.scopes?.[0]?.organizationId;
+    if (!organizationId) throw new Error("Organization not found");
+
+    const { disburseAdvanceRequest } = await import("@/domains/payroll/advances/requests");
+    const result = await disburseAdvanceRequest({
+      requestId: payload.requestId,
+      organizationId,
+      userId: session.user.id,
+      paymentMode: payload.paymentMode,
+      paymentAccountId: payload.paymentAccountId,
+      referenceNumber: payload.referenceNumber,
+      disbursementDate: payload.disbursementDate,
+    });
+
+    return { success: true, data: result };
+  } catch (err: any) {
+    return { success: false, error: err.message };
+  }
+}

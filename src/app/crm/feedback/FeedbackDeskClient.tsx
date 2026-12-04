@@ -67,10 +67,13 @@ export default function FeedbackDeskClient({
   const [waitingExpanded, setWaitingExpanded] = useState(false);
   const [activeCall, setActiveCall] = useState<QueueItem | null>(null);
   const [showRatingForm, setShowRatingForm] = useState(false);
-  const [foodRating, setFoodRating] = useState(5);
-  const [serviceRating, setServiceRating] = useState(5);
-  const [ambienceRating, setAmbienceRating] = useState(5);
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [foodRating, setFoodRating] = useState(0);
+  const [serviceRating, setServiceRating] = useState(0);
+  const [ambienceRating, setAmbienceRating] = useState(0);
+  const [foodTags, setFoodTags] = useState<string[]>([]);
+  const [serviceTags, setServiceTags] = useState<string[]>([]);
+  const [ambienceTags, setAmbienceTags] = useState<string[]>([]);
+  const [itemRatings, setItemRatings] = useState<Record<number, number>>({});
   const [remarks, setRemarks] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -84,7 +87,7 @@ export default function FeedbackDeskClient({
     startTransition(async () => {
       try {
         const res = await syncFeedbackQueue(organizationId, locationId);
-        setStatusMsg(`Synced ${res.queued} new bill(s) since Dec 1, 2026.`);
+        setStatusMsg(`Synced ${res.queued} new bill(s) from the last 7 days.`);
       } catch (err) {
         setStatusMsg(err instanceof Error ? err.message : "Sync failed");
       }
@@ -98,10 +101,13 @@ export default function FeedbackDeskClient({
         await claimFeedbackCall(item.id);
         setActiveCall(item);
         setShowRatingForm(false);
-        setFoodRating(5);
-        setServiceRating(5);
-        setAmbienceRating(5);
-        setSelectedTags([]);
+        setFoodRating(0);
+        setServiceRating(0);
+        setAmbienceRating(0);
+        setFoodTags([]);
+        setServiceTags([]);
+        setAmbienceTags([]);
+        setItemRatings({});
         setRemarks("");
         window.location.href = `tel:+91${item.customerPhone}`;
       } catch (err) {
@@ -137,14 +143,34 @@ export default function FeedbackDeskClient({
 
   const handleSubmitRating = () => {
     if (!activeCall) return;
+    const isDineIn = activeCall.orderCategory === "DINE_IN";
+    if (foodRating === 0 || serviceRating === 0 || (isDineIn && ambienceRating === 0)) {
+      setStatusMsg("Please select a star rating for Food, Service" + (isDineIn ? ", and Ambience." : "."));
+      return;
+    }
+    const combinedTags = Array.from(new Set([...foodTags, ...serviceTags, ...ambienceTags]));
+    const ratedItems = activeCall.items
+      .map((line, idx) => ({
+        itemName: line.itemName,
+        quantity: line.quantity,
+        rating: itemRatings[idx] || 0,
+      }))
+      .filter((r) => r.rating > 0);
+
     startTransition(async () => {
       try {
         const res = await submitFeedbackRating({
           callId: activeCall.id,
           foodRating,
           serviceRating,
-          ambienceRating: activeCall.orderCategory === "DINE_IN" ? ambienceRating : null,
-          tags: selectedTags,
+          ambienceRating: isDineIn ? ambienceRating : null,
+          tags: combinedTags,
+          categoryTags: {
+            food: foodTags,
+            service: serviceTags,
+            ambience: isDineIn ? ambienceTags : [],
+          },
+          itemRatings: ratedItems,
           remarks,
         });
         setActiveCall(null);
@@ -160,15 +186,12 @@ export default function FeedbackDeskClient({
     });
   };
 
-  const toggleTag = (tag: string) => {
-    setSelectedTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
+  const toggleCategoryTag = (
+    setter: React.Dispatch<React.SetStateAction<string[]>>,
+    tag: string
+  ) => {
+    setter((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
   };
-
-  const isNegative =
-    foodRating <= 3 ||
-    serviceRating <= 3 ||
-    (activeCall?.orderCategory === "DINE_IN" && ambienceRating <= 3);
-  const availableTags = isNegative ? negativeTags : positiveTags;
 
   const renderCard = (item: QueueItem, disabled = false) => (
     <div
@@ -186,7 +209,10 @@ export default function FeedbackDeskClient({
         <div>
           <div style={{ fontWeight: 700, fontSize: "1rem", color: "#0f172a" }}>{item.customerName}</div>
           <div style={{ fontSize: "0.85rem", color: "#475569", marginTop: "2px" }}>
-            +91 {item.customerPhone} • #{item.billNumber}
+            +91 {item.customerPhone} • #{item.billNumber} •{" "}
+            <span style={{ fontWeight: 600, color: "#0f172a" }}>
+              Billed: {item.billDate}
+            </span>
           </div>
           <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.4rem", flexWrap: "wrap" }}>
             <span
@@ -498,83 +524,174 @@ export default function FeedbackDeskClient({
           ) : (
             <div>
               {[
-                { label: "Food", value: foodRating, setter: setFoodRating, disabled: false },
-                { label: "Service", value: serviceRating, setter: setServiceRating, disabled: false },
+                {
+                  label: "Food",
+                  value: foodRating,
+                  setter: setFoodRating,
+                  selected: foodTags,
+                  tagSetter: setFoodTags,
+                  disabled: false,
+                },
+                {
+                  label: "Service",
+                  value: serviceRating,
+                  setter: setServiceRating,
+                  selected: serviceTags,
+                  tagSetter: setServiceTags,
+                  disabled: false,
+                },
                 {
                   label: activeCall.orderCategory === "DINE_IN" ? "Ambience" : "Ambience (N/A)",
                   value: ambienceRating,
                   setter: setAmbienceRating,
+                  selected: ambienceTags,
+                  tagSetter: setAmbienceTags,
                   disabled: activeCall.orderCategory !== "DINE_IN",
                 },
-              ].map((pillar) => (
-                <div
-                  key={pillar.label}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    marginBottom: "0.6rem",
-                    opacity: pillar.disabled ? 0.45 : 1,
-                  }}
-                >
-                  <span style={{ fontWeight: 600, fontSize: "0.9rem" }}>{pillar.label}</span>
-                  <div style={{ display: "flex", gap: "0.35rem" }}>
-                    {[1, 2, 3, 4, 5].map((star) => (
-                      <button
-                        key={star}
-                        type="button"
-                        disabled={pillar.disabled}
-                        onClick={() => pillar.setter(star)}
-                        style={{
-                          minWidth: "38px",
-                          minHeight: "38px",
-                          borderRadius: "8px",
-                          border: "none",
-                          background: star <= pillar.value && !pillar.disabled ? "#f59e0b" : "#e2e8f0",
-                          color: star <= pillar.value && !pillar.disabled ? "#ffffff" : "#64748b",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          cursor: pillar.disabled ? "not-allowed" : "pointer",
-                        }}
-                      >
-                        <Star size={16} fill="currentColor" />
-                      </button>
-                    ))}
+              ].map((pillar) => {
+                const isNeg = pillar.value > 0 && pillar.value <= 3;
+                const catTags = isNeg ? negativeTags : positiveTags;
+                return (
+                  <div
+                    key={pillar.label}
+                    style={{
+                      marginBottom: "0.75rem",
+                      opacity: pillar.disabled ? 0.45 : 1,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                      }}
+                    >
+                      <span style={{ fontWeight: 600, fontSize: "0.9rem" }}>{pillar.label}</span>
+                      <div style={{ display: "flex", gap: "0.35rem" }}>
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <button
+                            key={star}
+                            type="button"
+                            disabled={pillar.disabled}
+                            onClick={() => {
+                              const prevNeg = pillar.value > 0 && pillar.value <= 3;
+                              const nextNeg = star <= 3;
+                              if (pillar.value > 0 && prevNeg !== nextNeg) {
+                                pillar.tagSetter([]);
+                              }
+                              pillar.setter(star);
+                            }}
+                            style={{
+                              minWidth: "38px",
+                              minHeight: "38px",
+                              borderRadius: "8px",
+                              border: "none",
+                              background: star <= pillar.value && !pillar.disabled ? "#f59e0b" : "#e2e8f0",
+                              color: star <= pillar.value && !pillar.disabled ? "#ffffff" : "#64748b",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              cursor: pillar.disabled ? "not-allowed" : "pointer",
+                            }}
+                          >
+                            <Star size={16} fill="currentColor" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {!pillar.disabled && pillar.value > 0 && (
+                      <div style={{ marginTop: "0.45rem", paddingLeft: "0.25rem" }}>
+                        <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "#64748b", marginBottom: "0.3rem" }}>
+                          {pillar.label} {isNeg ? "Issues" : "Highlights"}
+                        </div>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+                          {catTags.map((tag) => {
+                            const active = pillar.selected.includes(tag);
+                            return (
+                              <button
+                                key={tag}
+                                type="button"
+                                onClick={() => toggleCategoryTag(pillar.tagSetter, tag)}
+                                style={{
+                                  minHeight: "32px",
+                                  padding: "0 0.65rem",
+                                  borderRadius: "999px",
+                                  border: active ? "none" : "1px solid #cbd5e1",
+                                  background: active ? (isNeg ? "#dc2626" : "#16a34a") : "#ffffff",
+                                  color: active ? "#ffffff" : "#334155",
+                                  fontSize: "0.78rem",
+                                  fontWeight: 600,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                {tag}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {activeCall.items.length > 0 && (
+                <div style={{ marginTop: "0.85rem", paddingTop: "0.75rem", borderTop: "1px solid #e2e8f0" }}>
+                  <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "#475569", marginBottom: "0.45rem" }}>
+                    Item Ratings (Optional)
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
+                    {activeCall.items.map((line, idx) => {
+                      const currentItemRating = itemRatings[idx] || 0;
+                      return (
+                        <div
+                          key={idx}
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            fontSize: "0.82rem",
+                            color: "#334155",
+                          }}
+                        >
+                          <span style={{ flex: 1, paddingRight: "0.5rem" }}>
+                            {line.itemName} × {line.quantity}
+                          </span>
+                          <div style={{ display: "flex", gap: "0.25rem" }}>
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <button
+                                key={star}
+                                type="button"
+                                onClick={() =>
+                                  setItemRatings((prev) => ({
+                                    ...prev,
+                                    [idx]: currentItemRating === star ? 0 : star,
+                                  }))
+                                }
+                                style={{
+                                  minWidth: "28px",
+                                  minHeight: "28px",
+                                  borderRadius: "6px",
+                                  border: "none",
+                                  background: star <= currentItemRating ? "#f59e0b" : "#e2e8f0",
+                                  color: star <= currentItemRating ? "#ffffff" : "#64748b",
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                <Star size={13} fill="currentColor" />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
-              ))}
-
-              <div style={{ marginTop: "0.75rem" }}>
-                <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "#475569", marginBottom: "0.4rem" }}>
-                  Quick Tags ({isNegative ? "Issues" : "Highlights"})
-                </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
-                  {availableTags.map((tag) => {
-                    const active = selectedTags.includes(tag);
-                    return (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() => toggleTag(tag)}
-                        style={{
-                          minHeight: "36px",
-                          padding: "0 0.75rem",
-                          borderRadius: "999px",
-                          border: active ? "none" : "1px solid #cbd5e1",
-                          background: active ? (isNegative ? "#dc2626" : "#16a34a") : "#ffffff",
-                          color: active ? "#ffffff" : "#334155",
-                          fontSize: "0.8rem",
-                          fontWeight: 600,
-                          cursor: "pointer",
-                        }}
-                      >
-                        {tag}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              )}
 
               <textarea
                 value={remarks}

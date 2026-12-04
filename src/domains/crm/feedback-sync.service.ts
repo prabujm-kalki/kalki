@@ -2,7 +2,11 @@ import { db } from "@/db";
 import { customers, feedbackCalls, salesInvoices } from "@/db/schema";
 import { and, desc, eq, gte } from "drizzle-orm";
 
-export const FEEDBACK_START_DATE = "2026-12-01";
+export function getLast7DaysStartDate(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 7);
+  return d.toISOString().slice(0, 10);
+}
 
 type DbExecutor = Pick<typeof db, "select" | "insert">;
 
@@ -42,7 +46,7 @@ export async function enqueueInvoiceForFeedback(
   input: EnqueueFeedbackInvoiceInput,
   executor: DbExecutor = db
 ): Promise<boolean> {
-  const startBoundary = new Date(`${FEEDBACK_START_DATE}T00:00:00.000Z`);
+  const startBoundary = new Date(`${getLast7DaysStartDate()}T00:00:00.000Z`);
   if (input.invoiceDate < startBoundary) {
     return false;
   }
@@ -97,7 +101,7 @@ export async function enqueueInvoiceForFeedback(
 export async function syncFeedbackBillsFromStartDate(
   organizationId: string,
   locationId: string,
-  startDate: string = FEEDBACK_START_DATE
+  startDate: string = getLast7DaysStartDate()
 ): Promise<{ queued: number }> {
   const startBoundary = new Date(`${startDate}T00:00:00.000Z`);
 

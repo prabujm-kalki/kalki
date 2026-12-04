@@ -4552,6 +4552,8 @@ export const feedbackCalls = pgTable(
     serviceRating: integer("service_rating"),
     ambienceRating: integer("ambience_rating"),
     tags: jsonb("tags").notNull().default([]),
+    categoryTags: jsonb("category_tags").default({}),
+    itemRatings: jsonb("item_ratings").default([]),
     remarks: text("remarks"),
     completedByUserId: text("completed_by_user_id").references(() => authUsers.id),
     completedAt: timestamp("completed_at", { withTimezone: true }),

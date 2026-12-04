@@ -1,11 +1,39 @@
 import { db } from "@/db";
-import { journalEntries, journalLineItems, accounts } from "@/db/schema";
+import { journalEntries, journalLineItems, accounts, salesInvoices } from "@/db/schema";
 import { eq, desc, and, sql, inArray, asc, isNull, or, isNotNull } from "drizzle-orm";
 import { authorizeEmployeeOperation } from "@/lib/authorization";
 import { employeePermissions } from "@/lib/authorization-policy";
 import { getAsOfBalances, getPeriodBalances, getAccountsBySystemCategory, LedgerContext, PeriodContext } from "./ledger";
 
 type Actor = { id: string } | null;
+
+/**
+ * Fallback/subledger calculation for outstanding sales receivables as of a given date
+ * from `sales_invoices` (for invoices not yet posted to CUSTOMER_RECEIVABLE ledger accounts).
+ */
+async function getSalesReceivablesAsOf(
+  organizationId: string,
+  locationId: string,
+  asOfDate: string
+): Promise<number> {
+  const conditions = [
+    eq(salesInvoices.organizationId, organizationId),
+    sql`(${salesInvoices.paymentStatus} != 'PAID' AND ${salesInvoices.status} != 'CANCELLED')`,
+    sql`DATE(${salesInvoices.invoiceDate}) <= ${asOfDate}::date`,
+  ];
+  if (locationId && locationId !== "ALL") {
+    conditions.push(eq(salesInvoices.locationId, locationId));
+  }
+
+  const [row] = await db
+    .select({
+      outstanding: sql<number>`COALESCE(SUM(GREATEST(0, CAST(${salesInvoices.totalAmount} AS NUMERIC) - COALESCE((SELECT SUM(CAST(amount_applied AS NUMERIC)) FROM sales_receipt_allocations WHERE invoice_id = ${salesInvoices.id}), 0) - COALESCE((SELECT SUM(CAST(applied_amount AS NUMERIC)) FROM credit_note_applications WHERE applied_to_invoice_id = ${salesInvoices.id}), 0))), 0)`,
+    })
+    .from(salesInvoices)
+    .where(and(...conditions));
+
+  return Number(row?.outstanding || 0);
+}
 
 export async function getFinanceDashboardMetrics(
   actor: Actor,
@@ -60,7 +88,11 @@ export async function getFinanceDashboardMetrics(
 
   // Normal balances: Cash (Asset) = Dr - Cr, AR (Asset) = Dr - Cr, AP (Liability) = Cr - Dr
   const cashBalance = cashBal.debit - cashBal.credit;
-  const receivablesBalance = arBal.debit - arBal.credit;
+  const ledgerReceivables = arBal.debit - arBal.credit;
+  const receivablesBalance =
+    ledgerReceivables !== 0
+      ? ledgerReceivables
+      : await getSalesReceivablesAsOf(organizationId, locationId, asOfDate);
   const payablesBalance = apBal.credit - apBal.debit;
 
   // --- 3. Calculate Period Balances (P&L) ---
@@ -110,9 +142,15 @@ export async function getFinanceDashboardMetrics(
     return ((curr - prev) / Math.abs(prev)) * 100;
   };
 
+  const pLedgerReceivables = pAr.debit - pAr.credit;
+  const pReceivablesBalance =
+    pLedgerReceivables !== 0
+      ? pLedgerReceivables
+      : await getSalesReceivablesAsOf(organizationId, locationId, priorPeriodCtx.asOfDate!);
+
   const comparisons = {
     cashBalancePct: getPct(cashBalance, pCash.debit - pCash.credit),
-    receivablesBalancePct: getPct(receivablesBalance, pAr.debit - pAr.credit),
+    receivablesBalancePct: getPct(receivablesBalance, pReceivablesBalance),
     payablesBalancePct: getPct(payablesBalance, pAp.credit - pAp.debit),
     revenuePct: getPct(revenue, pRevenue),
     expensesPct: getPct(operatingExpenses, pExpenses),

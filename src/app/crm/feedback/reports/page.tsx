@@ -11,9 +11,58 @@ interface PageProps {
   searchParams: Promise<{
     organizationId?: string;
     locationId?: string;
+    range?: string;
     from?: string;
     to?: string;
   }>;
+}
+
+function computeDateRange(range: string, fromParam?: string, toParam?: string) {
+  const now = new Date();
+  const toDate = toParam ? new Date(`${toParam}T23:59:59.999Z`) : new Date(now);
+  if (fromParam) {
+    return { fromDate: new Date(`${fromParam}T00:00:00.000Z`), toDate };
+  }
+
+  const fromDate = new Date(now);
+  fromDate.setHours(0, 0, 0, 0);
+
+  switch (range) {
+    case "today":
+      break;
+    case "this_week": {
+      const day = fromDate.getDay();
+      const diff = day === 0 ? 6 : day - 1; // Monday start
+      fromDate.setDate(fromDate.getDate() - diff);
+      break;
+    }
+    case "last_week": {
+      const day = fromDate.getDay();
+      const diff = day === 0 ? 6 : day - 1;
+      fromDate.setDate(fromDate.getDate() - diff - 7);
+      const endOfLastWeek = new Date(fromDate);
+      endOfLastWeek.setDate(endOfLastWeek.getDate() + 6);
+      endOfLastWeek.setHours(23, 59, 59, 999);
+      return { fromDate, toDate: endOfLastWeek };
+    }
+    case "last_15_days":
+      fromDate.setDate(fromDate.getDate() - 15);
+      break;
+    case "last_month":
+      fromDate.setMonth(fromDate.getMonth() - 1);
+      break;
+    case "last_3_months":
+      fromDate.setMonth(fromDate.getMonth() - 3);
+      break;
+    case "last_6_months":
+      fromDate.setMonth(fromDate.getMonth() - 6);
+      break;
+    default:
+      fromDate.setDate(fromDate.getDate() - 30);
+      break;
+  }
+
+  return { fromDate, toDate };
 }
 
 export default async function FeedbackReportsPage(props: PageProps) {
@@ -29,12 +78,8 @@ export default async function FeedbackReportsPage(props: PageProps) {
     );
   }
 
-  const now = new Date();
-  const defaultFrom = new Date(now);
-  defaultFrom.setDate(defaultFrom.getDate() - 30);
-
-  const fromDate = searchParams.from ? new Date(`${searchParams.from}T00:00:00.000Z`) : defaultFrom;
-  const toDate = searchParams.to ? new Date(`${searchParams.to}T23:59:59.999Z`) : now;
+  const activeRange = searchParams.range || "this_week";
+  const { fromDate, toDate } = computeDateRange(activeRange, searchParams.from, searchParams.to);
 
   const callConditions = [
     eq(feedbackCalls.organizationId, organizationId),
@@ -67,5 +112,13 @@ export default async function FeedbackReportsPage(props: PageProps) {
       )
     );
 
-  return <FeedbackReportsClient calls={calls} attempts={attempts} />;
+  return (
+    <FeedbackReportsClient
+      calls={calls}
+      attempts={attempts}
+      activeRange={activeRange}
+      organizationId={organizationId}
+      locationId={locationId || ""}
+    />
+  );
 }

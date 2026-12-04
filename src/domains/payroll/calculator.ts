@@ -43,6 +43,7 @@ export async function getPendingDeductions(employeeId: string, startDateStr: str
     .innerJoin(employeeAdvanceRequests, eq(advanceRepaymentSchedules.advanceRequestId, employeeAdvanceRequests.id))
     .where(and(
       eq(employeeAdvanceRequests.employeeId, employeeId),
+      eq(employeeAdvanceRequests.status, "DISBURSED"),
       eq(advanceRepaymentSchedules.status, "PENDING"),
       // Check if the current payroll end date falls within the schedule's cycle end month
       // The schedules use cycleStartDate/cycleEndDate. We extract the year-month of cycleEndDate.

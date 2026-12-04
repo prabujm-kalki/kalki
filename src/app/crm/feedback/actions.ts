@@ -15,7 +15,7 @@ import {
 import { requireAuthenticatedUser, loadAuthorizationGrants } from "@/lib/authorization";
 import { eq, and, desc, gte, lte, lt, gt, inArray, isNull, sql, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { syncFeedbackBillsFromStartDate } from "@/domains/crm/feedback-sync.service";
+import { syncFeedbackBillsFromStartDate, getLast7DaysStartDate } from "@/domains/crm/feedback-sync.service";
 
 export type FeedbackPermission = "crm.feedback.execute" | "crm.feedback.manage";
 
@@ -194,13 +194,14 @@ export async function getFeedbackQueue(organizationId: string, locationId: strin
       and(
         eq(feedbackCalls.organizationId, organizationId),
         eq(feedbackCalls.locationId, locationId),
+        gte(feedbackCalls.billDate, getLast7DaysStartDate()),
         or(
           inArray(feedbackCalls.status, ["PENDING", "RETRY", "CALLBACK"]),
           gte(feedbackCalls.createdAt, todayStart)
         )
       )
     )
-    .orderBy(desc(feedbackCalls.billAmount));
+    .orderBy(desc(feedbackCalls.billDate), desc(feedbackCalls.billAmount));
 
   const invoiceIds = calls.map((c) => c.salesInvoiceId);
   const linesByInvoice = new Map<string, { itemName: string; quantity: string }[]>();
@@ -352,6 +353,12 @@ export async function submitFeedbackRating(input: {
   serviceRating: number;
   ambienceRating?: number | null;
   tags: string[];
+  categoryTags?: {
+    food?: string[];
+    service?: string[];
+    ambience?: string[];
+  };
+  itemRatings?: { itemName: string; quantity: string; rating: number }[];
   remarks?: string | null;
 }) {
   const user = await requireFeedbackPermission("crm.feedback.execute");
@@ -385,6 +392,8 @@ export async function submitFeedbackRating(input: {
       serviceRating: input.serviceRating,
       ambienceRating: finalAmbience,
       tags: input.tags,
+      categoryTags: input.categoryTags ?? {},
+      itemRatings: input.itemRatings ?? [],
       remarks: input.remarks ?? null,
       completedByUserId: user.id,
       completedAt: new Date(),

@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useRouter } from "next/navigation";
 import { Download } from "lucide-react";
 
 interface CallRow {
@@ -16,6 +17,8 @@ interface CallRow {
   serviceRating: number | null;
   ambienceRating: number | null;
   tags: unknown;
+  categoryTags?: unknown;
+  itemRatings?: unknown;
 }
 
 interface AttemptRow {
@@ -27,9 +30,37 @@ interface AttemptRow {
 interface Props {
   calls: CallRow[];
   attempts: AttemptRow[];
+  activeRange: string;
+  organizationId: string;
+  locationId: string;
 }
 
-export default function FeedbackReportsClient({ calls, attempts }: Props) {
+const DATE_RANGES = [
+  { key: "today", label: "Today" },
+  { key: "this_week", label: "This Week" },
+  { key: "last_week", label: "Last Week" },
+  { key: "last_15_days", label: "Last 15 Days" },
+  { key: "last_month", label: "Last Month" },
+  { key: "last_3_months", label: "Last 3 Months" },
+  { key: "last_6_months", label: "Last 6 Months" },
+];
+
+export default function FeedbackReportsClient({
+  calls,
+  attempts,
+  activeRange,
+  organizationId,
+  locationId,
+}: Props) {
+  const router = useRouter();
+
+  const handleRangeChange = (rangeKey: string) => {
+    const params = new URLSearchParams();
+    if (organizationId) params.set("organizationId", organizationId);
+    if (locationId) params.set("locationId", locationId);
+    params.set("range", rangeKey);
+    router.push(`/crm/feedback/reports?${params.toString()}`);
+  };
   const completed = calls.filter((c) => c.status === "COMPLETED");
   const totalQueued = calls.length;
   const contactRate = totalQueued > 0 ? Math.round((completed.length / totalQueued) * 100) : 0;
@@ -37,7 +68,30 @@ export default function FeedbackReportsClient({ calls, attempts }: Props) {
   const avg = (nums: (number | null)[]) => {
     const valid = nums.filter((n): n is number => typeof n === "number");
     if (valid.length === 0) return "0.0";
-    return (valid.reduce((a, b) => a + b, 0) / valid.length).toFixed(1);
+    // Item-level ratings summary
+  const itemRatingMap = new Map<string, { sum: number; count: number }>();
+  for (const c of completed) {
+    const list = Array.isArray(c.itemRatings)
+      ? (c.itemRatings as { itemName?: string; rating?: number }[])
+      : [];
+    for (const ir of list) {
+      if (ir.itemName && typeof ir.rating === "number" && ir.rating > 0) {
+        const cur = itemRatingMap.get(ir.itemName) ?? { sum: 0, count: 0 };
+        cur.sum += ir.rating;
+        cur.count += 1;
+        itemRatingMap.set(ir.itemName, cur);
+      }
+    }
+  }
+  const itemSummaries = Array.from(itemRatingMap.entries())
+    .map(([name, data]) => ({
+      name,
+      avg: (data.sum / data.count).toFixed(1),
+      count: data.count,
+    }))
+    .sort((a, b) => Number(b.avg) - Number(a.avg));
+
+  return (valid.reduce((a, b) => a + b, 0) / valid.length).toFixed(1);
   };
 
   const foodAvg = avg(completed.map((c) => c.foodRating));
@@ -116,6 +170,29 @@ export default function FeedbackReportsClient({ calls, attempts }: Props) {
     border: "1px solid #e2e8f0",
   };
 
+  // Item-level ratings summary
+  const itemRatingMap = new Map<string, { sum: number; count: number }>();
+  for (const c of completed) {
+    const list = Array.isArray(c.itemRatings)
+      ? (c.itemRatings as { itemName?: string; rating?: number }[])
+      : [];
+    for (const ir of list) {
+      if (ir.itemName && typeof ir.rating === "number" && ir.rating > 0) {
+        const cur = itemRatingMap.get(ir.itemName) ?? { sum: 0, count: 0 };
+        cur.sum += ir.rating;
+        cur.count += 1;
+        itemRatingMap.set(ir.itemName, cur);
+      }
+    }
+  }
+  const itemSummaries = Array.from(itemRatingMap.entries())
+    .map(([name, data]) => ({
+      name,
+      avg: (data.sum / data.count).toFixed(1),
+      count: data.count,
+    }))
+    .sort((a, b) => Number(b.avg) - Number(a.avg));
+
   return (
     <div style={{ maxWidth: "1100px", margin: "0 auto", padding: "1.5rem" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.25rem" }}>
@@ -124,7 +201,7 @@ export default function FeedbackReportsClient({ calls, attempts }: Props) {
             Post-Dining Feedback Analytics
           </h1>
           <p style={{ fontSize: "0.85rem", color: "#64748b", margin: "2px 0 0" }}>
-            Last 30 days • {totalQueued} bills queued
+            {DATE_RANGES.find((r) => r.key === activeRange)?.label || "Selected Period"} • {totalQueued} bills queued
           </p>
         </div>
         <button
@@ -146,6 +223,55 @@ export default function FeedbackReportsClient({ calls, attempts }: Props) {
           <Download size={16} />
           Export CSV
         </button>
+      </div>
+
+      {/* Date Range Filters */}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginBottom: "1.25rem" }}>
+        {DATE_RANGES.map((r) => {
+          const active = activeRange === r.key;
+          // Item-level ratings summary
+  const itemRatingMap = new Map<string, { sum: number; count: number }>();
+  for (const c of completed) {
+    const list = Array.isArray(c.itemRatings)
+      ? (c.itemRatings as { itemName?: string; rating?: number }[])
+      : [];
+    for (const ir of list) {
+      if (ir.itemName && typeof ir.rating === "number" && ir.rating > 0) {
+        const cur = itemRatingMap.get(ir.itemName) ?? { sum: 0, count: 0 };
+        cur.sum += ir.rating;
+        cur.count += 1;
+        itemRatingMap.set(ir.itemName, cur);
+      }
+    }
+  }
+  const itemSummaries = Array.from(itemRatingMap.entries())
+    .map(([name, data]) => ({
+      name,
+      avg: (data.sum / data.count).toFixed(1),
+      count: data.count,
+    }))
+    .sort((a, b) => Number(b.avg) - Number(a.avg));
+
+  return (
+            <button
+              key={r.key}
+              type="button"
+              onClick={() => handleRangeChange(r.key)}
+              style={{
+                padding: "0.45rem 0.9rem",
+                borderRadius: "999px",
+                border: active ? "none" : "1px solid #cbd5e1",
+                background: active ? "#0f172a" : "#ffffff",
+                color: active ? "#ffffff" : "#334155",
+                fontSize: "0.82rem",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              {r.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* 4-Column KPI Grid */}
@@ -236,6 +362,33 @@ export default function FeedbackReportsClient({ calls, attempts }: Props) {
             </table>
           )}
         </div>
+      </div>
+
+      {/* Item-Level Ratings */}
+      <div style={{ ...kpiCardStyle, marginTop: "1rem" }}>
+        <h3 style={{ fontSize: "1rem", fontWeight: 700, margin: "0 0 0.75rem" }}>Item-Level Ratings</h3>
+        {itemSummaries.length === 0 ? (
+          <p style={{ color: "#64748b", fontSize: "0.85rem", margin: 0 }}>No item-level ratings recorded yet.</p>
+        ) : (
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
+            <thead>
+              <tr style={{ textAlign: "left", color: "#64748b", borderBottom: "1px solid #e2e8f0" }}>
+                <th style={{ padding: "0.4rem 0" }}>Item</th>
+                <th style={{ padding: "0.4rem 0" }}>Ratings</th>
+                <th style={{ padding: "0.4rem 0" }}>Avg Rating</th>
+              </tr>
+            </thead>
+            <tbody>
+              {itemSummaries.map((item) => (
+                <tr key={item.name} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                  <td style={{ padding: "0.45rem 0", fontWeight: 600 }}>{item.name}</td>
+                  <td style={{ padding: "0.45rem 0" }}>{item.count}</td>
+                  <td style={{ padding: "0.45rem 0", color: "#d97706", fontWeight: 700 }}>{item.avg} ★</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
   );

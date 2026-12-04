@@ -3,7 +3,13 @@
 import React, { useState, useEffect } from "react";
 import { Plus, CheckCircle, XCircle, X, RefreshCw } from "lucide-react";
 import styles from "./page.module.css";
-import { fetchAdvancesDashboardData, submitAdvanceRequestAction, approveOrRejectAdvanceAction } from "./actions";
+import {
+  fetchAdvancesDashboardData,
+  submitAdvanceRequestAction,
+  approveOrRejectAdvanceAction,
+  fetchPaymentAccountsAction,
+  disburseAdvanceAction,
+} from "./actions";
 import { useSearchParams } from "next/navigation";
 import { AppShell, useSessionView } from "@/components/AppShell";
 import { Suspense } from "react";
@@ -21,6 +27,14 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
 
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [isApproveModalOpen, setIsApproveModalOpen] = useState(false);
+  const [isDisburseModalOpen, setIsDisburseModalOpen] = useState(false);
+  const [paymentAccounts, setPaymentAccounts] = useState<any[]>([]);
+  const [disburseForm, setDisburseForm] = useState({
+    paymentMode: "CASH" as "CASH" | "GPAY" | "NEFT" | "BANK_TRANSFER" | "UPI",
+    paymentAccountId: "",
+    referenceNumber: "",
+    disbursementDate: new Date().toISOString().split("T")[0],
+  });
   
   const [selectedRequest, setSelectedRequest] = useState<any>(null);
 
@@ -49,6 +63,10 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
         setEmployees(res.data.employees || []);
       } else {
         setError(res.error || "Failed to load advance requests");
+      }
+      const accRes = await fetchPaymentAccountsAction(orgId || undefined);
+      if (accRes.success && accRes.data) {
+        setPaymentAccounts(accRes.data);
       }
     } catch (e: any) {
       setError(e?.message || "Failed to load dashboard data");
@@ -107,6 +125,36 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
       loadData();
     } else {
       alert(res.error || "Failed to approve.");
+    }
+  };
+
+  const handleOpenDisburse = (req: any) => {
+    setSelectedRequest(req);
+    const defaultCash = paymentAccounts.find((a) => /cash|petty/i.test(a.name))?.id || paymentAccounts[0]?.id || "";
+    setDisburseForm({
+      paymentMode: "CASH",
+      paymentAccountId: defaultCash,
+      referenceNumber: "",
+      disbursementDate: new Date().toISOString().split("T")[0],
+    });
+    setIsDisburseModalOpen(true);
+  };
+
+  const handleDisburse = async () => {
+    if (!selectedRequest) return;
+    const res = await disburseAdvanceAction({
+      requestId: selectedRequest.id,
+      organizationId: orgId || undefined,
+      paymentMode: disburseForm.paymentMode,
+      paymentAccountId: disburseForm.paymentAccountId || undefined,
+      referenceNumber: disburseForm.referenceNumber || undefined,
+      disbursementDate: disburseForm.disbursementDate,
+    });
+    if (res.success) {
+      setIsDisburseModalOpen(false);
+      loadData();
+    } else {
+      alert(res.error || "Failed to disburse advance.");
     }
   };
 
@@ -179,10 +227,24 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
                       <div style={{ fontSize: '12px', color: '#666' }}>{r.employeeCode}</div>
                     </td>
                     <td>{r.advanceTypeName}</td>
-                    <td>₹{Number(r.requestedAmount).toLocaleString()}</td>
+                    <td>
+                      ₹{Number(r.requestedAmount).toLocaleString()}
+                      {r.repaymentMonths ? (() => {
+                        const reqType = types.find(t => t.id === r.advanceTypeId || t.name === r.advanceTypeName);
+                        const unitShort = reqType?.repaymentUnit === "WEEKS" ? "wk" : reqType?.repaymentUnit === "PAY_CYCLES" ? "cyc" : "mo";
+                        return <span style={{ color: '#666', fontSize: '12px', marginLeft: '4px' }}>({r.repaymentMonths}{unitShort})</span>;
+                      })() : null}
+                    </td>
                     <td>{r.approvedAmount ? `₹${Number(r.approvedAmount).toLocaleString()} (${r.repaymentMonths}mo)` : '-'}</td>
                     <td>
-                      <span className={`${styles.badge} ${getBadgeClass(r.status)}`}>{r.status}</span>
+                      <span className={`${styles.badge} ${getBadgeClass(r.status)}`}>
+                        {r.status === "APPROVED" ? "PENDING DISBURSEMENT" : r.status}
+                      </span>
+                      {r.status === "DISBURSED" && r.paymentMode && (
+                        <div style={{ fontSize: "11px", color: "#666", marginTop: "2px" }}>
+                          via {r.paymentMode}
+                        </div>
+                      )}
                     </td>
                     <td>
                       {r.status === "PENDING" && (
@@ -194,6 +256,11 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
                             Reject
                           </button>
                         </div>
+                      )}
+                      {r.status === "APPROVED" && (
+                        <button className={`${styles.btn} ${styles.btnApprove}`} onClick={() => handleOpenDisburse(r)}>
+                          Disburse
+                        </button>
                       )}
                     </td>
                   </tr>
@@ -282,8 +349,22 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
             <div style={{ marginBottom: '16px', padding: '12px', background: '#f8f9fa', borderRadius: '6px' }}>
               <div style={{ fontSize: '13px', color: '#666' }}>Employee</div>
               <div style={{ fontWeight: 500, marginBottom: '8px' }}>{selectedRequest.employeeName}</div>
-              <div style={{ fontSize: '13px', color: '#666' }}>Requested Amount</div>
-              <div style={{ fontWeight: 600, color: '#111' }}>₹{Number(selectedRequest.requestedAmount).toLocaleString()}</div>
+              <div style={{ display: 'flex', gap: '24px' }}>
+                <div>
+                  <div style={{ fontSize: '13px', color: '#666' }}>Requested Amount</div>
+                  <div style={{ fontWeight: 600, color: '#111' }}>₹{Number(selectedRequest.requestedAmount).toLocaleString()}</div>
+                </div>
+                {selectedRequest.repaymentMonths && (() => {
+                  const reqType = types.find(t => t.id === selectedRequest.advanceTypeId || t.name === selectedRequest.advanceTypeName);
+                  const unitLabel = reqType?.repaymentUnit === "WEEKS" ? "Weeks" : reqType?.repaymentUnit === "PAY_CYCLES" ? "Cycles" : "Months";
+                  return (
+                    <div>
+                      <div style={{ fontSize: '13px', color: '#666' }}>Requested Repayment</div>
+                      <div style={{ fontWeight: 600, color: '#111' }}>{selectedRequest.repaymentMonths} {unitLabel}</div>
+                    </div>
+                  );
+                })()}
+              </div>
             </div>
 
             <div className={styles.formGroup}>
@@ -314,6 +395,85 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
             <div className={styles.modalFooter}>
               <button className={`${styles.btn} ${styles.btnOutline}`} onClick={() => setIsApproveModalOpen(false)}>Cancel</button>
               <button className={`${styles.btn} ${styles.btnApprove}`} onClick={handleApprove}><CheckCircle size={16}/> Confirm Approval</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DISBURSEMENT MODAL */}
+      {isDisburseModalOpen && selectedRequest && (
+        <div className={styles.modalOverlay}>
+          <div className={styles.modalContent}>
+            <div className={styles.modalHeader}>
+              <h2 className={styles.modalTitle}>Disburse Advance</h2>
+              <button className={styles.closeBtn} onClick={() => setIsDisburseModalOpen(false)}>
+                <X size={20} />
+              </button>
+            </div>
+            <p style={{ fontSize: "13px", color: "#555", marginBottom: "16px" }}>
+              Disbursing <strong>₹{Number(selectedRequest.approvedAmount || selectedRequest.requestedAmount).toLocaleString()}</strong> to <strong>{selectedRequest.employeeName}</strong>.
+              This will debit <em>Employee Advances (Asset)</em> and credit the selected Cash/Bank account.
+            </p>
+            <div className={styles.formGroup}>
+              <label className={styles.label}>Payment Mode</label>
+              <select
+                className={styles.select}
+                value={disburseForm.paymentMode}
+                onChange={(e) => {
+                  const mode = e.target.value as any;
+                  const suggested =
+                    mode === "CASH"
+                      ? paymentAccounts.find((a) => /cash|petty/i.test(a.name))?.id
+                      : paymentAccounts.find((a) => !/petty/i.test(a.name))?.id;
+                  setDisburseForm({
+                    ...disburseForm,
+                    paymentMode: mode,
+                    paymentAccountId: suggested || disburseForm.paymentAccountId,
+                  });
+                }}
+              >
+                <option value="CASH">Cash (Petty Cash)</option>
+                <option value="GPAY">GPay / UPI</option>
+                <option value="NEFT">NEFT / IMPS</option>
+                <option value="BANK_TRANSFER">Bank Transfer</option>
+              </select>
+            </div>
+            <div className={styles.formGroup}>
+              <label className={styles.label}>Source Account (Cash / Bank)</label>
+              <select
+                className={styles.select}
+                value={disburseForm.paymentAccountId}
+                onChange={(e) => setDisburseForm({ ...disburseForm, paymentAccountId: e.target.value })}
+              >
+                {paymentAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.code ? `${acc.code} - ` : ""}{acc.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className={styles.formGroup}>
+              <label className={styles.label}>Disbursement Date</label>
+              <input
+                type="date"
+                className={styles.input}
+                value={disburseForm.disbursementDate}
+                onChange={(e) => setDisburseForm({ ...disburseForm, disbursementDate: e.target.value })}
+              />
+            </div>
+            <div className={styles.formGroup}>
+              <label className={styles.label}>Reference / UTR / Voucher No. (Optional)</label>
+              <input
+                type="text"
+                className={styles.input}
+                placeholder="e.g. UTR123456 or Voucher #42"
+                value={disburseForm.referenceNumber}
+                onChange={(e) => setDisburseForm({ ...disburseForm, referenceNumber: e.target.value })}
+              />
+            </div>
+            <div className={styles.modalActions}>
+              <button className={`${styles.btn} ${styles.btnOutline}`} onClick={() => setIsDisburseModalOpen(false)}>Cancel</button>
+              <button className={`${styles.btn} ${styles.btnApprove}`} onClick={handleDisburse}><CheckCircle size={16}/> Confirm Disbursement</button>
             </div>
           </div>
         </div>

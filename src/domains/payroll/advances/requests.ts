@@ -366,3 +366,197 @@ export async function processAdvanceRequest(
     return updated;
   });
 }
+
+export interface DisburseAdvancePayload {
+  requestId: string;
+  organizationId: string;
+  userId: string;
+  paymentMode: "CASH" | "GPAY" | "NEFT" | "BANK_TRANSFER" | "UPI";
+  paymentAccountId?: string;
+  referenceNumber?: string;
+  disbursementDate?: string;
+}
+
+/**
+ * Disburses an APPROVED employee advance request:
+ * - Posts a double-entry journal:
+ *     Debit: Employee Advances (Current Asset)
+ *     Credit: Cash / Bank Account (selected payment source)
+ * - Updates the request status from APPROVED -> DISBURSED.
+ */
+export async function disburseAdvanceRequest(data: DisburseAdvancePayload) {
+  const { accounts, accountGroups, journalEntries, journalLineItems } = await import("@/db/schema");
+  const { ilike } = await import("drizzle-orm");
+
+  return await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(employeeAdvanceRequests)
+      .where(
+        and(
+          eq(employeeAdvanceRequests.id, data.requestId),
+          eq(employeeAdvanceRequests.organizationId, data.organizationId)
+        )
+      )
+      .limit(1);
+
+    if (!existing) {
+      throw new Error("Advance request not found.");
+    }
+    if (existing.status !== "APPROVED") {
+      throw new Error(`Only APPROVED advances can be disbursed. Current status: ${existing.status}`);
+    }
+
+    const amount = Number(existing.approvedAmount || existing.requestedAmount || 0);
+    if (amount <= 0) {
+      throw new Error("Approved amount must be greater than zero.");
+    }
+
+    // 1. Resolve Employee Advances (Asset) account
+    let [advanceAssetAccount] = await tx
+      .select({ id: accounts.id, name: accounts.name })
+      .from(accounts)
+      .where(
+        and(
+          eq(accounts.organizationId, data.organizationId),
+          eq(accounts.controlAccountType, "EMPLOYEE_ADVANCE")
+        )
+      )
+      .limit(1);
+
+    if (!advanceAssetAccount) {
+      [advanceAssetAccount] = await tx
+        .select({ id: accounts.id, name: accounts.name })
+        .from(accounts)
+        .innerJoin(accountGroups, eq(accounts.accountGroupId, accountGroups.id))
+        .where(
+          and(
+            eq(accounts.organizationId, data.organizationId),
+            ilike(accounts.name, "%Advance%")
+          )
+        )
+        .limit(1);
+    }
+
+    if (!advanceAssetAccount) {
+      let [assetGroup] = await tx
+        .select()
+        .from(accountGroups)
+        .where(eq(accountGroups.organizationId, data.organizationId))
+        .limit(1);
+
+      if (!assetGroup) {
+        throw new Error("No Account Group found for this organization. Please configure Chart of Accounts.");
+      }
+
+      const [createdAcc] = await tx
+        .insert(accounts)
+        .values({
+          organizationId: data.organizationId,
+          accountGroupId: assetGroup.id,
+          code: `1250-${Date.now().toString().slice(-4)}`,
+          name: "Employee Advances",
+          controlAccountType: "EMPLOYEE_ADVANCE",
+          isSystemAccount: true,
+        })
+        .returning();
+      advanceAssetAccount = { id: createdAcc.id, name: createdAcc.name };
+    }
+
+    // 2. Resolve Payment Source Account (Petty Cash / Bank)
+    let paymentAccount: { id: string; name: string } | null = null;
+    if (data.paymentAccountId) {
+      const [found] = await tx
+        .select({ id: accounts.id, name: accounts.name })
+        .from(accounts)
+        .where(
+          and(
+            eq(accounts.id, data.paymentAccountId),
+            eq(accounts.organizationId, data.organizationId)
+          )
+        )
+        .limit(1);
+      paymentAccount = found || null;
+    }
+
+    if (!paymentAccount) {
+      const bankCashAccounts = await tx
+        .select({ id: accounts.id, name: accounts.name })
+        .from(accounts)
+        .innerJoin(accountGroups, eq(accounts.accountGroupId, accountGroups.id))
+        .where(
+          and(
+            eq(accounts.organizationId, data.organizationId),
+            eq(accountGroups.systemCategory, "BANK_CASH")
+          )
+        );
+
+      if (data.paymentMode === "CASH") {
+        paymentAccount =
+          bankCashAccounts.find((a) => /cash|petty/i.test(a.name)) || bankCashAccounts[0] || null;
+      } else {
+        paymentAccount =
+          bankCashAccounts.find((a) => !/petty/i.test(a.name)) || bankCashAccounts[0] || null;
+      }
+    }
+
+    if (!paymentAccount) {
+      throw new Error("No Cash/Bank account found in Chart of Accounts. Please configure a BANK_CASH account.");
+    }
+
+    // 3. Post Double-Entry Journal: Dr Employee Advances (Asset), Cr Cash/Bank
+    const entryDateStr = data.disbursementDate || new Date().toISOString().split("T")[0];
+    const refSuffix = data.referenceNumber ? ` (Ref: ${data.referenceNumber})` : "";
+    const narration = `Employee Advance Disbursement via ${data.paymentMode}${refSuffix}`;
+    const entryNumber = `ADV-${Date.now().toString().slice(-8)}`;
+
+    const [je] = await tx
+      .insert(journalEntries)
+      .values({
+        organizationId: data.organizationId,
+        entryNumber,
+        entryDate: entryDateStr,
+        sourceModule: "PAYROLL",
+        sourceReferenceId: existing.id,
+        narration,
+        totalAmount: amount.toFixed(2),
+        status: "POSTED",
+        createdById: data.userId,
+      })
+      .returning();
+
+    await tx.insert(journalLineItems).values([
+      {
+        journalEntryId: je.id,
+        accountId: advanceAssetAccount.id,
+        locationId: existing.locationId,
+        partyId: existing.employeeId,
+        partyType: "EMPLOYEE",
+        debit: amount.toFixed(2),
+        credit: "0.00",
+        narration: `Advance Asset - ${data.paymentMode}${refSuffix}`,
+      },
+      {
+        journalEntryId: je.id,
+        accountId: paymentAccount.id,
+        locationId: existing.locationId,
+        debit: "0.00",
+        credit: amount.toFixed(2),
+        narration: `Paid from ${paymentAccount.name} (${data.paymentMode})${refSuffix}`,
+      },
+    ]);
+
+    // 4. Mark Advance Request as DISBURSED
+    const [updated] = await tx
+      .update(employeeAdvanceRequests)
+      .set({
+        status: "DISBURSED",
+        paymentMode: data.paymentMode,
+        updatedAt: new Date(),
+      })
+      .where(eq(employeeAdvanceRequests.id, existing.id))
+      .returning();
+
+    return { updated, journalEntryId: je.id };
+  });
+}

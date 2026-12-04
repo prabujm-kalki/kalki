@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -16,27 +17,14 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Attempt to fetch session from Better Auth API
-  let session: any | null = null;
+  // Fetch session directly via Better Auth in Node.js runtime (avoids loopback HTTP fetch failures)
+  let session: Awaited<ReturnType<typeof auth.api.getSession>> | null = null;
   try {
-    // Fetch directly from localhost to avoid looping out to the internet and being blocked by Cloudflare
-    const headers = new Headers(request.headers);
-    // Overwrite the host header to ensure Better Auth matches the configured baseURL
-    const appPort = process.env.PORT || "3000";
-    headers.set("host", `localhost:${appPort}`);
-    // Explicitly ensure authorization header is passed
-    if (request.headers.get("authorization")) {
-      headers.set("authorization", request.headers.get("authorization")!);
-    }
-
-    const response = await fetch(`http://127.0.0.1:${appPort}/api/auth/get-session`, {
-      headers,
+    session = await auth.api.getSession({
+      headers: request.headers,
     });
-    if (response.ok) {
-      session = await response.json();
-    }
   } catch (e) {
-    // Ignore fetch errors, session remains null
+    console.error("[proxy] Failed to get session:", e);
   }
 
   const isAuthRoute = pathname === "/login";
