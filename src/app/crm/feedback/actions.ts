@@ -335,8 +335,10 @@ export async function logCallDisposition(input: {
   let nextStatus = call.status;
   let nextAttemptAt: Date | null = null;
 
-  if (input.disposition === "WRONG_NUMBER" || input.disposition === "DND") {
+  if (input.disposition === "DND") {
     nextStatus = "DND";
+  } else if (input.disposition === "WRONG_NUMBER") {
+    nextStatus = "UNREACHABLE";
   } else if (input.disposition === "CALLBACK_REQUESTED") {
     nextStatus = "CALLBACK";
     nextAttemptAt = input.callbackAt ? new Date(input.callbackAt) : new Date(Date.now() + 2 * 60 * 60 * 1000);
