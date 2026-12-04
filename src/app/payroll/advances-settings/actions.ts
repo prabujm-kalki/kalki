@@ -10,6 +10,29 @@ import {
   AdvanceTypePayload 
 } from "@/domains/payroll/advances/service";
 import { getSessionContext } from "@/domains/session/service";
+import { db } from "@/db";
+import { roles } from "@/db/schema";
+import { asc } from "drizzle-orm";
+
+export async function fetchApprovalRolesAction() {
+  try {
+    const session = await auth.api.getSession({ headers: await headers() });
+    if (!session?.user) throw new Error("Unauthorized");
+
+    const allRoles = await db
+      .select({
+        id: roles.id,
+        code: roles.code,
+        name: roles.name,
+      })
+      .from(roles)
+      .orderBy(asc(roles.name));
+
+    return { success: true, data: allRoles };
+  } catch (err: any) {
+    return { success: false, error: err.message };
+  }
+}
 
 export async function fetchAdvanceTypesAction(clientOrgId?: string) {
   try {

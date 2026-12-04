@@ -7,7 +7,8 @@ import {
   fetchAdvanceTypesAction, 
   createAdvanceTypeAction, 
   updateAdvanceTypeAction, 
-  deleteAdvanceTypeAction 
+  deleteAdvanceTypeAction,
+  fetchApprovalRolesAction
 } from "./actions";
 import { useSearchParams } from "next/navigation";
 
@@ -15,6 +16,7 @@ import { Suspense } from "react";
 
 export function AdvancesSettingsContent({ hideHeader = false }: { hideHeader?: boolean } = {}) {
   const [types, setTypes] = useState<any[]>([]);
+  const [rolesList, setRolesList] = useState<{ id: string; code: string; name: string }[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -37,6 +39,7 @@ export function AdvancesSettingsContent({ hideHeader = false }: { hideHeader?: b
     minNoticeDays: "",
     frequencyLimitPeriod: "MONTHLY",
     maxRequestsPerPeriod: "1",
+    approvedBy: "REPORTING_PERSON",
     allowConcurrentAdvances: false,
     isActive: true,
   });
@@ -54,6 +57,11 @@ export function AdvancesSettingsContent({ hideHeader = false }: { hideHeader?: b
 
   useEffect(() => {
     loadTypes();
+    fetchApprovalRolesAction().then(res => {
+      if (res.success && res.data) {
+        setRolesList(res.data);
+      }
+    });
   }, [orgId]);
 
   const handleAddNew = () => {
@@ -70,6 +78,7 @@ export function AdvancesSettingsContent({ hideHeader = false }: { hideHeader?: b
       minNoticeDays: "",
       frequencyLimitPeriod: "MONTHLY",
       maxRequestsPerPeriod: "1",
+      approvedBy: "REPORTING_PERSON",
       allowConcurrentAdvances: false,
       isActive: true,
     });
@@ -91,6 +100,7 @@ export function AdvancesSettingsContent({ hideHeader = false }: { hideHeader?: b
       minNoticeDays: t.minNoticeDays?.toString() || "",
       frequencyLimitPeriod: t.frequencyLimitPeriod || "MONTHLY",
       maxRequestsPerPeriod: t.maxRequestsPerPeriod?.toString() || "1",
+      approvedBy: t.approvedBy || "REPORTING_PERSON",
       allowConcurrentAdvances: t.allowConcurrentAdvances ?? false,
       isActive: t.isActive ?? true,
     });
@@ -127,6 +137,7 @@ export function AdvancesSettingsContent({ hideHeader = false }: { hideHeader?: b
       minNoticeDays: formData.minNoticeDays ? parseInt(formData.minNoticeDays) : undefined,
       frequencyLimitPeriod: formData.frequencyLimitPeriod,
       maxRequestsPerPeriod: formData.maxRequestsPerPeriod ? parseInt(formData.maxRequestsPerPeriod) : 1,
+      approvedBy: formData.approvedBy || "REPORTING_PERSON",
       allowConcurrentAdvances: formData.allowConcurrentAdvances,
       isActive: formData.isActive,
     };
@@ -256,6 +267,21 @@ export function AdvancesSettingsContent({ hideHeader = false }: { hideHeader?: b
                 onChange={e => setFormData({...formData, maxRepaymentMonths: e.target.value})} 
                 placeholder={formData.repaymentUnit === "WEEKS" ? "e.g. 2" : "e.g. 6"}
               />
+            </div>
+            <div className={styles.formGroup}>
+              <label className={styles.label}>Approved By</label>
+              <select
+                className={styles.select}
+                value={formData.approvedBy}
+                onChange={e => setFormData({...formData, approvedBy: e.target.value})}
+              >
+                <option value="REPORTING_PERSON">Reporting Person (Default)</option>
+                {rolesList.map(role => (
+                  <option key={role.id} value={role.code}>
+                    {role.name}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className={styles.formGroup}>
               <label className={styles.label}>Frequency Window (How often can employees apply?)</label>

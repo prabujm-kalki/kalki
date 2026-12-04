@@ -137,6 +137,14 @@ export async function fetchEmployeePersonalPulse(params?: {
       )
       .orderBy(rawBiometricPunches.punchTimestamp);
 
+    const formatTimeIST = (d: Date | string) =>
+      new Date(d).toLocaleTimeString("en-US", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+        timeZone: "Asia/Kolkata",
+      });
+
     let punchStatus: "PUNCHED_IN" | "PUNCHED_OUT" | "ON_BREAK" | "NOT_PUNCHED" = "NOT_PUNCHED";
     let firstPunchIn: string | null = null;
     let lastPunchOut: string | null = null;
@@ -144,7 +152,7 @@ export async function fetchEmployeePersonalPulse(params?: {
     if (punches.length > 0) {
       const inPunch = punches.find(p => p.punchType === "PUNCH_IN");
       if (inPunch) {
-        firstPunchIn = new Date(inPunch.punchTime).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
+        firstPunchIn = formatTimeIST(inPunch.punchTime);
       }
 
       const last = punches[punches.length - 1];
@@ -154,7 +162,7 @@ export async function fetchEmployeePersonalPulse(params?: {
         punchStatus = "ON_BREAK";
       } else if (last.punchType === "PUNCH_OUT") {
         punchStatus = "PUNCHED_OUT";
-        lastPunchOut = new Date(last.punchTime).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
+        lastPunchOut = formatTimeIST(last.punchTime);
       }
     }
 
@@ -222,7 +230,7 @@ export async function fetchEmployeePersonalPulse(params?: {
 
       let dueText: string | null = null;
       if (instance.dueAt) {
-        dueText = new Date(instance.dueAt).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
+        dueText = formatTimeIST(instance.dueAt);
       }
 
       const priorityMap: Record<string, "HIGH" | "MEDIUM" | "LOW" | "NORMAL"> = {
@@ -262,7 +270,7 @@ export async function fetchEmployeePersonalPulse(params?: {
           totalPunchesCount: punches.length,
           punches: punches.map(p => ({
             punchType: p.punchType,
-            time: new Date(p.punchTime).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true })
+            time: formatTimeIST(p.punchTime)
           }))
         },
         leaveSummary: balances.map(b => ({

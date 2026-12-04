@@ -2963,6 +2963,7 @@ export const advanceTypeDefinitions = pgTable("advance_type_definitions", {
   frequencyLimitPeriod: varchar("frequency_limit_period", { length: 50 }).default("MONTHLY"), // "MONTHLY" | "QUARTERLY" | "HALF_YEARLY" | "YEARLY" | "WEEKLY"
   maxRequestsPerPeriod: integer("max_requests_per_period").default(1),
   allowedPaymentModes: varchar("allowed_payment_modes", { length: 255 }),
+  approvedBy: varchar("approved_by", { length: 100 }).default("REPORTING_PERSON"),
   allowConcurrentAdvances: boolean("allow_concurrent_advances")
     .notNull()
     .default(false),

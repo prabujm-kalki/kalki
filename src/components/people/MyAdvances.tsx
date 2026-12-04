@@ -106,7 +106,11 @@ export function MyAdvances({ employeeId }: { employeeId: string }) {
                     <td>{new Date(r.createdAt).toLocaleDateString()}</td>
                     <td style={{ fontWeight: 500 }}>{r.advanceTypeName}</td>
                     <td>₹{Number(r.requestedAmount).toLocaleString()}</td>
-                    <td>{r.approvedAmount ? `₹${Number(r.approvedAmount).toLocaleString()} (${r.repaymentMonths}mo)` : '-'}</td>
+                    <td>{r.approvedAmount ? (() => {
+                      const reqType = types.find(t => t.id === r.advanceTypeId);
+                      const unitShort = reqType?.repaymentUnit === "WEEKS" ? "wk" : reqType?.repaymentUnit === "PAY_CYCLES" ? "cyc" : "mo";
+                      return `₹${Number(r.approvedAmount).toLocaleString()} (${r.repaymentMonths}${unitShort})`;
+                    })() : '-'}</td>
                     <td>
                       <span className={getBadgeClass(r.status)}>{r.status}</span>
                     </td>
@@ -161,7 +165,13 @@ export function MyAdvances({ employeeId }: { employeeId: string }) {
               </div>
               
               <div>
-                <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 500, color: 'var(--kalki-text-primary)' }}>Repayment Months</label>
+                <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 500, color: 'var(--kalki-text-primary)' }}>
+                  {(() => {
+                    const selType = types.find(t => t.id === reqForm.advanceTypeId);
+                    const unitLabel = selType?.repaymentUnit === "WEEKS" ? "Weeks" : selType?.repaymentUnit === "PAY_CYCLES" ? "Cycles" : "Months";
+                    return `Repayment ${unitLabel}`;
+                  })()}
+                </label>
                 <input 
                   type="number" 
                   min="1" 

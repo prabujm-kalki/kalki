@@ -21,6 +21,7 @@ export interface AdvanceTypePayload {
   frequencyLimitPeriod?: string;
   maxRequestsPerPeriod?: number;
   allowedPaymentModes?: string;
+  approvedBy?: string;
   allowConcurrentAdvances?: boolean;
   isActive?: boolean;
 }
