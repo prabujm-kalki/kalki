@@ -3,28 +3,46 @@ import { vendors, purchaseBills, supplierInvoices, payments, purchasePayments, p
 import { eq, sql, and } from "drizzle-orm";
 import { v4 as uuidv4 } from 'uuid';
 
-export async function getVendorBalances(organizationId: string) {
+export async function getVendorBalances(organizationId: string, locationId?: string) {
+  const invoiceJoinCondition = locationId
+    ? and(eq(vendors.id, supplierInvoices.vendorId), eq(supplierInvoices.locationId, locationId))
+    : eq(vendors.id, supplierInvoices.vendorId);
+
+  const paymentWhere = locationId
+    ? sql`vendor_id = ${vendors.id} AND location_id = ${locationId}`
+    : sql`vendor_id = ${vendors.id}`;
+
+  const debitNoteWhere = locationId
+    ? sql`vendor_id = ${vendors.id} AND location_id = ${locationId}`
+    : sql`vendor_id = ${vendors.id}`;
+
   const query = await db
     .select({
       vendorId: vendors.id,
       vendorName: vendors.name,
       totalBilled: sql<number>`COALESCE(SUM(${supplierInvoices.totalAmount}), 0)`.as('totalBilled'),
       totalPayments: sql<number>`
-        (SELECT COALESCE(SUM(amount), 0) FROM ${payments} WHERE vendor_id = ${vendors.id})
+        (SELECT COALESCE(SUM(amount), 0) FROM ${payments} WHERE ${paymentWhere})
       `.as('totalPayments'),
       totalDebitNotes: sql<number>`
-        (SELECT COALESCE(SUM(amount), 0) FROM ${purchaseDebitNotes} WHERE vendor_id = ${vendors.id})
+        (SELECT COALESCE(SUM(amount), 0) FROM ${purchaseDebitNotes} WHERE ${debitNoteWhere})
       `.as('totalDebitNotes'),
       currentBalance: sql<number>`
         COALESCE(SUM(${supplierInvoices.totalAmount}), 0) - 
-        (SELECT COALESCE(SUM(amount), 0) FROM ${payments} WHERE vendor_id = ${vendors.id}) - 
-        (SELECT COALESCE(SUM(amount), 0) FROM ${purchaseDebitNotes} WHERE vendor_id = ${vendors.id})
+        (SELECT COALESCE(SUM(amount), 0) FROM ${payments} WHERE ${paymentWhere}) - 
+        (SELECT COALESCE(SUM(amount), 0) FROM ${purchaseDebitNotes} WHERE ${debitNoteWhere})
       `.as('currentBalance')
     })
     .from(vendors)
-    .leftJoin(supplierInvoices, eq(vendors.id, supplierInvoices.vendorId))
+    .leftJoin(supplierInvoices, invoiceJoinCondition)
     .where(eq(vendors.organizationId, organizationId))
     .groupBy(vendors.id);
+
+  if (locationId) {
+    return query.filter(
+      (row) => Number(row.totalBilled) !== 0 || Number(row.totalPayments) !== 0 || Number(row.totalDebitNotes) !== 0
+    );
+  }
 
   return query;
 }

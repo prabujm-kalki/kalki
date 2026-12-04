@@ -281,11 +281,6 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
                       </button>
                     </div>
                   )}
-                  {r.status === "APPROVED" && (
-                    <button className={`${styles.btn} ${styles.btnApprove}`} onClick={() => handleOpenDisburse(r)}>
-                      Disburse
-                    </button>
-                  )}
                 </td>
               )}
             </tr>

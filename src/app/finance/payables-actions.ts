@@ -4,13 +4,13 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getVendorBalances } from "@/domains/finance/payables-service";
 
-export async function fetchVendorBalances(organizationId: string) {
+export async function fetchVendorBalances(organizationId: string, locationId?: string) {
   const reqHeaders = await headers();
   const session = await auth.api.getSession({ headers: reqHeaders });
   if (!session?.user) return { success: false, error: "Unauthorized" };
 
   try {
-    const data = await getVendorBalances(organizationId);
+    const data = await getVendorBalances(organizationId, locationId);
     return { success: true, data };
   } catch (error: any) {
     return { success: false, error: error.message };

@@ -7,6 +7,7 @@ import { fetchVendorBalances } from "@/app/finance/payables-actions";
 export function VendorBalancesClient() {
   const searchParams = useSearchParams();
   const organizationId = searchParams.get("organizationId");
+  const locationId = searchParams.get("locationId");
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -16,11 +17,11 @@ export function VendorBalancesClient() {
     } else {
       setLoading(false);
     }
-  }, [organizationId]);
+  }, [organizationId, locationId]);
 
   async function loadData() {
     setLoading(true);
-    const res = await fetchVendorBalances(organizationId!);
+    const res = await fetchVendorBalances(organizationId!, locationId || undefined);
     if (res.success) {
       setData(res.data || []);
     }

@@ -14,6 +14,7 @@ export function PurchasesSubNav() {
     { href: "/finance/purchases-payables/payments", label: "Payments" },
     { href: "/finance/purchases-payables/vendor-balances", label: "Vendor Balances" },
     { href: "/finance/purchases-payables/debit-notes", label: "Debit Notes" },
+    { href: "/finance/purchases-payables/advance-disbursements", label: "Advance Disbursements" },
     // { href: "/finance/purchases-payables/ageing", label: "Ageing" }
   ];
   

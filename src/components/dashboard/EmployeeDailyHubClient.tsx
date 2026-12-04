@@ -16,7 +16,8 @@ import {
   ChevronRight,
   ShieldCheck,
   Building2,
-  Briefcase
+  Briefcase,
+  Banknote
 } from "lucide-react";
 
 interface EmployeeDailyHubClientProps {
@@ -340,6 +341,53 @@ export function EmployeeDailyHubClient({
         </div>
 
       </div>
+
+      {/* Cashier Pending Disbursements Alert */}
+      {pulse.pendingDisbursementsCount !== undefined && pulse.pendingDisbursementsCount > 0 && (
+        <Link
+          href={`/finance/purchases-payables/advance-disbursements${qs}`}
+          style={{
+            textDecoration: "none",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "1rem 1.25rem",
+            borderRadius: "12px",
+            background: "linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)",
+            border: "1px solid #fde68a",
+            color: "#92400e",
+            boxShadow: "0 2px 6px rgba(180, 83, 9, 0.08)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
+            <div style={{
+              width: "40px",
+              height: "40px",
+              borderRadius: "10px",
+              background: "#f59e0b",
+              color: "#ffffff",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}>
+              <Banknote size={22} />
+            </div>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: "0.95rem", color: "#78350f" }}>
+                Pending Disbursements ({pulse.pendingDisbursementsCount})
+              </div>
+              <div style={{ fontSize: "0.8rem", color: "#92400e" }}>
+                {pulse.pendingDisbursementsCount === 1
+                  ? "1 approved salary advance is waiting for disbursement."
+                  : `${pulse.pendingDisbursementsCount} approved salary advances are waiting for disbursement.`}
+              </div>
+            </div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontWeight: 600, fontSize: "0.85rem", color: "#b45309" }}>
+            Open Queue <ChevronRight size={18} />
+          </div>
+        </Link>
+      )}
 
       {/* Card 3: Today's Assigned Tasks & Shift Routines */}
       <div className="card" style={{ padding: "1.25rem", borderRadius: "14px", display: "flex", flexDirection: "column", gap: "1rem" }}>

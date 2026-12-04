@@ -15,6 +15,7 @@ import {
   businessRoles,
   authUsers
 } from "@/db/schema";
+import { fetchAdvancesDashboardData } from "@/app/payroll/advances/actions";
 import { eq, and, desc, gte, lte, or, inArray } from "drizzle-orm";
 import { getEffectiveUserAuthority } from "@/domains/session/delegationAuthority";
 
@@ -49,6 +50,7 @@ export interface EmployeeDashboardPulse {
     actionUrl?: string | null;
     actionLabel?: string | null;
   }[];
+  pendingDisbursementsCount?: number;
 }
 
 export async function fetchEmployeePersonalPulse(params?: {
@@ -252,10 +254,27 @@ export async function fetchEmployeePersonalPulse(params?: {
       };
     });
 
+    const canSeeDisbursements = Boolean(
+      context.isOwner ||
+      permissions.some(p => p.includes("finance") || p.includes("payables") || p.includes("cashier")) ||
+      emp.jobTitle?.toLowerCase().includes("cashier")
+    );
+
+    let pendingDisbursementsCount: number | undefined = undefined;
+    if (canSeeDisbursements) {
+      const advRes = await fetchAdvancesDashboardData(organizationId, locationId);
+      if (advRes.success && advRes.data?.requests) {
+        pendingDisbursementsCount = advRes.data.requests.filter(
+          (r: any) => r.status === "APPROVED"
+        ).length;
+      }
+    }
+
     return {
       success: true,
       isExecutive,
       data: {
+        pendingDisbursementsCount,
         employee: {
           id: emp.id,
           employeeCode: emp.employeeCode,
