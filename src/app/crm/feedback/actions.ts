@@ -28,8 +28,8 @@ async function requireFeedbackPermission(permission: FeedbackPermission) {
   if (grants.isOwner) {
     return user;
   }
-  const orgPerms = grants.organizationPermissions.map((p: { permissionCode?: string; code?: string }) => p.permissionCode || p.code || "");
-  const locPerms = grants.locationPermissions.map((p: { permissionCode?: string; code?: string }) => p.permissionCode || p.code || "");
+  const orgPerms = grants.organizationPermissions.map((p) => p.permission || "");
+  const locPerms = grants.locationPermissions.map((p) => p.permission || "");
   const allPerms = new Set([...orgPerms, ...locPerms]);
   if (!allPerms.has(permission) && !allPerms.has("crm.feedback.manage")) {
     throw new Error(`Forbidden: missing permission ${permission}`);

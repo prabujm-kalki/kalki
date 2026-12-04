@@ -27,10 +27,28 @@ export default async function FeedbackDeskPage(props: PageProps) {
     );
   }
 
-  const [queue, config] = await Promise.all([
-    getFeedbackQueue(organizationId, locationId),
-    getFeedbackConfig(organizationId, locationId),
-  ]);
+  let queue: Awaited<ReturnType<typeof getFeedbackQueue>> | null = null;
+  let config: Awaited<ReturnType<typeof getFeedbackConfig>> | null = null;
+  let loadError: string | null = null;
+
+  try {
+    [queue, config] = await Promise.all([
+      getFeedbackQueue(organizationId, locationId),
+      getFeedbackConfig(organizationId, locationId),
+    ]);
+  } catch (err: any) {
+    loadError = err?.message || "Failed to load feedback calling desk.";
+  }
+
+  if (loadError || !config || !queue) {
+    return (
+      <div className="crm-container" style={{ padding: "2rem" }}>
+        <p style={{ color: "#dc2626", fontWeight: 500 }}>
+          {loadError || "Unable to load feedback configuration."}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <FeedbackDeskClient

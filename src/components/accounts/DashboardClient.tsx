@@ -142,7 +142,7 @@ export function AccountsDashboardClient() {
 
     if (onClick) {
       return (
-        <div onClick={onClick} className="kalki-section hover:border-blue-300 transition-colors cursor-pointer" style={{ textDecoration: 'none' }}>
+        <div onClick={onClick} className="kalki-section hover:border-blue-300 transition-colors" style={{ textDecoration: 'none', cursor: 'pointer' }}>
           {CardContent}
         </div>
       );
@@ -226,8 +226,8 @@ export function AccountsDashboardClient() {
           {/* 2. The 7 Metric Cards */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: "12px" }}>
             <MetricCard title="Cash & Bank" value={metrics.cashBalance} comparisonPct={metrics.comparisons?.cashBalancePct} type="positive" isAsOf={true} link="/finance/banking" />
-            <MetricCard title="Receivables" value={metrics.receivablesBalance} comparisonPct={metrics.comparisons?.receivablesBalancePct} type="positive" isAsOf={true} onClick={() => router.push(`${pathname}?subledger=CUSTOMER_RECEIVABLE&organizationId=${selected.organizationId}&locationId=${selectedLocationId === 'ALL' ? selected.locationId : selectedLocationId}`)} />
-            <MetricCard title="Payables" value={metrics.payablesBalance} comparisonPct={metrics.comparisons?.payablesBalancePct} type="negative" isAsOf={true} onClick={() => router.push(`${pathname}?subledger=VENDOR_PAYABLE&organizationId=${selected.organizationId}&locationId=${selectedLocationId === 'ALL' ? selected.locationId : selectedLocationId}`)} />
+            <MetricCard title="Receivables" value={metrics.receivablesBalance} comparisonPct={metrics.comparisons?.receivablesBalancePct} type="positive" isAsOf={true} link="/finance/sales-receivables" />
+            <MetricCard title="Payables" value={metrics.payablesBalance} comparisonPct={metrics.comparisons?.payablesBalancePct} type="negative" isAsOf={true} link="/finance/purchases-payables" />
             <MetricCard title="Revenue" value={metrics.revenue} comparisonPct={metrics.comparisons?.revenuePct} type="positive" isAsOf={false} link="/finance/reports" />
             <MetricCard title="Expenses" value={metrics.operatingExpenses + metrics.cogs} comparisonPct={metrics.comparisons?.expensesPct} type="negative" isAsOf={false} link="/finance/reports" />
             <MetricCard title="Gross Profit" value={metrics.grossProfit} comparisonPct={metrics.comparisons?.grossProfitPct} type="positive" isAsOf={false} link="/finance/reports" />

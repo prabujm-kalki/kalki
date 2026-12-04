@@ -254,7 +254,11 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
                   return <span style={{ color: '#666', fontSize: '12px', marginLeft: '4px' }}>({r.repaymentMonths}{unitShort})</span>;
                 })() : null}
               </td>
-              <td>{r.approvedAmount ? `₹${Number(r.approvedAmount).toLocaleString()} (${r.repaymentMonths}mo)` : '-'}</td>
+              <td>{r.approvedAmount ? (() => {
+                const reqType = types.find(t => t.id === r.advanceTypeId || t.name === r.advanceTypeName);
+                const unitShort = reqType?.repaymentUnit === "WEEKS" ? "wk" : reqType?.repaymentUnit === "PAY_CYCLES" ? "cyc" : "mo";
+                return `₹${Number(r.approvedAmount).toLocaleString()} (${r.repaymentMonths}${unitShort})`;
+              })() : '-'}</td>
               <td>
                 <span className={`${styles.badge} ${getBadgeClass(r.status)}`}>
                   {r.status === "APPROVED" ? "PENDING DISBURSEMENT" : r.status}
