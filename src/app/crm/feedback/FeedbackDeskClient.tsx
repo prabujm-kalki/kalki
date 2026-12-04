@@ -939,43 +939,94 @@ export default function FeedbackDeskClient({
                           key={idx}
                           style={{
                             display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
+                            flexDirection: "column",
+                            gap: "0.35rem",
                             fontSize: "0.82rem",
                             color: "#334155",
                           }}
                         >
-                          <span style={{ flex: 1, paddingRight: "0.5rem" }}>
-                            {line.itemName} × {line.quantity}
-                          </span>
-                          <div style={{ display: "flex", gap: "0.25rem" }}>
-                            {[1, 2, 3, 4, 5].map((star) => (
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <span style={{ flex: 1, paddingRight: "0.5rem" }}>
+                              {line.itemName} × {line.quantity}
+                            </span>
+                            <div style={{ display: "flex", gap: "0.25rem", alignItems: "center" }}>
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <button
+                                  key={star}
+                                  type="button"
+                                  onClick={() =>
+                                    setItemRatings((prev) => ({
+                                      ...prev,
+                                      [idx]: currentItemRating === star ? 0 : star,
+                                    }))
+                                  }
+                                  style={{
+                                    minWidth: "28px",
+                                    minHeight: "28px",
+                                    borderRadius: "6px",
+                                    border: "none",
+                                    background: star <= currentItemRating ? "#f59e0b" : "#e2e8f0",
+                                    color: star <= currentItemRating ? "#ffffff" : "#64748b",
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  <Star size={13} fill="currentColor" />
+                                </button>
+                              ))}
                               <button
-                                key={star}
                                 type="button"
-                                onClick={() =>
-                                  setItemRatings((prev) => ({
-                                    ...prev,
-                                    [idx]: currentItemRating === star ? 0 : star,
-                                  }))
-                                }
+                                disabled={uploadingVoiceIdx === idx}
+                                onClick={() => toggleVoiceRecording(idx)}
+                                title={recordingItemIdx === idx ? "Stop Recording" : "Record Voice Note"}
                                 style={{
                                   minWidth: "28px",
                                   minHeight: "28px",
                                   borderRadius: "6px",
                                   border: "none",
-                                  background: star <= currentItemRating ? "#f59e0b" : "#e2e8f0",
-                                  color: star <= currentItemRating ? "#ffffff" : "#64748b",
+                                  background: recordingItemIdx === idx ? "#dc2626" : "#e2e8f0",
+                                  color: recordingItemIdx === idx ? "#ffffff" : "#334155",
                                   display: "flex",
                                   alignItems: "center",
                                   justifyContent: "center",
-                                  cursor: "pointer",
+                                  cursor: uploadingVoiceIdx === idx ? "wait" : "pointer",
+                                  marginLeft: "0.25rem",
                                 }}
                               >
-                                <Star size={13} fill="currentColor" />
+                                {recordingItemIdx === idx ? <Square size={12} fill="currentColor" /> : <Mic size={13} />}
                               </button>
-                            ))}
+                            </div>
                           </div>
+                          {uploadingVoiceIdx === idx && (
+                            <span style={{ fontSize: "0.75rem", color: "#64748b" }}>Uploading voice note...</span>
+                          )}
+                          {itemVoiceNotes[idx] && (
+                            <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                              <audio controls src={itemVoiceNotes[idx]} style={{ height: "28px", flex: 1 }} />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setItemVoiceNotes((prev) => {
+                                    const next = { ...prev };
+                                    delete next[idx];
+                                    return next;
+                                  })
+                                }
+                                title="Remove voice note"
+                                style={{
+                                  border: "none",
+                                  background: "transparent",
+                                  color: "#ef4444",
+                                  cursor: "pointer",
+                                  padding: "4px",
+                                }}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
