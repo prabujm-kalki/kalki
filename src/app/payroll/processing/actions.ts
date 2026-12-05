@@ -258,6 +258,8 @@ export async function getPayrollRunDetails(runId: string) {
       grossAmount: payslips.grossAmount,
       deductionsAmount: payslips.deductionsAmount,
       netAmount: payslips.netAmount,
+      totalPresentDays: payslips.totalPresentDays,
+      totalAbsentDays: payslips.totalAbsentDays,
       employeeId: payslips.employeeId,
       employeeCode: employees.employeeCode,
       employeeName: people.displayName,

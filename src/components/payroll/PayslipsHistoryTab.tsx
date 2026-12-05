@@ -453,11 +453,25 @@ export function PayslipsHistoryTab() {
                       <div style={{ display: "flex", justifyContent: "space-between", padding: "1rem 1.5rem", background: "#f8f9fa", border: "1px solid #e9ecef", borderRadius: "6px", marginBottom: "2rem" }}>
                         <div>
                           <div style={{ marginBottom: "0.5rem", fontSize: "0.9rem" }}><span style={{ color: "#666", display: "inline-block", width: "120px" }}>Employee Name:</span> <strong style={{ color: "#222" }}>{selectedPayslip.employeeName}</strong></div>
-                          <div style={{ fontSize: "0.9rem" }}><span style={{ color: "#666", display: "inline-block", width: "120px" }}>Employee Code:</span> <strong style={{ color: "#222" }}>{selectedPayslip.employeeCode}</strong></div>
+                          <div style={{ marginBottom: "0.5rem", fontSize: "0.9rem" }}><span style={{ color: "#666", display: "inline-block", width: "120px" }}>Employee Code:</span> <strong style={{ color: "#222" }}>{selectedPayslip.employeeCode}</strong></div>
+                          <div style={{ fontSize: "0.9rem" }}>
+                            <span style={{ color: "#666", display: "inline-block", width: "120px" }}>Days Worked:</span>
+                            <strong style={{ color: "#222" }}>
+                              {Number(selectedPayslip.totalPresentDays ?? 0)} Present / {Number(selectedPayslip.totalAbsentDays ?? 0)} Absent
+                            </strong>
+                          </div>
                         </div>
                         <div style={{ textAlign: "right" }}>
                           <div style={{ marginBottom: "0.5rem", fontSize: "0.9rem" }}><span style={{ color: "#666" }}>Processed Date:</span> <strong style={{ color: "#222", marginLeft: "0.5rem" }}>{new Date(runDetails.run.createdAt).toLocaleDateString()}</strong></div>
-                          <div style={{ fontSize: "0.9rem" }}><span style={{ color: "#666" }}>Status:</span> <strong style={{ color: "#16a34a", marginLeft: "0.5rem" }}>PROCESSED</strong></div>
+                          <div style={{ marginBottom: "0.5rem", fontSize: "0.9rem" }}><span style={{ color: "#666" }}>Status:</span> <strong style={{ color: "#16a34a", marginLeft: "0.5rem" }}>PROCESSED</strong></div>
+                          {Number(selectedPayslip.totalPresentDays ?? 0) > 0 && (
+                            <div style={{ fontSize: "0.9rem" }}>
+                              <span style={{ color: "#666" }}>Daily Rate:</span>
+                              <strong style={{ color: "#222", marginLeft: "0.5rem" }}>
+                                ₹{(Number(selectedPayslip.grossAmount) / Number(selectedPayslip.totalPresentDays)).toFixed(2)}/day
+                              </strong>
+                            </div>
+                          )}
                         </div>
                       </div>
 

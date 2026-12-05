@@ -1,8 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { EmployeeDashboardPulse } from "@/app/actions/employee-personal-pulse";
+import {
+  getMissingPunchesSinceLastPayroll,
+  MissingPunchesSummary,
+} from "@/domains/attendance/regularizationActions";
+import { MissingPunchesDrawer } from "./MissingPunchesDrawer";
 import { 
   Clock, 
   CheckCircle2, 
@@ -37,6 +42,21 @@ export function EmployeeDailyHubClient({
 }: EmployeeDailyHubClientProps) {
   const { employee, attendanceToday, leaveSummary, assignedTasks } = pulse;
   const qs = `?organizationId=${organizationId}&locationId=${locationId}`;
+
+  const [missingSummary, setMissingSummary] = useState<MissingPunchesSummary | null>(null);
+  const [missingLoading, setMissingLoading] = useState(true);
+  const [isMissingDrawerOpen, setIsMissingDrawerOpen] = useState(false);
+
+  const loadMissingPunches = useCallback(async () => {
+    setMissingLoading(true);
+    const res = await getMissingPunchesSinceLastPayroll(organizationId, locationId);
+    setMissingSummary(res);
+    setMissingLoading(false);
+  }, [organizationId, locationId]);
+
+  useEffect(() => {
+    loadMissingPunches();
+  }, [loadMissingPunches]);
 
   const punchStatusConfig = {
     PUNCHED_IN: {
@@ -250,6 +270,76 @@ export function EmployeeDailyHubClient({
               </div>
             )}
           </div>
+
+          {/* Quick Link: Missing Punches Regularization */}
+          <button
+            type="button"
+            onClick={() => setIsMissingDrawerOpen(true)}
+            style={{
+              width: "100%",
+              padding: "0.75rem 1rem",
+              borderRadius: "10px",
+              border:
+                (missingSummary?.totalMissingCount || 0) > 0
+                  ? "1px solid #fcd34d"
+                  : "1px solid #e2e8f0",
+              background:
+                (missingSummary?.totalMissingCount || 0) > 0
+                  ? "#fffbeb"
+                  : "#f8fafc",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              cursor: "pointer",
+              marginTop: "0.25rem",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <AlertCircle
+                size={16}
+                color={
+                  (missingSummary?.totalMissingCount || 0) > 0
+                    ? "#d97706"
+                    : "#64748b"
+                }
+              />
+              <span
+                style={{
+                  fontSize: "0.875rem",
+                  fontWeight: 600,
+                  color:
+                    (missingSummary?.totalMissingCount || 0) > 0
+                      ? "#92400e"
+                      : "#334155",
+                }}
+              >
+                Regularize Missing Punches
+              </span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+              {missingLoading ? (
+                <span style={{ fontSize: "0.75rem", color: "#64748b" }}>Checking...</span>
+              ) : (missingSummary?.totalMissingCount || 0) > 0 ? (
+                <span
+                  style={{
+                    fontSize: "0.75rem",
+                    fontWeight: 700,
+                    padding: "0.15rem 0.55rem",
+                    borderRadius: "9999px",
+                    background: "#f59e0b",
+                    color: "#ffffff",
+                  }}
+                >
+                  {missingSummary!.totalMissingCount} Missing
+                </span>
+              ) : (
+                <span style={{ fontSize: "0.75rem", color: "#16a34a", fontWeight: 600 }}>
+                  All Clear
+                </span>
+              )}
+              <ChevronRight size={16} color="#64748b" />
+            </div>
+          </button>
         </div>
 
         {/* Card 2: Leave & Balance Snapshot */}
@@ -341,6 +431,46 @@ export function EmployeeDailyHubClient({
         </div>
 
       </div>
+
+      {/* Quick Link: View Last Payslip */}
+      <Link
+        href={`/payroll${qs}${qs ? "&" : "?"}tab=history`}
+        style={{
+          textDecoration: "none",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "0.9rem 1.25rem",
+          borderRadius: "12px",
+          background: "var(--kalki-card-bg, #ffffff)",
+          border: "1px solid var(--kalki-border, #e2e8f0)",
+          color: "var(--kalki-text, #0f172a)",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
+          <div style={{
+            width: "38px",
+            height: "38px",
+            borderRadius: "10px",
+            background: "rgba(37, 99, 235, 0.1)",
+            color: "#2563eb",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}>
+            <Banknote size={20} />
+          </div>
+          <div>
+            <div style={{ fontWeight: 600, fontSize: "0.95rem" }}>My Last Payslip</div>
+            <div style={{ fontSize: "0.8rem", color: "var(--kalki-text-secondary, #64748b)" }}>
+              View your latest payslip, days worked, and salary breakup
+            </div>
+          </div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontWeight: 600, fontSize: "0.85rem", color: "#2563eb" }}>
+          View Payslip <ChevronRight size={18} />
+        </div>
+      </Link>
 
       {/* Cashier Pending Disbursements Alert */}
       {pulse.pendingDisbursementsCount !== undefined && pulse.pendingDisbursementsCount > 0 && (
@@ -534,6 +664,15 @@ export function EmployeeDailyHubClient({
           </div>
         )}
       </div>
+      <MissingPunchesDrawer
+        isOpen={isMissingDrawerOpen}
+        onClose={() => setIsMissingDrawerOpen(false)}
+        summary={missingSummary}
+        loading={missingLoading}
+        organizationId={organizationId}
+        locationId={locationId}
+        onSubmitted={loadMissingPunches}
+      />
     </div>
   );
 }

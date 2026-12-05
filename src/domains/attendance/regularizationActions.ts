@@ -1,8 +1,14 @@
 "use server";
 
 import { db } from "@/db";
-import { attendanceRegularizationRequests, rawBiometricPunches, employees } from "@/db/schema";
-import { eq, and } from "drizzle-orm";
+import {
+  attendanceRegularizationRequests,
+  rawBiometricPunches,
+  employees,
+  payrollRuns,
+  shiftDefinitions,
+} from "@/db/schema";
+import { eq, and, gte, lte, desc, ne, asc } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { getSessionContext } from "@/domains/session/service";
@@ -188,5 +194,350 @@ export async function processRegularizationRequest(requestId: string, action: "A
   } catch (err: any) {
     console.error("processRegularizationRequest error:", err);
     return { success: false, error: err?.message || "Failed to process regularization request" };
+  }
+}
+
+export interface MissingPunchDay {
+  date: string; // YYYY-MM-DD
+  existingPunches: { punchType: string; time: string }[];
+  missingPunches: {
+    punchType: string;
+    label: string;
+    suggestedTime: string; // HH:mm
+    pendingRequestId?: string;
+    pendingRequestedTime?: string;
+  }[];
+}
+
+export interface MissingPunchesSummary {
+  success: boolean;
+  lastPayrollEndDate: string | null;
+  scanStartDate: string;
+  totalMissingCount: number;
+  pendingCount: number;
+  days: MissingPunchDay[];
+  error?: string;
+}
+
+function toDateKey(d: Date): string {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function toHHmm(d: Date): string {
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+export async function getMissingPunchesSinceLastPayroll(
+  organizationId: string,
+  locationId: string
+): Promise<MissingPunchesSummary> {
+  try {
+    const session = await auth.api.getSession({ headers: await headers() });
+    if (!session?.user?.id) {
+      return { success: false, lastPayrollEndDate: null, scanStartDate: "", totalMissingCount: 0, pendingCount: 0, days: [], error: "Unauthorized" };
+    }
+
+    const empRecords = await db.select().from(employees).where(
+      and(eq(employees.userId, session.user.id), eq(employees.organizationId, organizationId))
+    );
+    const employee = empRecords[0];
+    if (!employee) {
+      return { success: false, lastPayrollEndDate: null, scanStartDate: "", totalMissingCount: 0, pendingCount: 0, days: [], error: "Employee not found" };
+    }
+
+    // 1. Find last finalized/non-draft payroll run
+    const latestRuns = await db
+      .select({ periodEnd: payrollRuns.periodEnd })
+      .from(payrollRuns)
+      .where(
+        and(
+          eq(payrollRuns.organizationId, organizationId),
+          eq(payrollRuns.locationId, locationId),
+          ne(payrollRuns.status, "DRAFT")
+        )
+      )
+      .orderBy(desc(payrollRuns.periodEnd))
+      .limit(1);
+
+    const lastPayrollEndDate = latestRuns[0]?.periodEnd ?? null;
+
+    const scanStart = new Date();
+    if (lastPayrollEndDate) {
+      const [y, m, d] = lastPayrollEndDate.split("-").map(Number);
+      scanStart.setFullYear(y, m - 1, d + 1);
+    } else {
+      scanStart.setDate(scanStart.getDate() - 30);
+    }
+    scanStart.setHours(0, 0, 0, 0);
+
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    yesterday.setHours(23, 59, 59, 999);
+
+    const scanStartDateStr = toDateKey(scanStart);
+    const yesterdayStr = toDateKey(yesterday);
+
+    if (scanStart > yesterday) {
+      return {
+        success: true,
+        lastPayrollEndDate,
+        scanStartDate: scanStartDateStr,
+        totalMissingCount: 0,
+        pendingCount: 0,
+        days: [],
+      };
+    }
+
+    // 2. Fetch punches, existing regularization requests, and default shift
+    const [punches, existingRequests, shifts] = await Promise.all([
+      db
+        .select()
+        .from(rawBiometricPunches)
+        .where(
+          and(
+            eq(rawBiometricPunches.employeeId, employee.id),
+            gte(rawBiometricPunches.punchTimestamp, scanStart),
+            lte(rawBiometricPunches.punchTimestamp, yesterday)
+          )
+        )
+        .orderBy(asc(rawBiometricPunches.punchTimestamp)),
+      db
+        .select()
+        .from(attendanceRegularizationRequests)
+        .where(
+          and(
+            eq(attendanceRegularizationRequests.employeeId, employee.id),
+            gte(attendanceRegularizationRequests.date, scanStartDateStr),
+            lte(attendanceRegularizationRequests.date, yesterdayStr)
+          )
+        ),
+      db
+        .select()
+        .from(shiftDefinitions)
+        .where(
+          and(
+            eq(shiftDefinitions.organizationId, organizationId),
+            eq(shiftDefinitions.locationId, locationId),
+            eq(shiftDefinitions.isActive, true)
+          )
+        )
+        .limit(1),
+    ]);
+
+    const defaultShift = shifts[0];
+    const shiftStartHHmm = defaultShift?.startTime?.slice(0, 5) || "09:00";
+    const shiftEndHHmm = defaultShift?.endTime?.slice(0, 5) || "18:00";
+
+    // Group punches by date
+    const punchesByDate = new Map<string, typeof punches>();
+    for (const p of punches) {
+      const key = toDateKey(new Date(p.punchTimestamp));
+      if (!punchesByDate.has(key)) punchesByDate.set(key, []);
+      punchesByDate.get(key)!.push(p);
+    }
+
+    const days: MissingPunchDay[] = [];
+    let totalMissingCount = 0;
+    let pendingCount = 0;
+
+    // Sort dates descending (most recent first)
+    const sortedDates = Array.from(punchesByDate.keys()).sort((a, b) => b.localeCompare(a));
+
+    for (const dateStr of sortedDates) {
+      const dayPunches = punchesByDate.get(dateStr)!;
+      const hasPI = dayPunches.some(p => p.punchType === "PUNCH_IN");
+      const hasBI = dayPunches.some(p => p.punchType === "BREAK_IN");
+      const hasBO = dayPunches.some(p => p.punchType === "BREAK_OUT");
+      const hasPO = dayPunches.some(p => p.punchType === "PUNCH_OUT");
+
+      const missingTypes: { punchType: string; label: string; suggestedTime: string }[] = [];
+      if (!hasPI && (hasPO || hasBI || hasBO)) {
+        missingTypes.push({ punchType: "PUNCH_IN", label: "Punch IN", suggestedTime: shiftStartHHmm });
+      }
+      if (!hasBI && hasBO) {
+        missingTypes.push({ punchType: "BREAK_IN", label: "Break IN", suggestedTime: "13:00" });
+      }
+      if (hasBI && !hasBO) {
+        missingTypes.push({ punchType: "BREAK_OUT", label: "Break OUT", suggestedTime: "13:45" });
+      }
+      if (hasPI && !hasPO) {
+        missingTypes.push({ punchType: "PUNCH_OUT", label: "Punch OUT", suggestedTime: shiftEndHHmm });
+      }
+
+      if (missingTypes.length === 0) continue;
+
+      const dayRequests = existingRequests.filter(r => r.date === dateStr);
+      const missingPunches = missingTypes.map(mt => {
+        const pending = dayRequests.find(
+          r => r.requestedPunchType === mt.punchType && r.status === "PENDING"
+        );
+        if (pending) {
+          pendingCount++;
+        } else {
+          totalMissingCount++;
+        }
+        return {
+          ...mt,
+          pendingRequestId: pending?.id,
+          pendingRequestedTime: pending ? toHHmm(new Date(pending.requestedTime)) : undefined,
+        };
+      });
+
+      days.push({
+        date: dateStr,
+        existingPunches: dayPunches.map(p => ({
+          punchType: p.punchType,
+          time: toHHmm(new Date(p.punchTimestamp)),
+        })),
+        missingPunches,
+      });
+    }
+
+    return {
+      success: true,
+      lastPayrollEndDate,
+      scanStartDate: scanStartDateStr,
+      totalMissingCount,
+      pendingCount,
+      days,
+    };
+  } catch (err: any) {
+    console.error("getMissingPunchesSinceLastPayroll error:", err);
+    return {
+      success: false,
+      lastPayrollEndDate: null,
+      scanStartDate: "",
+      totalMissingCount: 0,
+      pendingCount: 0,
+      days: [],
+      error: err?.message || "Failed to load missing punches",
+    };
+  }
+}
+
+export async function submitBatchRegularizationRequests(payload: {
+  date: string;
+  items: { requestedPunchType: string; requestedTime: string }[]; // ISO or YYYY-MM-DDTHH:mm
+  reason: string;
+  organizationId: string;
+  locationId: string;
+}) {
+  try {
+    const session = await auth.api.getSession({ headers: await headers() });
+    if (!session?.user?.id) return { error: "Unauthorized" };
+
+    const context = await getSessionContext(session.user);
+    const scope = context.scopes.find(
+      s => s.organizationId === payload.organizationId && s.locationId === payload.locationId
+    );
+    if (!scope) return { error: "Forbidden" };
+
+    const empRecords = await db.select().from(employees).where(
+      and(eq(employees.userId, session.user.id), eq(employees.organizationId, payload.organizationId))
+    );
+    const employee = empRecords[0];
+    if (!employee) return { error: "Employee not found" };
+
+    if (!payload.items || payload.items.length === 0) {
+      return { error: "Please select at least one missing punch time." };
+    }
+    if (!payload.reason?.trim()) {
+      return { error: "Please provide a reason for regularization." };
+    }
+
+    // Payroll lock guard
+    const latestRuns = await db
+      .select({ periodEnd: payrollRuns.periodEnd })
+      .from(payrollRuns)
+      .where(
+        and(
+          eq(payrollRuns.organizationId, payload.organizationId),
+          eq(payrollRuns.locationId, payload.locationId),
+          ne(payrollRuns.status, "DRAFT")
+        )
+      )
+      .orderBy(desc(payrollRuns.periodEnd))
+      .limit(1);
+
+    if (latestRuns[0]?.periodEnd && payload.date <= latestRuns[0].periodEnd) {
+      return { error: `Cannot regularize ${payload.date}: it falls within a locked payroll cycle.` };
+    }
+
+    const startOfDay = new Date(`${payload.date}T00:00:00`);
+    const endOfDay = new Date(`${payload.date}T23:59:59.999`);
+
+    const [existingPunches, existingRequests] = await Promise.all([
+      db.select().from(rawBiometricPunches).where(
+        and(
+          eq(rawBiometricPunches.employeeId, employee.id),
+          gte(rawBiometricPunches.punchTimestamp, startOfDay),
+          lte(rawBiometricPunches.punchTimestamp, endOfDay)
+        )
+      ),
+      db.select().from(attendanceRegularizationRequests).where(
+        and(
+          eq(attendanceRegularizationRequests.employeeId, employee.id),
+          eq(attendanceRegularizationRequests.date, payload.date),
+          eq(attendanceRegularizationRequests.status, "PENDING")
+        )
+      ),
+    ]);
+
+    const parsedItems = payload.items.map(item => ({
+      punchType: item.requestedPunchType,
+      punchTimestamp: new Date(item.requestedTime),
+    }));
+
+    for (const item of parsedItems) {
+      if (isNaN(item.punchTimestamp.getTime())) {
+        return { error: `Invalid time provided for ${item.punchType.replace("_", " ")}.` };
+      }
+      if (existingPunches.some(p => p.punchType === item.punchType)) {
+        return { error: `You have already recorded a ${item.punchType.replace("_", " ")} on ${payload.date}.` };
+      }
+      if (existingRequests.some(r => r.requestedPunchType === item.punchType)) {
+        return { error: `A pending request for ${item.punchType.replace("_", " ")} on ${payload.date} already exists.` };
+      }
+    }
+
+    // Validate chronological order across existing + new punches
+    const combined = [
+      ...existingPunches.map(p => ({ punchType: p.punchType, punchTimestamp: new Date(p.punchTimestamp) })),
+      ...parsedItems,
+    ];
+    const pi = combined.find(p => p.punchType === "PUNCH_IN")?.punchTimestamp;
+    const bi = combined.find(p => p.punchType === "BREAK_IN")?.punchTimestamp;
+    const bo = combined.find(p => p.punchType === "BREAK_OUT")?.punchTimestamp;
+    const po = combined.find(p => p.punchType === "PUNCH_OUT")?.punchTimestamp;
+
+    if (pi && bi && pi.getTime() > bi.getTime()) return { error: "Break In time cannot be earlier than Punch In time." };
+    if (bi && bo && bi.getTime() > bo.getTime()) return { error: "Break Out time cannot be earlier than Break In time." };
+    if (bo && po && bo.getTime() > po.getTime()) return { error: "Punch Out time cannot be earlier than Break Out time." };
+    if (pi && po && pi.getTime() > po.getTime()) return { error: "Punch Out time cannot be earlier than Punch In time." };
+    if (pi && bo && pi.getTime() > bo.getTime()) return { error: "Break Out time cannot be earlier than Punch In time." };
+    if (bi && po && bi.getTime() > po.getTime()) return { error: "Punch Out time cannot be earlier than Break In time." };
+
+    await db.transaction(async (tx) => {
+      await tx.insert(attendanceRegularizationRequests).values(
+        parsedItems.map(item => ({
+          organizationId: payload.organizationId,
+          locationId: payload.locationId,
+          employeeId: employee.id,
+          date: payload.date,
+          requestedPunchType: item.punchType,
+          requestedTime: item.punchTimestamp,
+          reason: payload.reason.trim(),
+          status: "PENDING",
+        }))
+      );
+    });
+
+    return { success: true, count: parsedItems.length };
+  } catch (err: any) {
+    console.error("submitBatchRegularizationRequests error:", err);
+    return { error: err?.message || "Failed to submit regularization requests." };
   }
 }
