@@ -2,7 +2,7 @@
 
 import { db } from "@/db";
 import { employeeSalaryStructures, employees, people, payrollRuns, payslips, payslipComponents, salaryComponents } from "@/db/schema";
-import { eq, and, desc, inArray } from "drizzle-orm";
+import { eq, and, desc, inArray, lt } from "drizzle-orm";
 import { calculateEmployeePayroll, DraftPayslip } from "@/domains/payroll/calculator";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
@@ -28,12 +28,50 @@ export async function generateDraftPayroll(organizationId: string, locationId: s
         inArray(employees.status, ["ACTIVE"])
       ));
 
+    // Fetch previous run's net pay per employee for cycle-over-cycle variance
+    const prevRun = await db
+      .select({ id: payrollRuns.id })
+      .from(payrollRuns)
+      .where(and(
+        eq(payrollRuns.organizationId, organizationId),
+        eq(payrollRuns.locationId, locationId),
+        lt(payrollRuns.periodEnd, startDate)
+      ))
+      .orderBy(desc(payrollRuns.periodEnd))
+      .limit(1);
+
+    const prevNetMap = new Map<string, number>();
+    if (prevRun[0]) {
+      const prevSlips = await db
+        .select({ employeeId: payslips.employeeId, netAmount: payslips.netAmount })
+        .from(payslips)
+        .where(eq(payslips.payrollRunId, prevRun[0].id));
+      prevSlips.forEach((s) => prevNetMap.set(s.employeeId, Number(s.netAmount)));
+    }
+
+    // Find employees who already have a payslip for this exact period
+    const existingSlips = await db
+      .select({ employeeId: payslips.employeeId })
+      .from(payslips)
+      .innerJoin(payrollRuns, eq(payslips.payrollRunId, payrollRuns.id))
+      .where(and(
+        eq(payrollRuns.organizationId, organizationId),
+        eq(payrollRuns.locationId, locationId),
+        eq(payrollRuns.periodStart, startDate),
+        eq(payrollRuns.periodEnd, endDate)
+      ));
+    const processedSet = new Set(existingSlips.map((s) => s.employeeId));
+
     const results: DraftPayslip[] = [];
     const errors: string[] = [];
 
     for (const c of configs) {
+      if (processedSet.has(c.employeeId)) continue;
       try {
         const slip = await calculateEmployeePayroll(c.employeeId, startDate, endDate);
+        if (prevNetMap.has(c.employeeId)) {
+          slip.previousNetPay = prevNetMap.get(c.employeeId);
+        }
         results.push(slip);
       } catch (e: any) {
         errors.push(`Employee ${c.employeeCode} (${c.employeeName}): ${e.message}`);
@@ -51,18 +89,25 @@ export async function savePayrollRun(organizationId: string, locationId: string,
     const session = await auth.api.getSession({ headers: await headers() });
     if (!session?.user?.id) throw new Error("Unauthorized");
     
-    const existingRunResult = await db.select().from(payrollRuns).where(
-      and(
-        eq(payrollRuns.organizationId, organizationId),
-        eq(payrollRuns.locationId, locationId),
-        eq(payrollRuns.periodStart, startDate),
-        eq(payrollRuns.periodEnd, endDate)
-      )
-    ).limit(1);
-    const existingRun = existingRunResult[0];
-    
-    if (existingRun) {
-      throw new Error(`A payroll run for this period (${new Date(startDate).toLocaleDateString()} - ${new Date(endDate).toLocaleDateString()}) already exists. Please delete it from the history tab if you wish to re-run.`);
+    const employeeIds = data.map((d) => d.employeeId);
+    if (employeeIds.length > 0) {
+      const duplicateSlips = await db
+        .select({ employeeId: payslips.employeeId })
+        .from(payslips)
+        .innerJoin(payrollRuns, eq(payslips.payrollRunId, payrollRuns.id))
+        .where(and(
+          eq(payrollRuns.organizationId, organizationId),
+          eq(payrollRuns.locationId, locationId),
+          eq(payrollRuns.periodStart, startDate),
+          eq(payrollRuns.periodEnd, endDate),
+          inArray(payslips.employeeId, employeeIds)
+        ));
+
+      if (duplicateSlips.length > 0) {
+        const dupIds = new Set(duplicateSlips.map((s) => s.employeeId));
+        const dupNames = data.filter((d) => dupIds.has(d.employeeId)).map((d) => `${d.employeeName} (${d.employeeCode})`);
+        throw new Error(`Payroll already exists in this period for: ${dupNames.join(", ")}`);
+      }
     }
 
     let totalGrossAmount = 0;
@@ -100,8 +145,8 @@ export async function savePayrollRun(organizationId: string, locationId: string,
             grossAmount: d.grossPay.toString(),
             deductionsAmount: tDeductions.toString(),
             netAmount: d.netPay.toString(),
-            totalPresentDays: "0",
-            totalAbsentDays: "0"
+            totalPresentDays: String(d.totalPresentDays ?? 0),
+            totalAbsentDays: String(d.totalAbsentDays ?? 0)
           };
         })).returning();
         
@@ -125,42 +170,6 @@ export async function savePayrollRun(organizationId: string, locationId: string,
           await tx.insert(payslipComponents).values(componentInserts);
         }
       }
-
-      await tx.update(payrollRuns).set({ status: "PENDING_DISBURSEMENT" }).where(eq(payrollRuns.id, runId));
-      
-      // Fire Accounting Event (Double Entry Engine)
-      await processAccountingEvent({
-        organizationId,
-        locationId,
-        triggeredByUserId: session.user.id,
-        sourceModule: "PAYROLL",
-        sourceReferenceId: runId,
-        entryDate: new Date(endDate),
-        narration: `Payroll Run for ${startDate} to ${endDate}`,
-        lines: [
-          {
-            mappingType: "SYSTEM_DEFAULT",
-            sourceReferenceId: "SALARY_EXPENSE",
-            amount: totalGrossAmount,
-            isDebit: true,
-            narration: "Gross Salary Expense"
-          },
-          {
-            mappingType: "SYSTEM_DEFAULT",
-            sourceReferenceId: "SALARY_PAYABLE",
-            amount: totalNetAmount,
-            isDebit: false,
-            narration: "Net Salary Payable"
-          },
-          ...(totalDeductions > 0 ? [{
-            mappingType: "SYSTEM_DEFAULT",
-            sourceReferenceId: "STATUTORY_PAYABLE",
-            amount: totalDeductions,
-            isDebit: false,
-            narration: "Statutory & Other Deductions Payable"
-          } as any] : [])
-        ]
-      });
       
       return { success: true, runId };
     });
@@ -305,6 +314,80 @@ export async function deletePayrollRun(runId: string) {
   }
 }
 
+export async function recalculateDraftPayrollRun(runId: string): Promise<{ success: boolean; error?: string }> {
+  try {
+    const session = await auth.api.getSession({ headers: await headers() });
+    if (!session?.user?.id) return { success: false, error: "Unauthorized" };
+
+    const [run] = await db.select().from(payrollRuns).where(eq(payrollRuns.id, runId)).limit(1);
+    if (!run) return { success: false, error: "Payroll run not found" };
+    if (run.status !== "DRAFT") return { success: false, error: "Only DRAFT runs can be recalculated" };
+
+    const existingSlips = await db
+      .select({ employeeId: payslips.employeeId })
+      .from(payslips)
+      .where(eq(payslips.payrollRunId, runId));
+
+    const recalculated: DraftPayslip[] = [];
+    for (const s of existingSlips) {
+      const slip = await calculateEmployeePayroll(s.employeeId, run.periodStart, run.periodEnd);
+      recalculated.push(slip);
+    }
+
+    let totalGrossAmount = 0;
+    let totalDeductions = 0;
+    let totalNetAmount = 0;
+    recalculated.forEach((d) => {
+      totalGrossAmount += d.grossPay;
+      totalDeductions += d.statutoryDeductions.epf + d.statutoryDeductions.esi + d.statutoryDeductions.pt + d.otherDeductions + d.loansAndAdvances;
+      totalNetAmount += d.netPay;
+    });
+
+    await db.transaction(async (tx) => {
+      await tx.delete(payslips).where(eq(payslips.payrollRunId, runId));
+      if (recalculated.length > 0) {
+        const insertedSlips = await tx.insert(payslips).values(recalculated.map((d) => {
+          const tDed = d.statutoryDeductions.epf + d.statutoryDeductions.esi + d.statutoryDeductions.pt + d.otherDeductions + d.loansAndAdvances;
+          return {
+            payrollRunId: runId,
+            employeeId: d.employeeId,
+            grossAmount: d.grossPay.toString(),
+            deductionsAmount: tDed.toString(),
+            netAmount: d.netPay.toString(),
+            totalPresentDays: String(d.totalPresentDays ?? 0),
+            totalAbsentDays: String(d.totalAbsentDays ?? 0),
+          };
+        })).returning();
+
+        const componentInserts: any[] = [];
+        insertedSlips.forEach((slip, idx) => {
+          recalculated[idx].components.forEach((c) => {
+            componentInserts.push({
+              payslipId: slip.id,
+              componentId: c.componentId,
+              componentName: c.componentName,
+              type: c.type,
+              amount: c.amount.toString(),
+            });
+          });
+        });
+        if (componentInserts.length > 0) {
+          await tx.insert(payslipComponents).values(componentInserts);
+        }
+      }
+      await tx.update(payrollRuns).set({
+        totalGrossAmount: totalGrossAmount.toString(),
+        totalDeductions: totalDeductions.toString(),
+        totalNetAmount: totalNetAmount.toString(),
+      }).where(eq(payrollRuns.id, runId));
+    });
+
+    return { success: true };
+  } catch (e: any) {
+    return { success: false, error: e.message };
+  }
+}
+
 export async function approvePayrollRun(runId: string): Promise<{ success: boolean; error?: string }> {
   try {
     const session = await auth.api.getSession({ headers: await headers() });
@@ -315,6 +398,9 @@ export async function approvePayrollRun(runId: string): Promise<{ success: boole
       const [run] = await tx.select().from(payrollRuns).where(eq(payrollRuns.id, runId)).limit(1);
       if (!run) return { success: false, error: "Run not found" };
       if (run.status !== "DRAFT") return { success: false, error: "Run is not in DRAFT state" };
+      if (run.processedByUserId && run.processedByUserId === session.user.id) {
+        return { success: false, error: "Maker-Checker violation: The user who created the draft cannot approve it." };
+      }
 
       // 2. Fetch all payslip components
       const components = await tx
@@ -378,6 +464,37 @@ export async function approvePayrollRun(runId: string): Promise<{ success: boole
 
       // 4. Update status
       await tx.update(payrollRuns).set({ status: "APPROVED", processedByUserId: session.user.id }).where(eq(payrollRuns.id, runId));
+
+      // 4b. Auto-settle pending advance repayment schedules for employees in this run
+      const runSlips = await tx
+        .select({ employeeId: payslips.employeeId })
+        .from(payslips)
+        .where(eq(payslips.payrollRunId, runId));
+      const runEmployeeIds = runSlips.map((s) => s.employeeId);
+      if (runEmployeeIds.length > 0 && run.periodEnd) {
+        const { advanceRepaymentSchedules, employeeAdvanceRequests } = await import("@/db/schema");
+        const { sql } = await import("drizzle-orm");
+        const end = new Date(run.periodEnd);
+        const disbursedAdvances = await tx
+          .select({ id: employeeAdvanceRequests.id })
+          .from(employeeAdvanceRequests)
+          .where(and(
+            inArray(employeeAdvanceRequests.employeeId, runEmployeeIds),
+            eq(employeeAdvanceRequests.status, "DISBURSED")
+          ));
+        const advanceIds = disbursedAdvances.map((a) => a.id);
+        if (advanceIds.length > 0) {
+          await tx
+            .update(advanceRepaymentSchedules)
+            .set({ status: "DEDUCTED", updatedAt: new Date() })
+            .where(and(
+              inArray(advanceRepaymentSchedules.advanceRequestId, advanceIds),
+              eq(advanceRepaymentSchedules.status, "PENDING"),
+              sql`EXTRACT(MONTH FROM ${advanceRepaymentSchedules.cycleEndDate}) = ${end.getMonth() + 1}`,
+              sql`EXTRACT(YEAR FROM ${advanceRepaymentSchedules.cycleEndDate}) = ${end.getFullYear()}`
+            ));
+        }
+      }
 
       // 5. Fire double-entry accounting event
       await processAccountingEvent({

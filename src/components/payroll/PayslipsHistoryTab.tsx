@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { getPayrollHistory, disbursePayrollRun, getPayrollRunDetails, deletePayrollRun, approvePayrollRun } from "@/app/payroll/processing/actions";
+import { getPayrollHistory, disbursePayrollRun, getPayrollRunDetails, deletePayrollRun, approvePayrollRun, recalculateDraftPayrollRun } from "@/app/payroll/processing/actions";
 import { Calendar, ReceiptText, CheckCircle2, Clock, Upload, X, Eye, Download, Trash2, CheckCircle } from "lucide-react";
 import { useSessionView } from "@/components/AppShell";
 
@@ -44,6 +44,20 @@ export function PayslipsHistoryTab() {
           }
         })
         .finally(() => setLoading(false));
+    }
+  };
+
+  const handleRecalculate = async (runId: string) => {
+    if (confirm("Recalculate this DRAFT run using latest attendance and salary structures?")) {
+      setSubmitting(true);
+      const res = await recalculateDraftPayrollRun(runId);
+      if (res.success) {
+        alert("Draft recalculated successfully!");
+        fetchHistory();
+      } else {
+        alert("Failed to recalculate: " + res.error);
+      }
+      setSubmitting(false);
     }
   };
 
@@ -142,6 +156,14 @@ export function PayslipsHistoryTab() {
                     <td style={{ padding: "1rem" }}>
                       {run.status === "DRAFT" && (
                         <>
+                          <button 
+                            className="kalki-button kalki-button--secondary"
+                            onClick={(e) => { e.stopPropagation(); handleRecalculate(run.id); }}
+                            disabled={submitting}
+                            style={{ padding: "4px 12px", fontSize: "0.8rem", marginRight: "0.5rem" }}
+                          >
+                            Recalculate
+                          </button>
                           <button 
                             className="kalki-button kalki-button--primary"
                             onClick={(e) => { e.stopPropagation(); handleApprove(run.id); }}

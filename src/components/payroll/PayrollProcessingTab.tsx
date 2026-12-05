@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import { Calendar, PlayCircle, AlertCircle } from "lucide-react";
+import { Calendar, PlayCircle, AlertCircle, Search, ChevronDown, ChevronRight, Download, Plus } from "lucide-react";
 import { DraftPayslip } from "@/domains/payroll/calculator";
 import { generateDraftPayroll } from "@/app/payroll/processing/actions";
 import { useSessionView } from "@/components/AppShell";
@@ -84,6 +84,116 @@ export function PayrollProcessingTab() {
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<DraftPayslip[] | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [expandedEmployeeId, setExpandedEmployeeId] = useState<string | null>(null);
+  const [excludedIds, setExcludedIds] = useState<Set<string>>(new Set());
+  const [adjType, setAdjType] = useState<"EARNING" | "DEDUCTION">("EARNING");
+  const [adjName, setAdjName] = useState("");
+  const [adjAmount, setAdjAmount] = useState("");
+
+  const toggleAllFiltered = () => {
+    const filteredIds = filteredResults.map((r) => r.employeeId);
+    const allIncluded = filteredIds.every((id) => !excludedIds.has(id));
+    setExcludedIds((prev) => {
+      const next = new Set(prev);
+      if (allIncluded) {
+        filteredIds.forEach((id) => next.add(id));
+      } else {
+        filteredIds.forEach((id) => next.delete(id));
+      }
+      return next;
+    });
+  };
+
+  const toggleExclude = (employeeId: string) => {
+    setExcludedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(employeeId)) next.delete(employeeId);
+      else next.add(employeeId);
+      return next;
+    });
+  };
+
+  const handleAddAdjustment = (employeeId: string) => {
+    const amt = parseFloat(adjAmount);
+    if (!adjName.trim() || isNaN(amt) || amt <= 0) return;
+    setResults((prev) =>
+      prev
+        ? prev.map((r) => {
+            if (r.employeeId !== employeeId) return r;
+            const newComp = { componentName: adjName.trim(), type: adjType, amount: amt };
+            const grossPay = adjType === "EARNING" ? Math.round((r.grossPay + amt) * 100) / 100 : r.grossPay;
+            const otherDeductions = adjType === "DEDUCTION" ? Math.round((r.otherDeductions + amt) * 100) / 100 : r.otherDeductions;
+            const netPay = adjType === "EARNING" ? Math.round((r.netPay + amt) * 100) / 100 : Math.round((r.netPay - amt) * 100) / 100;
+            return { ...r, grossPay, otherDeductions, netPay, components: [...r.components, newComp] };
+          })
+        : prev
+    );
+    setAdjName("");
+    setAdjAmount("");
+  };
+
+  const handleExportCsv = () => {
+    if (!results || results.length === 0) return;
+    const active = results.filter((r) => !excludedIds.has(r.employeeId));
+    const headers = ["Employee Code", "Employee Name", "Present Days", "Absent Days", "Gross Pay", "EPF", "ESI", "PT", "Other & Advances", "Net Pay"];
+    const rows = active.map((r) => [
+      r.employeeCode,
+      `"${r.employeeName.replace(/"/g, '""')}"`,
+      r.totalPresentDays ?? 0,
+      r.totalAbsentDays ?? 0,
+      r.grossPay.toFixed(2),
+      r.statutoryDeductions.epf.toFixed(2),
+      r.statutoryDeductions.esi.toFixed(2),
+      r.statutoryDeductions.pt.toFixed(2),
+      (r.otherDeductions + r.loansAndAdvances).toFixed(2),
+      r.netPay.toFixed(2),
+    ]);
+    const csv = [headers.join(","), ...rows.map((row) => row.join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `payroll-draft-${frequency.toLowerCase()}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const filteredResults = useMemo(() => {
+    if (!results) return [];
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return results;
+    return results.filter(
+      (r) =>
+        r.employeeName.toLowerCase().includes(q) ||
+        r.employeeCode.toLowerCase().includes(q)
+    );
+  }, [results, searchQuery]);
+
+  const draftTotals = useMemo(() => {
+    if (!results || results.length === 0) {
+      return { totalGross: 0, totalStatutory: 0, totalOther: 0, totalNet: 0, totalEmployerContrib: 0 };
+    }
+    return results
+      .filter((r) => !excludedIds.has(r.employeeId))
+      .reduce(
+        (acc, r) => {
+          acc.totalGross += r.grossPay;
+          acc.totalStatutory +=
+            r.statutoryDeductions.epf +
+            r.statutoryDeductions.esi +
+            r.statutoryDeductions.pt;
+          acc.totalOther += r.otherDeductions + r.loansAndAdvances;
+          acc.totalNet += r.netPay;
+          // Standard employer statutory share: EPF 1:1 match + ESI (3.25% vs 0.75% employee)
+          acc.totalEmployerContrib +=
+            r.statutoryDeductions.epf +
+            (r.statutoryDeductions.esi > 0 ? r.grossPay * 0.0325 : 0);
+          return acc;
+        },
+        { totalGross: 0, totalStatutory: 0, totalOther: 0, totalNet: 0, totalEmployerContrib: 0 }
+      );
+  }, [results, excludedIds]);
 
   // Existing runs state to filter out already-completed cycles
   const [existingRuns, setExistingRuns] = useState<any[]>([]);
@@ -434,38 +544,109 @@ export function PayrollProcessingTab() {
 
       {results && (
         <div style={{ background: "var(--kalki-card-bg)", border: "1px solid var(--kalki-border)", borderRadius: "8px", overflow: "hidden" }}>
-          <div style={{ padding: "1rem 1.5rem", borderBottom: "1px solid var(--kalki-border)", background: "var(--kalki-bg)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div style={{ padding: "1rem 1.5rem", borderBottom: "1px solid var(--kalki-border)", background: "var(--kalki-bg)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem" }}>
             <h4 style={{ margin: 0 }}>Draft Preview ({results.length} Employees)</h4>
-            {results.length > 0 && (
+            <div style={{ display: "flex", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
+              {results.length > 0 && (
+                <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+                  <Search size={15} style={{ position: "absolute", left: "10px", color: "var(--kalki-text-secondary)", pointerEvents: "none" }} />
+                  <input
+                    type="text"
+                    className="kalki-input"
+                    placeholder="Search employee..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    style={{ paddingLeft: "32px", minWidth: "200px", fontSize: "0.85rem" }}
+                  />
+                </div>
+              )}
+              {results.length > 0 && (
+                <button
+                  type="button"
+                  className="kalki-button"
+                  onClick={handleExportCsv}
+                  style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", padding: "8px 14px", border: "1px solid var(--kalki-border)", background: "var(--kalki-card-bg)" }}
+                >
+                  <Download size={15} />
+                  Export CSV
+                </button>
+              )}
+              {results.length > 0 && (
               <button 
                 className="kalki-button kalki-button--primary"
                 onClick={async () => {
                   if (!selected) return;
+                  const activeResults = results.filter((r) => !excludedIds.has(r.employeeId));
+                  if (activeResults.length === 0) {
+                    alert("Please include at least one employee before saving the draft.");
+                    return;
+                  }
+                  const saveStartDate = frequency === "HOURLY" || frequency === "DAILY"
+                    ? fromDate
+                    : frequency === "MONTHLY"
+                      ? `${selectedPeriod}-01`
+                      : selectedPeriod.split("_")[0];
+                  const saveEndDate = frequency === "HOURLY" || frequency === "DAILY"
+                    ? toDate
+                    : frequency === "MONTHLY"
+                      ? (() => {
+                          const [y, m] = selectedPeriod.split("-");
+                          const lastDay = new Date(parseInt(y), parseInt(m), 0).getDate();
+                          return `${y}-${m}-${String(lastDay).padStart(2, "0")}`;
+                        })()
+                      : selectedPeriod.split("_")[1];
                   const res = await import("@/app/payroll/processing/actions").then(m => m.savePayrollRun(
                     selected.organizationId, 
                     selected.locationId, 
                     frequency, 
-                    frequency === "HOURLY" || frequency === "DAILY" ? fromDate : frequency === "MONTHLY" ? `${selectedPeriod}-01` : selectedPeriod.split("_")[0],
-                    frequency === "HOURLY" || frequency === "DAILY" ? toDate : frequency === "MONTHLY" ? `${selectedPeriod}-28` : selectedPeriod.split("_")[1],
-                    results
+                    saveStartDate,
+                    saveEndDate,
+                    activeResults
                   ));
                   if (res.success) {
-                    alert("Payroll processed and saved successfully! You can view it in the Payslips and History tab.");
+                    alert("Payroll draft saved! You can review and approve it in the Payslips & History tab.");
                     setResults(null);
+                    setExcludedIds(new Set());
                     setFromDate("");
                     setToDate("");
                     setSelectedPeriod("");
                     fetchExistingRuns();
                   } else {
-                    alert("Failed to process payroll: " + (('error' in res) ? res.error : "Unknown error"));
+                    alert("Failed to save draft: " + (('error' in res) ? res.error : "Unknown error"));
                   }
                 }}
                 style={{ padding: "8px 24px" }}
               >
-                Process Payroll
+                Save Draft
               </button>
             )}
+            </div>
           </div>
+
+          {results.length > 0 && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "1rem", padding: "1rem 1.5rem", borderBottom: "1px solid var(--kalki-border)", background: "var(--kalki-card-bg)" }}>
+              <div style={{ padding: "0.75rem 1rem", borderRadius: "6px", border: "1px solid var(--kalki-border)", background: "var(--kalki-bg)" }}>
+                <div style={{ fontSize: "0.75rem", color: "var(--kalki-text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em" }}>Total Gross Pay</div>
+                <div style={{ fontSize: "1.15rem", fontWeight: 600, marginTop: "0.25rem" }}>₹{draftTotals.totalGross.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+              </div>
+              <div style={{ padding: "0.75rem 1rem", borderRadius: "6px", border: "1px solid var(--kalki-border)", background: "var(--kalki-bg)" }}>
+                <div style={{ fontSize: "0.75rem", color: "var(--kalki-text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em" }}>Statutory Deductions</div>
+                <div style={{ fontSize: "1.15rem", fontWeight: 600, marginTop: "0.25rem", color: "var(--kalki-danger)" }}>₹{draftTotals.totalStatutory.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+              </div>
+              <div style={{ padding: "0.75rem 1rem", borderRadius: "6px", border: "1px solid var(--kalki-border)", background: "var(--kalki-bg)" }}>
+                <div style={{ fontSize: "0.75rem", color: "var(--kalki-text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em" }}>Other &amp; Advances</div>
+                <div style={{ fontSize: "1.15rem", fontWeight: 600, marginTop: "0.25rem", color: "var(--kalki-danger)" }}>₹{draftTotals.totalOther.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+              </div>
+              <div style={{ padding: "0.75rem 1rem", borderRadius: "6px", border: "1px solid var(--kalki-border)", background: "var(--kalki-bg)" }}>
+                <div style={{ fontSize: "0.75rem", color: "var(--kalki-text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em" }}>Total Net Payable</div>
+                <div style={{ fontSize: "1.15rem", fontWeight: 700, marginTop: "0.25rem", color: "var(--kalki-success)" }}>₹{draftTotals.totalNet.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+              </div>
+              <div style={{ padding: "0.75rem 1rem", borderRadius: "6px", border: "1px solid var(--kalki-border)", background: "var(--kalki-bg)" }}>
+                <div style={{ fontSize: "0.75rem", color: "var(--kalki-text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em" }}>Est. Employer EPF/ESI</div>
+                <div style={{ fontSize: "1.15rem", fontWeight: 600, marginTop: "0.25rem" }}>₹{draftTotals.totalEmployerContrib.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+              </div>
+            </div>
+          )}
           
           {results.length === 0 ? (
             <div style={{ padding: "3rem", textAlign: "center", color: "var(--kalki-text-secondary)" }}>
@@ -477,7 +658,18 @@ export function PayrollProcessingTab() {
               <table className="kalki-data-table" style={{ width: "100%", borderCollapse: "collapse" }}>
                 <thead>
                   <tr style={{ background: "var(--kalki-bg)", textAlign: "left", borderBottom: "2px solid var(--kalki-border)" }}>
-                    <th style={{ padding: "1rem", fontWeight: 600 }}>Employee</th>
+                    <th style={{ padding: "1rem", fontWeight: 600 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                        <input
+                          type="checkbox"
+                          checked={filteredResults.length > 0 && filteredResults.every((r) => !excludedIds.has(r.employeeId))}
+                          onChange={toggleAllFiltered}
+                          title="Include / Hold all visible employees"
+                          style={{ cursor: "pointer" }}
+                        />
+                        <span>Employee</span>
+                      </div>
+                    </th>
                     <th style={{ padding: "1rem", fontWeight: 600 }}>Gross Pay</th>
                     <th style={{ padding: "1rem", fontWeight: 600 }}>EPF</th>
                     <th style={{ padding: "1rem", fontWeight: 600 }}>ESI</th>
@@ -487,20 +679,118 @@ export function PayrollProcessingTab() {
                   </tr>
                 </thead>
                 <tbody>
-                  {results.map((r, i) => (
-                    <tr key={i} style={{ borderBottom: "1px solid var(--kalki-border)" }}>
-                      <td style={{ padding: "1rem" }}>
-                        <div style={{ fontWeight: 600 }}>{r.employeeName}</div>
-                        <div style={{ fontFamily: "monospace", fontSize: "0.85rem", color: "var(--kalki-text-secondary)" }}>{r.employeeCode}</div>
-                      </td>
-                      <td style={{ padding: "1rem", fontWeight: 500 }}>₹{r.grossPay.toFixed(2)}</td>
-                      <td style={{ padding: "1rem", color: "var(--kalki-danger)" }}>₹{r.statutoryDeductions.epf.toFixed(2)}</td>
-                      <td style={{ padding: "1rem", color: "var(--kalki-danger)" }}>₹{r.statutoryDeductions.esi.toFixed(2)}</td>
-                      <td style={{ padding: "1rem", color: "var(--kalki-danger)" }}>₹{r.statutoryDeductions.pt.toFixed(2)}</td>
-                      <td style={{ padding: "1rem", color: "var(--kalki-danger)" }}>₹{(r.otherDeductions + r.loansAndAdvances).toFixed(2)}</td>
-                      <td style={{ padding: "1rem", fontWeight: 600, color: "var(--kalki-success)" }}>₹{r.netPay.toFixed(2)}</td>
-                    </tr>
-                  ))}
+                  {filteredResults.map((r) => {
+                    const isExpanded = expandedEmployeeId === r.employeeId;
+                    const isExcluded = excludedIds.has(r.employeeId);
+                    return (
+                      <React.Fragment key={r.employeeId}>
+                        <tr
+                          onClick={() => setExpandedEmployeeId(isExpanded ? null : r.employeeId)}
+                          style={{ borderBottom: "1px solid var(--kalki-border)", cursor: "pointer", opacity: isExcluded ? 0.45 : 1 }}
+                        >
+                          <td style={{ padding: "1rem" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                              <input
+                                type="checkbox"
+                                checked={!isExcluded}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={() => toggleExclude(r.employeeId)}
+                                title={isExcluded ? "Include employee in run" : "Hold / exclude employee from run"}
+                                style={{ cursor: "pointer" }}
+                              />
+                              {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                              <div>
+                                <div style={{ fontWeight: 600, textDecoration: isExcluded ? "line-through" : "none" }}>{r.employeeName}</div>
+                                <div style={{ fontFamily: "monospace", fontSize: "0.85rem", color: "var(--kalki-text-secondary)" }}>{r.employeeCode}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td style={{ padding: "1rem", fontWeight: 500 }}>₹{r.grossPay.toFixed(2)}</td>
+                          <td style={{ padding: "1rem", color: "var(--kalki-danger)" }}>₹{r.statutoryDeductions.epf.toFixed(2)}</td>
+                          <td style={{ padding: "1rem", color: "var(--kalki-danger)" }}>₹{r.statutoryDeductions.esi.toFixed(2)}</td>
+                          <td style={{ padding: "1rem", color: "var(--kalki-danger)" }}>₹{r.statutoryDeductions.pt.toFixed(2)}</td>
+                          <td style={{ padding: "1rem", color: "var(--kalki-danger)" }}>₹{(r.otherDeductions + r.loansAndAdvances).toFixed(2)}</td>
+                          <td style={{ padding: "1rem", fontWeight: 600, color: r.netPay <= 0 ? "var(--kalki-danger)" : "var(--kalki-success)" }}>
+                            <div>₹{r.netPay.toFixed(2)}</div>
+                            {r.netPay <= 0 && (
+                              <span style={{ display: "inline-block", marginTop: "2px", fontSize: "0.7rem", padding: "1px 6px", borderRadius: "4px", background: "rgba(220,38,38,0.12)", color: "var(--kalki-danger)" }}>
+                                Zero/Neg Net
+                              </span>
+                            )}
+                            {r.netPay > 0 && r.grossPay > 0 && (r.grossPay - r.netPay) / r.grossPay > 0.5 && (
+                              <span style={{ display: "inline-block", marginTop: "2px", fontSize: "0.7rem", padding: "1px 6px", borderRadius: "4px", background: "rgba(234,179,8,0.15)", color: "#b45309" }}>
+                                High Ded. (&gt;50%)
+                              </span>
+                            )}
+                            {r.previousNetPay != null && r.previousNetPay > 0 && (() => {
+                              const pct = ((r.netPay - r.previousNetPay) / r.previousNetPay) * 100;
+                              if (Math.abs(pct) < 10) return null;
+                              return (
+                                <span style={{ display: "inline-block", marginTop: "2px", marginLeft: "4px", fontSize: "0.7rem", padding: "1px 6px", borderRadius: "4px", background: "rgba(59,130,246,0.12)", color: "#2563eb" }}>
+                                  {pct > 0 ? "+" : ""}{pct.toFixed(1)}% vs last
+                                </span>
+                              );
+                            })()}
+                          </td>
+                        </tr>
+                        {isExpanded && (
+                          <tr style={{ background: "var(--kalki-bg)", borderBottom: "1px solid var(--kalki-border)" }}>
+                            <td colSpan={7} style={{ padding: "1rem 1.5rem 1.25rem 2.75rem" }}>
+                              <div style={{ display: "flex", gap: "1.5rem", marginBottom: "0.75rem", fontSize: "0.85rem", color: "var(--kalki-text-secondary)" }}>
+                                <span>Present Days: <strong style={{ color: "var(--kalki-text)" }}>{r.totalPresentDays ?? 0}</strong></span>
+                                <span>Absent Days: <strong style={{ color: "var(--kalki-text)" }}>{r.totalAbsentDays ?? 0}</strong></span>
+                              </div>
+                              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.75rem" }}>
+                                {r.components.map((c, idx) => (
+                                  <div key={idx} style={{ display: "flex", justifyContent: "space-between", padding: "0.5rem 0.75rem", borderRadius: "6px", border: "1px solid var(--kalki-border)", background: "var(--kalki-card-bg)", fontSize: "0.85rem" }}>
+                                    <span>{c.componentName}</span>
+                                    <span style={{ fontWeight: 600, color: c.type === "EARNING" ? "var(--kalki-success)" : "var(--kalki-danger)" }}>
+                                      {c.type === "EARNING" ? "+" : "-"}₹{c.amount.toFixed(2)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                              <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.75rem", flexWrap: "wrap", alignItems: "center" }}>
+                                <select
+                                  className="kalki-input"
+                                  value={adjType}
+                                  onChange={(e) => setAdjType(e.target.value as "EARNING" | "DEDUCTION")}
+                                  style={{ fontSize: "0.85rem", padding: "6px 10px" }}
+                                >
+                                  <option value="EARNING">+ Earning / Bonus</option>
+                                  <option value="DEDUCTION">- Deduction / Recovery</option>
+                                </select>
+                                <input
+                                  type="text"
+                                  className="kalki-input"
+                                  placeholder="Label (e.g. Bonus)"
+                                  value={adjName}
+                                  onChange={(e) => setAdjName(e.target.value)}
+                                  style={{ fontSize: "0.85rem", padding: "6px 10px", minWidth: "160px" }}
+                                />
+                                <input
+                                  type="number"
+                                  className="kalki-input"
+                                  placeholder="Amount"
+                                  value={adjAmount}
+                                  onChange={(e) => setAdjAmount(e.target.value)}
+                                  style={{ fontSize: "0.85rem", padding: "6px 10px", width: "110px" }}
+                                />
+                                <button
+                                  type="button"
+                                  className="kalki-button kalki-button--primary"
+                                  onClick={() => handleAddAdjustment(r.employeeId)}
+                                  style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.85rem", padding: "6px 12px" }}
+                                >
+                                  <Plus size={14} /> Add
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

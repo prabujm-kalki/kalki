@@ -14,10 +14,15 @@ export interface DraftPayslip {
     epf: number;
     esi: number;
     pt: number;
+    tds?: number;
+    lwf?: number;
   };
+  previousNetPay?: number;
   otherDeductions: number;
   loansAndAdvances: number;
   netPay: number;
+  totalPresentDays: number;
+  totalAbsentDays: number;
   components: {
     componentId?: string;
     componentName: string;
@@ -222,6 +227,8 @@ export async function calculateEmployeePayroll(
     otherDeductions: Math.round(otherDeductions * 100) / 100,
     loansAndAdvances,
     netPay: Math.round(netPay * 100) / 100,
+    totalPresentDays: Number((attendance as any).presentDays ?? 0),
+    totalAbsentDays: Number((attendance as any).absentDays ?? 0),
     components: generatedComponents,
   };
 }
