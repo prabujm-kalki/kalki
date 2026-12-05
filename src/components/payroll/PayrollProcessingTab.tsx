@@ -252,7 +252,7 @@ export function PayrollProcessingTab() {
         return rStart === startDateStr && rEnd === endDateStr;
       });
 
-      const isProcessed = Boolean(existing);
+      const isProcessed = Boolean(existing && existing.status !== "DRAFT");
       const statusLabel = existing?.status ? ` [${existing.status.replace(/_/g, ' ')}]` : '';
       const label = `${formatDisplayDate(cycleStart)} to ${formatDisplayDate(cycleEnd)} (${startDayShort}-${endDayShort})${statusLabel}`;
 
@@ -295,7 +295,7 @@ export function PayrollProcessingTab() {
         const rEnd = toYMD(r.periodEnd);
         return rStart === startStr && rEnd === endStr;
       });
-      const isProcessed = Boolean(existing);
+      const isProcessed = Boolean(existing && existing.status !== "DRAFT");
       const statusLabel = existing?.status ? ` [${existing.status.replace(/_/g, ' ')}]` : '';
       const label = `${d.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}${statusLabel}`;
 
