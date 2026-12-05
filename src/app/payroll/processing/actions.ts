@@ -587,8 +587,8 @@ export async function generateFnFPayroll(
     const [dbSlip] = await db.insert(payslips).values({
       payrollRunId: run.id,
       employeeId: employeeId,
-      totalPresentDays: "0",
-      totalAbsentDays: "0",
+      totalPresentDays: String(slip.totalPresentDays ?? 0),
+      totalAbsentDays: String(slip.totalAbsentDays ?? 0),
       grossAmount: finalGrossPay.toString(),
       deductionsAmount: finalDeductionsAmount.toString(),
       netAmount: finalNetPay.toString(),
