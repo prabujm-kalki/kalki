@@ -13,7 +13,10 @@ import {
   taskInstances,
   taskDefinitions,
   businessRoles,
-  authUsers
+  authUsers,
+  payslips,
+  payrollRuns,
+  payslipComponents,
 } from "@/db/schema";
 import { fetchAdvancesDashboardData } from "@/app/payroll/advances/actions";
 import { getEmployeeOngoingInstallments } from "@/domains/payroll/advances/requests";
@@ -319,5 +322,120 @@ export async function fetchEmployeePersonalPulse(params?: {
   } catch (err: any) {
     console.error("fetchEmployeePersonalPulse error:", err);
     return { success: false, isExecutive: false, error: err.message };
+  }
+}
+
+export interface MyLatestPayslip {
+  id: string;
+  periodStart: string;
+  periodEnd: string;
+  processedDate: string;
+  status: string;
+  employeeName: string;
+  employeeCode: string;
+  totalPresentDays: number;
+  totalAbsentDays: number;
+  grossAmount: number;
+  deductionsAmount: number;
+  netAmount: number;
+  components: {
+    componentName: string;
+    type: string;
+    amount: number;
+  }[];
+}
+
+export async function fetchMyLatestPayslip(organizationId: string): Promise<{
+  success: boolean;
+  payslip?: MyLatestPayslip | null;
+  error?: string;
+}> {
+  try {
+    const session = await auth.api.getSession({ headers: await headers() });
+    if (!session?.user?.id) {
+      return { success: false, error: "Unauthorized" };
+    }
+
+    const empRows = await db
+      .select({
+        id: employees.id,
+        employeeCode: employees.employeeCode,
+        displayName: people.displayName,
+      })
+      .from(employees)
+      .leftJoin(people, eq(employees.personId, people.id))
+      .where(
+        and(
+          eq(employees.userId, session.user.id),
+          eq(employees.organizationId, organizationId)
+        )
+      )
+      .limit(1);
+
+    const emp = empRows[0];
+    if (!emp) {
+      return { success: false, error: "Employee record not found" };
+    }
+
+    const slipRows = await db
+      .select({
+        id: payslips.id,
+        grossAmount: payslips.grossAmount,
+        deductionsAmount: payslips.deductionsAmount,
+        netAmount: payslips.netAmount,
+        totalPresentDays: payslips.totalPresentDays,
+        totalAbsentDays: payslips.totalAbsentDays,
+        status: payslips.status,
+        periodStart: payrollRuns.periodStart,
+        periodEnd: payrollRuns.periodEnd,
+        runDate: payrollRuns.runDate,
+      })
+      .from(payslips)
+      .innerJoin(payrollRuns, eq(payslips.payrollRunId, payrollRuns.id))
+      .where(eq(payslips.employeeId, emp.id))
+      .orderBy(desc(payrollRuns.periodEnd), desc(payrollRuns.runDate))
+      .limit(1);
+
+    const slip = slipRows[0];
+    if (!slip) {
+      return { success: true, payslip: null };
+    }
+
+    const comps = await db
+      .select({
+        componentName: payslipComponents.componentName,
+        type: payslipComponents.type,
+        amount: payslipComponents.amount,
+      })
+      .from(payslipComponents)
+      .where(eq(payslipComponents.payslipId, slip.id));
+
+    return {
+      success: true,
+      payslip: {
+        id: slip.id,
+        periodStart: slip.periodStart,
+        periodEnd: slip.periodEnd,
+        processedDate: slip.runDate
+          ? new Date(slip.runDate).toLocaleDateString("en-IN")
+          : "",
+        status: slip.status || "PROCESSED",
+        employeeName: emp.displayName || "Employee",
+        employeeCode: emp.employeeCode || "",
+        totalPresentDays: Number(slip.totalPresentDays ?? 0),
+        totalAbsentDays: Number(slip.totalAbsentDays ?? 0),
+        grossAmount: Number(slip.grossAmount ?? 0),
+        deductionsAmount: Number(slip.deductionsAmount ?? 0),
+        netAmount: Number(slip.netAmount ?? 0),
+        components: comps.map((c) => ({
+          componentName: c.componentName,
+          type: c.type,
+          amount: Number(c.amount ?? 0),
+        })),
+      },
+    };
+  } catch (err: any) {
+    console.error("fetchMyLatestPayslip error:", err);
+    return { success: false, error: err?.message || "Failed to load payslip" };
   }
 }

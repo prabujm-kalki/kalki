@@ -2,7 +2,12 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { EmployeeDashboardPulse } from "@/app/actions/employee-personal-pulse";
+import {
+  EmployeeDashboardPulse,
+  fetchMyLatestPayslip,
+  MyLatestPayslip,
+} from "@/app/actions/employee-personal-pulse";
+import { MyPayslipModal } from "./MyPayslipModal";
 import {
   getMissingPunchesSinceLastPayroll,
   MissingPunchesSummary,
@@ -46,6 +51,25 @@ export function EmployeeDailyHubClient({
   const [missingSummary, setMissingSummary] = useState<MissingPunchesSummary | null>(null);
   const [missingLoading, setMissingLoading] = useState(true);
   const [isMissingDrawerOpen, setIsMissingDrawerOpen] = useState(false);
+
+  const [isPayslipOpen, setIsPayslipOpen] = useState(false);
+  const [payslipLoading, setPayslipLoading] = useState(false);
+  const [payslipData, setPayslipData] = useState<MyLatestPayslip | null>(null);
+  const [payslipError, setPayslipError] = useState<string | null>(null);
+
+  const handleOpenPayslip = async () => {
+    setIsPayslipOpen(true);
+    setPayslipLoading(true);
+    setPayslipError(null);
+    const res = await fetchMyLatestPayslip(organizationId);
+    if (!res.success) {
+      setPayslipError(res.error || "Failed to load payslip");
+      setPayslipData(null);
+    } else {
+      setPayslipData(res.payslip ?? null);
+    }
+    setPayslipLoading(false);
+  };
 
   const loadMissingPunches = useCallback(async () => {
     setMissingLoading(true);
@@ -433,10 +457,13 @@ export function EmployeeDailyHubClient({
       </div>
 
       {/* Quick Link: View Last Payslip */}
-      <Link
-        href={`/payroll${qs}${qs ? "&" : "?"}tab=history`}
+      <button
+        type="button"
+        onClick={handleOpenPayslip}
         style={{
-          textDecoration: "none",
+          width: "100%",
+          textAlign: "left",
+          cursor: "pointer",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
@@ -470,7 +497,7 @@ export function EmployeeDailyHubClient({
         <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontWeight: 600, fontSize: "0.85rem", color: "#2563eb" }}>
           View Payslip <ChevronRight size={18} />
         </div>
-      </Link>
+      </button>
 
       {/* Cashier Pending Disbursements Alert */}
       {pulse.pendingDisbursementsCount !== undefined && pulse.pendingDisbursementsCount > 0 && (
@@ -672,6 +699,14 @@ export function EmployeeDailyHubClient({
         organizationId={organizationId}
         locationId={locationId}
         onSubmitted={loadMissingPunches}
+      />
+
+      <MyPayslipModal
+        isOpen={isPayslipOpen}
+        onClose={() => setIsPayslipOpen(false)}
+        payslip={payslipData}
+        loading={payslipLoading}
+        error={payslipError}
       />
     </div>
   );
