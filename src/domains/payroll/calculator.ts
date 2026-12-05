@@ -227,8 +227,8 @@ export async function calculateEmployeePayroll(
     otherDeductions: Math.round(otherDeductions * 100) / 100,
     loansAndAdvances,
     netPay: Math.round(netPay * 100) / 100,
-    totalPresentDays: Number((attendance as any).presentDays ?? 0),
-    totalAbsentDays: Number((attendance as any).absentDays ?? 0),
+    totalPresentDays: Number((attendance as any).presentDays ?? (attendance as any).totalPresentDays ?? 0),
+    totalAbsentDays: Number((attendance as any).absentDays ?? (attendance as any).totalAbsentDays ?? 0),
     components: generatedComponents,
   };
 }
