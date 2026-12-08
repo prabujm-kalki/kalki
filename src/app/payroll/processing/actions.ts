@@ -2,6 +2,7 @@
 
 import { db } from "@/db";
 import { employeeSalaryStructures, employees, people, payrollRuns, payslips, payslipComponents, salaryComponents } from "@/db/schema";
+import { getChartOfAccounts } from "@/domains/accounts/service";
 import { eq, and, desc, inArray, lt } from "drizzle-orm";
 import { calculateEmployeePayroll, DraftPayslip } from "@/domains/payroll/calculator";
 import { auth } from "@/lib/auth";
@@ -196,6 +197,29 @@ export async function getPayrollHistory(organizationId: string, locationId: stri
   }
 }
 
+export async function getPayrollPaymentAccounts(organizationId: string) {
+  try {
+    const coa = await getChartOfAccounts(organizationId);
+    const assetTypeIds = new Set(
+      (coa.types || []).filter((t: any) => t.category === "ASSET").map((t: any) => t.id)
+    );
+    const assetGroupIds = new Set(
+      (coa.groups || []).filter((g: any) => assetTypeIds.has(g.accountTypeId)).map((g: any) => g.id)
+    );
+    const accounts = (coa.accounts || [])
+      .filter((a: any) => a.isActive !== false && (assetGroupIds.size === 0 || assetGroupIds.has(a.accountGroupId)))
+      .map((a: any) => ({
+        id: a.id,
+        name: a.name,
+        code: a.code,
+        type: "ASSET",
+      }));
+    return { success: true, data: accounts };
+  } catch (e: any) {
+    return { success: false, error: e.message };
+  }
+}
+
 export async function disbursePayrollRun(runId: string, paymentRows: any[]) {
   try {
     const session = await auth.api.getSession({ headers: await headers() });
@@ -204,14 +228,37 @@ export async function disbursePayrollRun(runId: string, paymentRows: any[]) {
     const [run] = await db.select().from(payrollRuns).where(eq(payrollRuns.id, runId));
     if (!run) throw new Error("Payroll run not found");
 
+    const totalNet = Number(run.totalNetAmount);
+    const validRows = (paymentRows || []).filter((r) => Number(r.amount) > 0);
+    if (validRows.length === 0) {
+      throw new Error("Please enter at least one payment row with an amount greater than 0");
+    }
+
+    const totalPaid = validRows.reduce((sum, r) => sum + Number(r.amount), 0);
+    if (Math.abs(totalPaid - totalNet) > 0.01) {
+      throw new Error(`Payment total (${totalPaid.toFixed(2)}) must equal Net Payroll (${totalNet.toFixed(2)})`);
+    }
+
+    const uniqueModes = Array.from(new Set(validRows.map((r) => r.mode)));
+    const paymentMode = uniqueModes.length === 1 ? uniqueModes[0] : "MULTIPLE";
+
     await db.update(payrollRuns)
       .set({
         status: "DISBURSED",
-        paymentMode: "MULTIPLE",
-        paymentReference: "SEE_ATTACHMENTS",
-        paymentAttachments: paymentRows
+        paymentMode,
+        paymentReference: validRows.map((r) => r.reference).filter(Boolean).join(", ") || "SEE_ATTACHMENTS",
+        paymentAttachments: validRows
       })
       .where(eq(payrollRuns.id, runId));
+
+    const creditLines = validRows.map((row) => ({
+      mappingType: "SYSTEM_DEFAULT" as const,
+      sourceReferenceId: row.accountId || "BANK_CASH",
+      accountId: row.accountId || undefined,
+      amount: Number(row.amount),
+      isDebit: false,
+      narration: `${row.mode} payout${row.reference ? ` (Ref: ${row.reference})` : ""}`,
+    }));
 
     await processAccountingEvent({
       organizationId: run.organizationId,
@@ -225,17 +272,11 @@ export async function disbursePayrollRun(runId: string, paymentRows: any[]) {
         {
           mappingType: "SYSTEM_DEFAULT",
           sourceReferenceId: "SALARY_PAYABLE",
-          amount: Number(run.totalNetAmount),
+          amount: totalNet,
           isDebit: true,
           narration: "Salary payout clearance"
         },
-        {
-          mappingType: "SYSTEM_DEFAULT",
-          sourceReferenceId: "BANK_CASH",
-          amount: Number(run.totalNetAmount),
-          isDebit: false,
-          narration: "Bank payout"
-        }
+        ...creditLines
       ]
     });
 

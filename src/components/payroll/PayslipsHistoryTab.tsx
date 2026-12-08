@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { getPayrollHistory, disbursePayrollRun, getPayrollRunDetails, deletePayrollRun, approvePayrollRun, recalculateDraftPayrollRun } from "@/app/payroll/processing/actions";
+import { getPayrollHistory, disbursePayrollRun, getPayrollRunDetails, deletePayrollRun, approvePayrollRun, recalculateDraftPayrollRun, getPayrollPaymentAccounts } from "@/app/payroll/processing/actions";
 import { Calendar, ReceiptText, CheckCircle2, Clock, Upload, X, Eye, Download, Trash2, CheckCircle } from "lucide-react";
 import { useSessionView } from "@/components/AppShell";
 
@@ -12,9 +12,15 @@ export function PayslipsHistoryTab() {
 
   // Modal State
   const [disburseRunId, setDisburseRunId] = useState<string | null>(null);
+  const [disburseRun, setDisburseRun] = useState<any | null>(null);
+  const [paymentAccounts, setPaymentAccounts] = useState<{ id: string; name: string; code: string; type: string }[]>([]);
   const [viewProofRun, setViewProofRun] = useState<any | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [paymentRows, setPaymentRows] = useState<{ mode: string; reference: string; attachments: string[] }[]>([{ mode: "BANK_TRANSFER", reference: "", attachments: [] }]);
+  const [paymentRows, setPaymentRows] = useState<{ mode: string; accountId: string; amount: string; reference: string; attachments: string[] }[]>([
+    { mode: "BANK_TRANSFER", accountId: "", amount: "", reference: "", attachments: [] }
+  ]);
+  const [showEmployeeSplits, setShowEmployeeSplits] = useState(false);
+  const [employeeSplits, setEmployeeSplits] = useState<{ employeeId: string; employeeName: string; netAmount: number; cash: string; upi: string; bank: string }[]>([]);
 
   const [viewDetailsRunId, setViewDetailsRunId] = useState<string | null>(null);
   const [runDetails, setRunDetails] = useState<any | null>(null);
@@ -79,13 +85,84 @@ export function PayslipsHistoryTab() {
     fetchHistory();
   }, [selected]);
 
+  const pickDefaultAccount = (mode: string, accounts: { id: string; name: string; code: string }[]) => {
+    if (!accounts.length) return "";
+    if (mode === "CASH") {
+      const cashAcc = accounts.find((a) => a.name.toLowerCase().includes("cash") || a.code.toLowerCase().includes("cash"));
+      return cashAcc ? cashAcc.id : accounts[0].id;
+    }
+    const bankAcc = accounts.find(
+      (a) => a.name.toLowerCase().includes("bank") || a.name.toLowerCase().includes("upi") || a.name.toLowerCase().includes("current")
+    );
+    return bankAcc ? bankAcc.id : accounts[0].id;
+  };
+
+  const openDisburseModal = async (run: any) => {
+    setDisburseRunId(run.id);
+    setDisburseRun(run);
+    setShowEmployeeSplits(false);
+    const totalNet = Number(run.totalNetAmount || 0);
+    setPaymentRows([{ mode: "BANK_TRANSFER", accountId: "", amount: totalNet.toFixed(2), reference: "", attachments: [] }]);
+
+    const [accRes, detailsRes] = await Promise.all([
+      selected?.organizationId ? getPayrollPaymentAccounts(selected.organizationId) : Promise.resolve({ success: false, data: [] }),
+      getPayrollRunDetails(run.id)
+    ]);
+
+    const accounts = accRes.success && accRes.data ? accRes.data : [];
+    setPaymentAccounts(accounts);
+    const defaultBankId = pickDefaultAccount("BANK_TRANSFER", accounts);
+    setPaymentRows([{ mode: "BANK_TRANSFER", accountId: defaultBankId, amount: totalNet.toFixed(2), reference: "", attachments: [] }]);
+
+    if (detailsRes.success && detailsRes.data?.slips) {
+      setEmployeeSplits(
+        detailsRes.data.slips.map((s: any) => ({
+          employeeId: s.employeeId,
+          employeeName: s.employeeName || s.employeeCode || "Employee",
+          netAmount: Number(s.netAmount || 0),
+          cash: "0",
+          upi: "0",
+          bank: Number(s.netAmount || 0).toFixed(2)
+        }))
+      );
+    } else {
+      setEmployeeSplits([]);
+    }
+  };
+
+  const applyEmployeeSplitsToRows = () => {
+    let totalCash = 0;
+    let totalUpi = 0;
+    let totalBank = 0;
+    for (const emp of employeeSplits) {
+      totalCash += Number(emp.cash || 0);
+      totalUpi += Number(emp.upi || 0);
+      totalBank += Number(emp.bank || 0);
+    }
+    const newRows: { mode: string; accountId: string; amount: string; reference: string; attachments: string[] }[] = [];
+    if (totalCash > 0) {
+      newRows.push({ mode: "CASH", accountId: pickDefaultAccount("CASH", paymentAccounts), amount: totalCash.toFixed(2), reference: "", attachments: [] });
+    }
+    if (totalUpi > 0) {
+      newRows.push({ mode: "UPI", accountId: pickDefaultAccount("UPI", paymentAccounts), amount: totalUpi.toFixed(2), reference: "", attachments: [] });
+    }
+    if (totalBank > 0) {
+      newRows.push({ mode: "BANK_TRANSFER", accountId: pickDefaultAccount("BANK_TRANSFER", paymentAccounts), amount: totalBank.toFixed(2), reference: "", attachments: [] });
+    }
+    if (newRows.length > 0) {
+      setPaymentRows(newRows);
+    }
+    setShowEmployeeSplits(false);
+  };
+
   const handleDisburse = async () => {
     if (!disburseRunId) return;
     setSubmitting(true);
     const res = await disbursePayrollRun(disburseRunId, paymentRows);
     if (res.success) {
       setDisburseRunId(null);
-      setPaymentRows([{ mode: "BANK_TRANSFER", reference: "", attachments: [] }]);
+      setDisburseRun(null);
+      setPaymentRows([{ mode: "BANK_TRANSFER", accountId: "", amount: "", reference: "", attachments: [] }]);
       fetchHistory();
     } else {
       alert("Failed to disburse: " + res.error);
@@ -196,7 +273,7 @@ export function PayslipsHistoryTab() {
                         <>
                           <button 
                             className="kalki-button kalki-button--primary"
-                            onClick={(e) => { e.stopPropagation(); setDisburseRunId(run.id); }}
+                            onClick={(e) => { e.stopPropagation(); openDisburseModal(run); }}
                             style={{ padding: "4px 12px", fontSize: "0.8rem", marginRight: "0.5rem" }}
                           >
                             Settle Payment
@@ -230,55 +307,174 @@ export function PayslipsHistoryTab() {
 
       {disburseRunId && (
         <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }}>
-          <div style={{ background: "white", padding: "2rem", borderRadius: "8px", width: "800px", maxWidth: "90vw", maxHeight: "90vh", overflowY: "auto" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
+          <div style={{ background: "white", padding: "2rem", borderRadius: "8px", width: "920px", maxWidth: "95vw", maxHeight: "90vh", overflowY: "auto" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
               <h3 style={{ margin: 0 }}>Settle Payroll Payment</h3>
               <button onClick={() => setDisburseRunId(null)} style={{ background: "none", border: "none", cursor: "pointer" }}>
                 <X size={20} />
               </button>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-              {paymentRows.map((row, i) => (
-                <div key={i} style={{ display: "flex", gap: "1rem", alignItems: "flex-start", padding: "1rem", border: "1px solid var(--kalki-border)", borderRadius: "8px", background: "var(--kalki-bg)" }}>
-                  <div style={{ flex: 1 }}>
-                    <label style={{ display: "block", marginBottom: "0.5rem", fontSize: "0.85rem", fontWeight: 500 }}>Payment Method</label>
-                    <select className="kalki-input" value={row.mode} onChange={e => { const newRows = [...paymentRows]; newRows[i].mode = e.target.value; setPaymentRows(newRows); }}>
-                      <option value="BANK_TRANSFER">Bank Transfer</option>
-                      <option value="UPI">UPI</option>
-                      <option value="CASH">Cash</option>
-                    </select>
-                  </div>
-                  <div style={{ flex: 1.5 }}>
-                    <label style={{ display: "block", marginBottom: "0.5rem", fontSize: "0.85rem", fontWeight: 500 }}>Ref / Transaction No.</label>
-                    <input type="text" className="kalki-input" placeholder="e.g. UTR123456" value={row.reference} onChange={e => { const newRows = [...paymentRows]; newRows[i].reference = e.target.value; setPaymentRows(newRows); }} />
-                  </div>
-                  <div style={{ flex: 1.5 }}>
-                    <label style={{ display: "block", marginBottom: "0.5rem", fontSize: "0.85rem", fontWeight: 500 }}>Proof of Payment</label>
-                    <div style={{ border: "1px dashed var(--kalki-border)", padding: "0.5rem", borderRadius: "4px", textAlign: "center", position: "relative", cursor: "pointer", background: "white" }}>
-                      <input type="file" multiple style={{ position: "absolute", opacity: 0, top: 0, left: 0, right: 0, bottom: 0, cursor: "pointer" }} onChange={e => { if (e.target.files) { const urls = Array.from(e.target.files).map(f => URL.createObjectURL(f)); const newRows = [...paymentRows]; newRows[i].attachments.push(...urls); setPaymentRows(newRows); } }} />
-                      <span style={{ fontSize: "0.8rem", color: "var(--kalki-primary)" }}>{row.attachments.length > 0 ? `${row.attachments.length} attached` : "Browse..."}</span>
+            {(() => {
+              const totalNet = Number(disburseRun?.totalNetAmount || 0);
+              const allocated = paymentRows.reduce((s, r) => s + Number(r.amount || 0), 0);
+              const remaining = totalNet - allocated;
+              const isBalanced = Math.abs(remaining) <= 0.01;
+              return (
+                <>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.75rem 1rem", borderRadius: "8px", background: isBalanced ? "#f0fdf4" : "#fef2f2", border: `1px solid ${isBalanced ? "#bbf7d0" : "#fecaca"}`, marginBottom: "1rem", fontSize: "0.9rem" }}>
+                    <div><strong>Total Net Payroll:</strong> ₹{totalNet.toFixed(2)}</div>
+                    <div><strong>Allocated:</strong> ₹{allocated.toFixed(2)}</div>
+                    <div style={{ color: isBalanced ? "#166534" : "#b91c1c", fontWeight: 600 }}>
+                      {isBalanced ? "Balanced" : `Remaining: ₹${remaining.toFixed(2)}`}
                     </div>
                   </div>
-                  {paymentRows.length > 1 && (
-                    <button onClick={() => setPaymentRows(paymentRows.filter((_, idx) => idx !== i))} style={{ marginTop: "1.8rem", background: "none", border: "none", color: "var(--kalki-danger)", cursor: "pointer", padding: "0.5rem" }}><X size={16} /></button>
+
+                  {employeeSplits.length > 0 && (
+                    <div style={{ marginBottom: "1rem", border: "1px solid var(--kalki-border)", borderRadius: "8px", padding: "0.75rem 1rem", background: "#f8fafc" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <span style={{ fontSize: "0.85rem", fontWeight: 600 }}>Per-Employee Split (Partial Cash / UPI / Bank)</span>
+                        <button
+                          type="button"
+                          className="kalki-button kalki-button--secondary"
+                          onClick={() => setShowEmployeeSplits(!showEmployeeSplits)}
+                          style={{ padding: "4px 10px", fontSize: "0.8rem" }}
+                        >
+                          {showEmployeeSplits ? "Hide Employee Splits" : `Split by Employee (${employeeSplits.length})`}
+                        </button>
+                      </div>
+
+                      {showEmployeeSplits && (
+                        <div style={{ marginTop: "0.75rem" }}>
+                          <div style={{ maxHeight: "220px", overflowY: "auto", border: "1px solid var(--kalki-border)", borderRadius: "6px", background: "white" }}>
+                            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem" }}>
+                              <thead>
+                                <tr style={{ background: "#f1f5f9", textAlign: "left" }}>
+                                  <th style={{ padding: "0.5rem" }}>Employee</th>
+                                  <th style={{ padding: "0.5rem" }}>Net (₹)</th>
+                                  <th style={{ padding: "0.5rem" }}>Cash (₹)</th>
+                                  <th style={{ padding: "0.5rem" }}>UPI (₹)</th>
+                                  <th style={{ padding: "0.5rem" }}>Bank (₹)</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {employeeSplits.map((emp, idx) => (
+                                  <tr key={emp.employeeId} style={{ borderTop: "1px solid #e2e8f0" }}>
+                                    <td style={{ padding: "0.4rem 0.5rem", fontWeight: 500 }}>{emp.employeeName}</td>
+                                    <td style={{ padding: "0.4rem 0.5rem" }}>₹{emp.netAmount.toFixed(2)}</td>
+                                    <td style={{ padding: "0.4rem 0.5rem" }}>
+                                      <input type="number" min="0" step="0.01" className="kalki-input" style={{ padding: "0.25rem 0.4rem", width: "90px" }} value={emp.cash} onChange={e => { const next = [...employeeSplits]; next[idx].cash = e.target.value; setEmployeeSplits(next); }} />
+                                    </td>
+                                    <td style={{ padding: "0.4rem 0.5rem" }}>
+                                      <input type="number" min="0" step="0.01" className="kalki-input" style={{ padding: "0.25rem 0.4rem", width: "90px" }} value={emp.upi} onChange={e => { const next = [...employeeSplits]; next[idx].upi = e.target.value; setEmployeeSplits(next); }} />
+                                    </td>
+                                    <td style={{ padding: "0.4rem 0.5rem" }}>
+                                      <input type="number" min="0" step="0.01" className="kalki-input" style={{ padding: "0.25rem 0.4rem", width: "90px" }} value={emp.bank} onChange={e => { const next = [...employeeSplits]; next[idx].bank = e.target.value; setEmployeeSplits(next); }} />
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "0.5rem" }}>
+                            <button type="button" className="kalki-button kalki-button--primary" onClick={applyEmployeeSplitsToRows} style={{ padding: "4px 12px", fontSize: "0.8rem" }}>
+                              Apply Employee Splits to Payment Rows
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   )}
-                </div>
-              ))}
 
-              {paymentRows.length < 8 && (
-                <button onClick={() => setPaymentRows([...paymentRows, { mode: "BANK_TRANSFER", reference: "", attachments: [] }])} style={{ background: "none", border: "1px dashed var(--kalki-primary)", color: "var(--kalki-primary)", padding: "0.75rem", borderRadius: "8px", cursor: "pointer", fontWeight: 600 }}>
-                  + Add Another Payment Row
-                </button>
-              )}
-            </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+                    {paymentRows.map((row, i) => (
+                      <div key={i} style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start", padding: "1rem", border: "1px solid var(--kalki-border)", borderRadius: "8px", background: "var(--kalki-bg)", flexWrap: "wrap" }}>
+                        <div style={{ flex: "1 1 130px" }}>
+                          <label style={{ display: "block", marginBottom: "0.4rem", fontSize: "0.8rem", fontWeight: 500 }}>Payment Method</label>
+                          <select
+                            className="kalki-input"
+                            value={row.mode}
+                            onChange={e => {
+                              const newMode = e.target.value;
+                              const newRows = [...paymentRows];
+                              newRows[i].mode = newMode;
+                              newRows[i].accountId = pickDefaultAccount(newMode, paymentAccounts);
+                              setPaymentRows(newRows);
+                            }}
+                          >
+                            <option value="BANK_TRANSFER">Bank Transfer</option>
+                            <option value="UPI">UPI</option>
+                            <option value="CASH">Cash</option>
+                          </select>
+                        </div>
+                        <div style={{ flex: "1.4 1 180px" }}>
+                          <label style={{ display: "block", marginBottom: "0.4rem", fontSize: "0.8rem", fontWeight: 500 }}>Source Account</label>
+                          <select
+                            className="kalki-input"
+                            value={row.accountId}
+                            onChange={e => {
+                              const newRows = [...paymentRows];
+                              newRows[i].accountId = e.target.value;
+                              setPaymentRows(newRows);
+                            }}
+                          >
+                            <option value="">System Default (Bank/Cash)</option>
+                            {paymentAccounts.map(acc => (
+                              <option key={acc.id} value={acc.id}>{acc.name} ({acc.code})</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div style={{ flex: "1 1 120px" }}>
+                          <label style={{ display: "block", marginBottom: "0.4rem", fontSize: "0.8rem", fontWeight: 500 }}>Amount (₹)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            className="kalki-input"
+                            value={row.amount}
+                            onChange={e => {
+                              const newRows = [...paymentRows];
+                              newRows[i].amount = e.target.value;
+                              setPaymentRows(newRows);
+                            }}
+                          />
+                        </div>
+                        <div style={{ flex: "1.2 1 140px" }}>
+                          <label style={{ display: "block", marginBottom: "0.4rem", fontSize: "0.8rem", fontWeight: 500 }}>Ref / Transaction No.</label>
+                          <input type="text" className="kalki-input" placeholder="e.g. UTR123456" value={row.reference} onChange={e => { const newRows = [...paymentRows]; newRows[i].reference = e.target.value; setPaymentRows(newRows); }} />
+                        </div>
+                        <div style={{ flex: "1 1 120px" }}>
+                          <label style={{ display: "block", marginBottom: "0.4rem", fontSize: "0.8rem", fontWeight: 500 }}>Proof</label>
+                          <div style={{ border: "1px dashed var(--kalki-border)", padding: "0.5rem", borderRadius: "4px", textAlign: "center", position: "relative", cursor: "pointer", background: "white" }}>
+                            <input type="file" multiple style={{ position: "absolute", opacity: 0, top: 0, left: 0, right: 0, bottom: 0, cursor: "pointer" }} onChange={e => { if (e.target.files) { const urls = Array.from(e.target.files).map(f => URL.createObjectURL(f)); const newRows = [...paymentRows]; newRows[i].attachments.push(...urls); setPaymentRows(newRows); } }} />
+                            <span style={{ fontSize: "0.8rem", color: "var(--kalki-primary)" }}>{row.attachments.length > 0 ? `${row.attachments.length} attached` : "Browse..."}</span>
+                          </div>
+                        </div>
+                        {paymentRows.length > 1 && (
+                          <button onClick={() => setPaymentRows(paymentRows.filter((_, idx) => idx !== i))} style={{ marginTop: "1.6rem", background: "none", border: "none", color: "var(--kalki-danger)", cursor: "pointer", padding: "0.4rem" }}><X size={16} /></button>
+                        )}
+                      </div>
+                    ))}
 
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "1rem", marginTop: "2rem" }}>
-              <button className="kalki-button kalki-button--secondary" onClick={() => setDisburseRunId(null)}>Cancel</button>
-              <button className="kalki-button kalki-button--primary" onClick={handleDisburse} disabled={submitting} style={{ opacity: submitting ? 0.5 : 1 }}>
-                {submitting ? "Saving..." : "Confirm & Close Loop"}
-              </button>
-            </div>
+                    {paymentRows.length < 8 && (
+                      <button
+                        onClick={() => setPaymentRows([...paymentRows, { mode: "CASH", accountId: pickDefaultAccount("CASH", paymentAccounts), amount: remaining > 0 ? remaining.toFixed(2) : "0", reference: "", attachments: [] }])}
+                        style={{ background: "none", border: "1px dashed var(--kalki-primary)", color: "var(--kalki-primary)", padding: "0.75rem", borderRadius: "8px", cursor: "pointer", fontWeight: 600 }}
+                      >
+                        + Add Another Payment Row
+                      </button>
+                    )}
+                  </div>
+
+                  <div style={{ display: "flex", justifyContent: "flex-end", gap: "1rem", marginTop: "1.5rem" }}>
+                    <button className="kalki-button kalki-button--secondary" onClick={() => setDisburseRunId(null)}>Cancel</button>
+                    <button className="kalki-button kalki-button--primary" onClick={handleDisburse} disabled={submitting || !isBalanced} style={{ opacity: submitting || !isBalanced ? 0.5 : 1 }}>
+                      {submitting ? "Saving..." : "Confirm & Close Loop"}
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}
