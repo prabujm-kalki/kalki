@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSessionView } from "@/components/AppShell";
-import { Network, BookOpen, Shield, Users, Database, CheckSquare } from "lucide-react";
+import { Network, BookOpen, Shield, Users, Database, CheckSquare, Calendar } from "lucide-react";
 
 export function SettingsNav() {
   const pathname = usePathname();
@@ -22,6 +22,7 @@ export function SettingsNav() {
     { name: "Payroll", href: `/settings/statutory`, icon: <Database size={16} /> },
     { name: "Quick Purchasing", href: `/settings/purchasing`, icon: <CheckSquare size={16} /> },
     { name: "Events & Catering", href: `/settings/events`, icon: <BookOpen size={16} /> },
+    { name: "Tamil Calendar", href: `/settings/tamil-calendar`, icon: <Calendar size={16} /> },
   ];
 
   return (

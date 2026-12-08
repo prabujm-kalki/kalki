@@ -18,7 +18,7 @@ export default function CreateItemPage() {
     nameEn: '',
     nameTa: '',
     nameHi: '',
-    itemType: 'PRODUCT' as 'RAW_MATERIAL' | 'EXPENSE' | 'MENU_ITEM' | 'PRODUCT',
+    itemType: 'PRODUCT' as 'RAW_MATERIAL' | 'CONSUMABLE' | 'EXPENSE' | 'MENU_ITEM' | 'PRODUCT',
     categoryId: '',
     subcategoryId: '',
     isActive: true,
@@ -237,11 +237,23 @@ export default function CreateItemPage() {
             <KalkiSelect
               label="Item Type"
               value={formData.itemType}
-              onChange={e => setFormData(p => ({ ...p, itemType: e.target.value as any, categoryId: '', subcategoryId: '' }))}
+              onChange={e => {
+                const nextType = e.target.value as any;
+                setFormData(p => ({
+                  ...p,
+                  itemType: nextType,
+                  categoryId: '',
+                  subcategoryId: '',
+                  isTrackable: nextType === 'RAW_MATERIAL' || nextType === 'PRODUCT',
+                  currentPrice: nextType === 'EXPENSE' ? '0' : p.currentPrice,
+                  unit: nextType === 'EXPENSE' ? 'Piece' : p.unit,
+                }));
+              }}
             >
               <option value="PRODUCT">Product / Finished Good (Sales & Billing)</option>
               <option value="RAW_MATERIAL">Raw Material / Ingredient</option>
-              <option value="EXPENSE">Operating Expense / Consumable</option>
+              <option value="CONSUMABLE">Consumable (Non-Recipe Physical Goods)</option>
+              <option value="EXPENSE">Operating Expense / Service (Non-Stock)</option>
             </KalkiSelect>
             <div />
           </div>
@@ -270,6 +282,7 @@ export default function CreateItemPage() {
               ))}
             </KalkiSelect>
           </div>
+          {formData.itemType !== 'EXPENSE' && formData.itemType !== 'CONSUMABLE' && (
           <div className="kalki-field" style={{ marginTop: '1rem' }}>
             <label className="row" style={{ cursor: 'pointer', gap: '0.5rem', fontWeight: 600 }}>
               <input 
@@ -284,8 +297,23 @@ export default function CreateItemPage() {
               Uncheck for items (like Salt, Tamarind) that are ordered and received, but their daily POS consumption is NOT strictly tracked.
             </p>
           </div>
+          )}
         </KalkiSection>
 
+        {formData.itemType === 'EXPENSE' ? (
+          <KalkiSection title="2. SPEND CAP" icon="💰">
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <KalkiInput
+                label="Max Spend Cap (₹)"
+                required
+                type="number"
+                placeholder="₹ e.g. 5000"
+                value={formData.maxPrice}
+                onChange={e => setFormData(p => ({ ...p, maxPrice: e.target.value, currentPrice: e.target.value || '0' }))}
+              />
+            </div>
+          </KalkiSection>
+        ) : (<>
         <KalkiSection title="2. PRICING & MEASUREMENT" icon="💰">
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1rem' }}>
             <KalkiInput 
@@ -530,6 +558,7 @@ export default function CreateItemPage() {
             </div>
           </div>
         </KalkiSection>
+        </>)}
       </div>
       
       <KalkiActionBar>

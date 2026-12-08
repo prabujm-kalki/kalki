@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useSessionView } from "@/components/AppShell";
 import {
   upsertEvent,
@@ -10,6 +10,10 @@ import {
 import { HallConfig, CateringComboConfig } from "@/app/settings/events/EventsSettingsClient";
 import { AudienceSelectorModal, DisplayItem } from "@/components/crm/AudienceSelectorModal";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
+import {
+  TamilDateDetailDrawer,
+  TamilCalendarDayClient,
+} from "@/components/events/TamilDateDetailDrawer";
 import {
   ChevronLeft,
   ChevronRight,
@@ -21,6 +25,8 @@ import {
   CheckSquare,
   Square,
   Receipt,
+  Flame,
+  Sparkles,
 } from "lucide-react";
 
 export interface EventItemData {
@@ -203,6 +209,33 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
   // Calendar calculations
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
+
+  // Tamil Calendar & Demand Engine state
+  const [tamilDaysMap, setTamilDaysMap] = useState<Map<string, TamilCalendarDayClient>>(new Map());
+  const [filterMuhurthamPeak, setFilterMuhurthamPeak] = useState(false);
+  const [filterUnbookedPeak, setFilterUnbookedPeak] = useState(false);
+  const [selectedTamilDay, setSelectedTamilDay] = useState<TamilCalendarDayClient | null>(null);
+
+  useEffect(() => {
+    const monthKey = `${year}-${String(month + 1).padStart(2, "0")}`;
+    let cancelled = false;
+    fetch(`/api/tamil-calendar?month=${monthKey}`)
+      .then((res) => res.json())
+      .then((json) => {
+        if (cancelled || !json.success || !Array.isArray(json.data)) return;
+        const map = new Map<string, TamilCalendarDayClient>();
+        for (const row of json.data) {
+          map.set(row.gregorianDate, row);
+        }
+        setTamilDaysMap(map);
+      })
+      .catch(() => {
+        // Non-blocking if calendar is not seeded yet
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [year, month]);
 
   const firstDayOfMonth = new Date(year, month, 1);
   const lastDayOfMonth = new Date(year, month + 1, 0);
@@ -575,7 +608,49 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => setFilterMuhurthamPeak(!filterMuhurthamPeak)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.4rem",
+              padding: "0.5rem 0.9rem",
+              backgroundColor: filterMuhurthamPeak ? "#fef3c7" : "#ffffff",
+              color: filterMuhurthamPeak ? "#92400e" : "#3f3f46",
+              border: `1px solid ${filterMuhurthamPeak ? "#f59e0b" : "#e4e4e7"}`,
+              borderRadius: "6px",
+              cursor: "pointer",
+              fontWeight: 600,
+              fontSize: "0.8rem",
+            }}
+          >
+            <Sparkles size={14} color="#d97706" />
+            Show Muhurtham &amp; Peak Dates
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFilterUnbookedPeak(!filterUnbookedPeak)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.4rem",
+              padding: "0.5rem 0.9rem",
+              backgroundColor: filterUnbookedPeak ? "#ffedd5" : "#ffffff",
+              color: filterUnbookedPeak ? "#9a3412" : "#3f3f46",
+              border: `1px solid ${filterUnbookedPeak ? "#f97316" : "#e4e4e7"}`,
+              borderRadius: "6px",
+              cursor: "pointer",
+              fontWeight: 600,
+              fontSize: "0.8rem",
+            }}
+          >
+            <Flame size={14} color="#ea580c" />
+            Unbooked Peak Dates
+          </button>
+
           {/* CRM Marketing Campaign trigger button */}
           <button
             onClick={() => setMarketingModalOpen(true)}
@@ -709,6 +784,15 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
           const dayNum = idx + 1;
           const dayDateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
           const dayEvents = eventsByDay.get(dayNum) || [];
+          const tamilDay = tamilDaysMap.get(dayDateStr);
+          const isPeakOrHigh = tamilDay?.demandTier === "PEAK" || tamilDay?.demandTier === "HIGH";
+          const hasOpenHallSlot = dayEvents.length < Math.max(1, halls.length);
+          const isOpenPeakDate = Boolean(isPeakOrHigh && hasOpenHallSlot);
+
+          const matchesMuhurthamPeak = !filterMuhurthamPeak || Boolean(tamilDay?.isMuhurtham || isPeakOrHigh);
+          const matchesUnbookedPeak = !filterUnbookedPeak || isOpenPeakDate;
+          const isDimmed = !matchesMuhurthamPeak || !matchesUnbookedPeak;
+
           const isToday =
             new Date().getDate() === dayNum &&
             new Date().getMonth() === month &&
@@ -728,7 +812,8 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                 display: "flex",
                 flexDirection: "column",
                 cursor: "pointer",
-                transition: "background-color 0.15s ease",
+                transition: "background-color 0.15s ease, opacity 0.15s ease",
+                opacity: isDimmed ? 0.32 : 1,
               }}
             >
               <div
@@ -737,6 +822,7 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                   justifyContent: "space-between",
                   alignItems: "center",
                   marginBottom: "0.35rem",
+                  gap: "0.25rem",
                 }}
               >
                 <span
@@ -748,6 +834,82 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                 >
                   {dayNum}
                 </span>
+                {tamilDay && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedTamilDay(tamilDay);
+                    }}
+                    title={`${tamilDay.tamilMonth} ${tamilDay.tamilDay} • Demand: ${tamilDay.demandTier} (${tamilDay.demandScore})`}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "3px",
+                      fontSize: "0.65rem",
+                      fontWeight: 700,
+                      padding: "1px 5px",
+                      borderRadius: "4px",
+                      border: "none",
+                      cursor: "pointer",
+                      backgroundColor:
+                        tamilDay.demandTier === "PEAK"
+                          ? "#fef3c7"
+                          : tamilDay.demandTier === "HIGH"
+                          ? "#ffedd5"
+                          : "#f4f4f5",
+                      color:
+                        tamilDay.demandTier === "PEAK"
+                          ? "#92400e"
+                          : tamilDay.demandTier === "HIGH"
+                          ? "#9a3412"
+                          : "#52525b",
+                    }}
+                  >
+                    {tamilDay.demandTier === "PEAK" && <Flame size={10} color="#d97706" />}
+                    {tamilDay.demandTier === "HIGH" && <Sparkles size={10} color="#ea580c" />}
+                    <span>{tamilDay.tamilMonth.slice(0, 3)} {tamilDay.tamilDay}</span>
+                  </button>
+                )}
+              </div>
+              {tamilDay && (tamilDay.isMuhurtham || isOpenPeakDate) && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "3px", marginBottom: "0.3rem" }}>
+                  {tamilDay.isMuhurtham && (
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedTamilDay(tamilDay);
+                      }}
+                      style={{
+                        fontSize: "0.62rem",
+                        fontWeight: 600,
+                        padding: "1px 5px",
+                        borderRadius: "999px",
+                        backgroundColor: "#fef9c3",
+                        color: "#854d0e",
+                        border: "1px solid #fde047",
+                      }}
+                    >
+                      Muhurtham
+                    </span>
+                  )}
+                  {isOpenPeakDate && (
+                    <span
+                      style={{
+                        fontSize: "0.62rem",
+                        fontWeight: 600,
+                        padding: "1px 5px",
+                        borderRadius: "999px",
+                        backgroundColor: "#dcfce7",
+                        color: "#166534",
+                        border: "1px solid #86efac",
+                      }}
+                    >
+                      Open Peak Date
+                    </span>
+                  )}
+                </div>
+              )}
                 {dayEvents.length > 0 && (
                   <span
                     style={{
@@ -762,7 +924,6 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                     {dayEvents.length}
                   </span>
                 )}
-              </div>
 
               {/* Day Event Badges */}
               <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", overflow: "hidden" }}>
@@ -1611,6 +1772,19 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
           onClose={() => setMarketingModalOpen(false)}
         />
       )}
+
+      <TamilDateDetailDrawer
+        day={selectedTamilDay}
+        onClose={() => setSelectedTamilDay(null)}
+        onUpdated={(updated) => {
+          setSelectedTamilDay(updated);
+          setTamilDaysMap((prev) => {
+            const next = new Map(prev);
+            next.set(updated.gregorianDate, updated);
+            return next;
+          });
+        }}
+      />
     </div>
   );
 }

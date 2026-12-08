@@ -4603,3 +4603,5 @@ export const feedbackCallAttempts = pgTable(
     ),
   ]
 );
+
+export * from "./schema/tamilCalendar";

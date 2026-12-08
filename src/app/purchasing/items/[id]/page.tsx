@@ -302,7 +302,8 @@ export default function EditItemPage({ params }: { params: Promise<{ id: string 
             >
               <option value="PRODUCT">Product / Finished Good (Sales & Billing)</option>
               <option value="RAW_MATERIAL">Raw Material / Ingredient</option>
-              <option value="EXPENSE">Operating Expense / Consumable</option>
+              <option value="CONSUMABLE">Consumable (Non-Recipe Physical Goods)</option>
+              <option value="EXPENSE">Operating Expense / Service (Non-Stock)</option>
             </KalkiSelect>
             <div />
           </div>
