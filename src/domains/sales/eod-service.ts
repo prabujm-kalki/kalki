@@ -548,16 +548,40 @@ export async function closeDay(
         });
       }
 
-      for (const [method, amount] of Object.entries(paymentMethodTotals)) {
-        if (amount > 0) {
-          salesLines.push({
-            mappingType: "PAYMENT_METHOD", 
-            sourceReferenceId: method,
-            amount: amount,
-            isDebit: true, // Debit Asset (Cash/Bank/AR)
-            narration: `${method} Collection for ${date}`
-          });
-        }
+      // Post actual declared/reconciled Cash & UPI amounts instead of raw POS tenders
+      const actualNetCash = Math.max(0, actualDeclaredCash + cashExpenses - openingCash);
+      const actualNetUpi = Math.max(0, declaredUpi + upiExpenses);
+
+      if (actualNetCash > 0) {
+        salesLines.push({
+          mappingType: "PAYMENT_METHOD",
+          sourceReferenceId: "CASH",
+          amount: actualNetCash,
+          isDebit: true,
+          narration: `Actual Cash Collection (incl. ₹${cashExpenses.toFixed(2)} cash expenses) for ${date}`
+        });
+      }
+
+      if (actualNetUpi > 0) {
+        salesLines.push({
+          mappingType: "PAYMENT_METHOD",
+          sourceReferenceId: "UPI",
+          amount: actualNetUpi,
+          isDebit: true,
+          narration: `Actual Digital/UPI Settlement (incl. ₹${upiExpenses.toFixed(2)} UPI expenses) for ${date}`
+        });
+      }
+
+      if (Math.abs(overallVariance) > 0.01) {
+        const isShortage = overallVariance < 0;
+        const absVariance = Math.abs(overallVariance);
+        salesLines.push({
+          mappingType: "SYSTEM_DEFAULT",
+          sourceReferenceId: isShortage ? "CASH_SHORTAGE_EXPENSE" : "CASH_OVERAGE_REVENUE",
+          amount: absVariance,
+          isDebit: isShortage, // Debit Expense if shortage, Credit Revenue if overage
+          narration: `EOD ${isShortage ? "Shortage" : "Overage"} Variance for ${date}`
+        });
       }
 
       await processAccountingEvent({
@@ -569,38 +593,6 @@ export async function closeDay(
         entryDate: new Date(date),
         narration: `Daily Sales Sync for ${date}`,
         lines: salesLines
-      });
-    }
-
-    // 10. Fire Accounting Event for Net Cash Variance
-    if (cashVariance !== 0) {
-      const isShortage = cashVariance < 0;
-      const absVariance = Math.abs(cashVariance);
-
-      await processAccountingEvent({
-        organizationId,
-        locationId,
-        triggeredByUserId: userId,
-        sourceModule: "SALES" as any,
-        sourceReferenceId: dayClose.id,
-        entryDate: new Date(date),
-        narration: `EOD Cash ${isShortage ? 'Shortage' : 'Overage'} for ${date}`,
-        lines: [
-          {
-            mappingType: "SYSTEM_DEFAULT",
-            sourceReferenceId: isShortage ? "CASH_SHORTAGE_EXPENSE" : "BANK_CASH",
-            amount: absVariance,
-            isDebit: true,
-            narration: isShortage ? "Cash Shortage (Expense)" : "Cash Overage (Asset)"
-          },
-          {
-            mappingType: "SYSTEM_DEFAULT",
-            sourceReferenceId: isShortage ? "BANK_CASH" : "CASH_OVERAGE_REVENUE",
-            amount: absVariance,
-            isDebit: false,
-            narration: isShortage ? "Cash Adjustment (Asset)" : "Cash Overage (Revenue)"
-          }
-        ]
       });
     }
 
