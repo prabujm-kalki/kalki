@@ -1344,6 +1344,20 @@ export const auditEvents = pgTable(
   ],
 );
 
+export const itemTypes = pgTable("item_types", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  organizationId: uuid("organization_id")
+    .notNull()
+    .references(() => organizations.id),
+  code: text("code").notNull(),
+  name: text("name").notNull(),
+  categoryType: text("category_type").notNull().default("PROCUREMENT"),
+  isSystem: boolean("is_system").notNull().default(false),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const itemCategories = pgTable("item_categories", {
   id: uuid("id").defaultRandom().primaryKey(),
   organizationId: uuid("organization_id")

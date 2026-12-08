@@ -134,14 +134,27 @@ export default function EditItemPage({ params }: { params: Promise<{ id: string 
       });
   }, [orgId, locId, itemId]);
 
+  const [itemTypesList, setItemTypesList] = useState<{ code: string; name: string; categoryType: string }[]>([]);
+
   useEffect(() => {
     if (!orgId) return;
-    const catType = (formData.itemType === 'PRODUCT' || formData.itemType === 'MENU_ITEM') ? 'MENU' : 'PROCUREMENT';
+    fetch(`/api/item-types?organizationId=${orgId}&activeOnly=true`)
+      .then(res => res.json())
+      .then(data => setItemTypesList(Array.isArray(data) ? data : []))
+      .catch(console.error);
+  }, [orgId]);
+
+  useEffect(() => {
+    if (!orgId) return;
+    const matchedType = itemTypesList.find(t => t.code === formData.itemType);
+    const catType = matchedType
+      ? matchedType.categoryType
+      : (formData.itemType === 'PRODUCT' || formData.itemType === 'MENU_ITEM') ? 'MENU' : 'PROCUREMENT';
     fetch(`/api/item-categories?organizationId=${orgId}&categoryType=${catType}`)
       .then(res => res.json())
       .then(data => setCategories(Array.isArray(data) ? data : []))
       .catch(console.error);
-  }, [orgId, formData.itemType]);
+  }, [orgId, formData.itemType, itemTypesList]);
 
   useEffect(() => {
     if (formData.categoryId) {
@@ -300,11 +313,19 @@ export default function EditItemPage({ params }: { params: Promise<{ id: string 
               value={formData.itemType}
               onChange={e => setFormData(p => ({ ...p, itemType: e.target.value as any, categoryId: '', subcategoryId: '' }))}
             >
-              <option value="PRODUCT">Product / Finished Good (Sales & Billing)</option>
-              <option value="MENU_ITEM">Menu Item (POS / Kitchen)</option>
-              <option value="RAW_MATERIAL">Raw Material / Ingredient</option>
-              <option value="CONSUMABLE">Consumable (Non-Recipe Physical Goods)</option>
-              <option value="EXPENSE">Operating Expense / Service (Non-Stock)</option>
+              {itemTypesList.length > 0 ? (
+                itemTypesList.map(t => (
+                  <option key={t.code} value={t.code}>{t.name}</option>
+                ))
+              ) : (
+                <>
+                  <option value="PRODUCT">Product / Finished Good (Sales &amp; Billing)</option>
+                  <option value="MENU_ITEM">Menu Item (POS / Kitchen)</option>
+                  <option value="RAW_MATERIAL">Raw Material / Ingredient</option>
+                  <option value="CONSUMABLE">Consumable (Non-Recipe Physical Goods)</option>
+                  <option value="EXPENSE">Operating Expense / Service (Non-Stock)</option>
+                </>
+              )}
             </KalkiSelect>
             <div />
           </div>

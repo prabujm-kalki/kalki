@@ -13,7 +13,7 @@ import {
   accountGroups,
   accountTypes
 } from "@/db/schema";
-import { eq, ne, and, desc, gte, sql } from "drizzle-orm";
+import { eq, ne, and, desc, gte, lte, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 export interface QuickPurchaseInput {
@@ -29,6 +29,7 @@ export interface QuickPurchaseInput {
   receiptPhotoUrl?: string | null;
   submittedByUserId: string;
   notes?: string;
+  purchaseDate?: string;
 }
 
 export interface QuickPurchasePolicyCheckResult {
@@ -53,7 +54,8 @@ export async function validateQuickPurchase(
   itemId: string,
   amount: number,
   receiptPhotoUrl?: string | null,
-  unitPrice?: number | null
+  unitPrice?: number | null,
+  purchaseDate?: string | null
 ): Promise<QuickPurchasePolicyCheckResult> {
   // 1. Fetch Item details
   const [item] = await db
@@ -139,9 +141,12 @@ export async function validateQuickPurchase(
     };
   }
 
-  // 3. Check today's spot purchases for this location
-  const todayStart = new Date();
+  // 3. Check selected date's spot purchases for this location
+  const targetDate = purchaseDate ? new Date(`${purchaseDate}T12:00:00`) : new Date();
+  const todayStart = new Date(targetDate);
   todayStart.setHours(0, 0, 0, 0);
+  const todayEnd = new Date(targetDate);
+  todayEnd.setHours(23, 59, 59, 999);
 
   const todaySpotPurchases = await db
     .select({
@@ -153,7 +158,8 @@ export async function validateQuickPurchase(
       and(
         eq(spotPurchases.organizationId, organizationId),
         eq(spotPurchases.locationId, locationId),
-        gte(spotPurchases.createdAt, todayStart)
+        gte(spotPurchases.createdAt, todayStart),
+        lte(spotPurchases.createdAt, todayEnd)
       )
     );
 
@@ -256,9 +262,17 @@ export async function executeQuickPurchase(input: QuickPurchaseInput) {
       throw new Error("Branch policy requires receipt photo evidence for spot purchases.");
     }
 
-    // Check today's totals
-    const todayStart = new Date();
+    // Check selected date's totals
+    const now = new Date();
+    const todayIso = now.toISOString().slice(0, 10);
+    const effectiveDateStr = input.purchaseDate || todayIso;
+    const purchaseTimestamp =
+      effectiveDateStr === todayIso ? now : new Date(`${effectiveDateStr}T12:00:00`);
+
+    const todayStart = new Date(purchaseTimestamp);
     todayStart.setHours(0, 0, 0, 0);
+    const todayEnd = new Date(purchaseTimestamp);
+    todayEnd.setHours(23, 59, 59, 999);
 
     const todayRows = await tx
       .select({
@@ -270,7 +284,8 @@ export async function executeQuickPurchase(input: QuickPurchaseInput) {
         and(
           eq(spotPurchases.organizationId, input.organizationId),
           eq(spotPurchases.locationId, input.locationId),
-          gte(spotPurchases.createdAt, todayStart)
+          gte(spotPurchases.createdAt, todayStart),
+          lte(spotPurchases.createdAt, todayEnd)
         )
       );
 
@@ -286,7 +301,7 @@ export async function executeQuickPurchase(input: QuickPurchaseInput) {
     }
 
     // 2. Generate Voucher Number (SPOT-YYYYMMDD-XXX)
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    const dateStr = effectiveDateStr.replace(/-/g, "");
     const seqCount = todayRows.length + 1;
     const voucherNumber = `SPOT-${dateStr}-${seqCount.toString().padStart(3, "0")}`;
 
@@ -308,6 +323,7 @@ export async function executeQuickPurchase(input: QuickPurchaseInput) {
         submittedByUserId: input.submittedByUserId,
         auditStatus: "PENDING_AUDIT",
         auditNotes: input.notes || null,
+        createdAt: purchaseTimestamp,
       })
       .returning();
 
@@ -445,7 +461,7 @@ export async function executeQuickPurchase(input: QuickPurchaseInput) {
         .values({
           organizationId: input.organizationId,
           entryNumber,
-          entryDate: new Date().toISOString().split("T")[0],
+          entryDate: effectiveDateStr,
           narration: `Spot Purchase ${voucherNumber} - ${item.nameEn} from ${input.vendorName}`,
           sourceModule: "SPOT_PURCHASE",
           sourceReferenceId: record.id,

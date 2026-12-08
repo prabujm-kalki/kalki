@@ -62,6 +62,7 @@ export function QuickPurchaseModal({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [notes, setNotes] = useState<string>("");
+  const [purchaseDate, setPurchaseDate] = useState<string>(() => new Date().toLocaleDateString("en-CA"));
 
   // Validation State
   const [policyError, setPolicyError] = useState<string | null>(null);
@@ -132,7 +133,8 @@ export function QuickPurchaseModal({
           selectedItemId,
           totalAmount,
           receiptPhotoUrl,
-          unitPrice
+          unitPrice,
+          purchaseDate
         );
         if (!check.allowed) {
           setPolicyError(check.reason || "Policy limit exceeded");
@@ -148,7 +150,7 @@ export function QuickPurchaseModal({
     }, 400);
 
     return () => clearTimeout(timer);
-  }, [selectedItemId, totalAmount, unitPrice, receiptPhotoUrl, organizationId, locationId]);
+  }, [selectedItemId, totalAmount, unitPrice, receiptPhotoUrl, organizationId, locationId, purchaseDate]);
 
   // Real file / camera upload handler
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -219,6 +221,7 @@ export function QuickPurchaseModal({
           receiptPhotoUrl: receiptPhotoUrl || null,
           submittedByUserId: currentUserId,
           notes: notes.trim() || undefined,
+          purchaseDate,
         });
 
         setSuccessVoucher(result.voucherNumber);
@@ -367,27 +370,51 @@ export function QuickPurchaseModal({
               )}
             </div>
 
-            {/* Vendor Name */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-              <label style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text-color)" }}>
-                Spot Vendor / Shop Name <span style={{ color: "#ef4444" }}>*</span>
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. Local Market / Daily Fresh / Sundar Stores"
-                value={vendorName}
-                onChange={(e) => setVendorName(e.target.value)}
-                style={{
-                  width: "100%",
-                  padding: "0.5rem 0.75rem",
-                  borderRadius: "6px",
-                  border: "1px solid var(--border-color)",
-                  fontSize: "0.875rem",
-                  background: "var(--background-color)",
-                  color: "var(--text-color)"
-                }}
-                required
-              />
+            {/* Purchase Date & Vendor Name */}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1.5fr", gap: "0.75rem" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+                <label style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text-color)" }}>
+                  Purchase Date <span style={{ color: "#ef4444" }}>*</span>
+                </label>
+                <input
+                  type="date"
+                  value={purchaseDate}
+                  max={new Date().toLocaleDateString("en-CA")}
+                  onChange={(e) => setPurchaseDate(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: "0.5rem 0.75rem",
+                    borderRadius: "6px",
+                    border: "1px solid var(--border-color)",
+                    fontSize: "0.875rem",
+                    background: "var(--background-color)",
+                    color: "var(--text-color)"
+                  }}
+                  required
+                />
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+                <label style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text-color)" }}>
+                  Spot Vendor / Shop Name <span style={{ color: "#ef4444" }}>*</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Local Market / Daily Fresh / Sundar Stores"
+                  value={vendorName}
+                  onChange={(e) => setVendorName(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: "0.5rem 0.75rem",
+                    borderRadius: "6px",
+                    border: "1px solid var(--border-color)",
+                    fontSize: "0.875rem",
+                    background: "var(--background-color)",
+                    color: "var(--text-color)"
+                  }}
+                  required
+                />
+              </div>
             </div>
 
             {/* Quantity & Unit Price Grid */}

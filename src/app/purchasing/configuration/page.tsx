@@ -7,6 +7,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getSessionContext } from "@/domains/session/service";
 import { ItemClassificationManager } from "@/components/purchasing/ItemClassificationManager";
+import { ItemTypesManager } from "@/components/purchasing/ItemTypesManager";
 import { PurchaseRoutingConfigPanel } from "@/components/purchasing/PurchaseRoutingConfigPanel";
 import { RecentExecutionAuditLog } from "@/components/purchasing/RecentExecutionAuditLog";
 
@@ -484,6 +485,7 @@ export default async function ConfigurationPage({ searchParams }: { searchParams
 
         {/* Item Classification Manager */}
         <div style={{ padding: "1.5rem", borderTop: "1px solid var(--border-color)" }}>
+          <ItemTypesManager />
           <ItemClassificationManager />
         </div>
 

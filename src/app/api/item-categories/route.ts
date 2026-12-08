@@ -43,8 +43,9 @@ export async function POST(req: NextRequest) {
     if (!actor) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const body = await req.json();
-    const { name, code, organizationId } = body;
+    const { name, code, organizationId, categoryType } = body;
     const trimmedName = typeof name === "string" ? name.trim() : "";
+    const resolvedType = categoryType === "MENU" ? "MENU" : "PROCUREMENT";
 
     if (!trimmedName || !organizationId) {
       return NextResponse.json({ error: "Name and organizationId are required" }, { status: 400 });
@@ -72,6 +73,7 @@ export async function POST(req: NextRequest) {
         organizationId,
         name: trimmedName,
         code: code || null,
+        categoryType: resolvedType,
       })
       .returning();
 

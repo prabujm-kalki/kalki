@@ -14,6 +14,7 @@ export function ItemClassificationManager() {
   const [newSubcatName, setNewSubcatName] = useState('');
   
   const [loading, setLoading] = useState(false);
+  const [newCatType, setNewCatType] = useState<'PROCUREMENT' | 'MENU'>('PROCUREMENT');
 
   useEffect(() => {
     if (selected) {
@@ -64,7 +65,11 @@ export function ItemClassificationManager() {
       const res = await fetch('/api/item-categories', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: newCatName.trim(), organizationId: selected.organizationId })
+        body: JSON.stringify({
+          name: newCatName.trim(),
+          organizationId: selected.organizationId,
+          categoryType: newCatType,
+        })
       });
       if (res.ok) {
         setNewCatName('');
@@ -140,15 +145,24 @@ export function ItemClassificationManager() {
           </div>
           
           <div style={{ padding: '1rem', borderBottom: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
               <input 
                 type="text" 
                 value={newCatName}
                 onChange={e => setNewCatName(e.target.value)}
                 placeholder="e.g. Food Cost" 
-                style={{ flex: 1, padding: '0.5rem', border: '1px solid #e2e8f0', borderRadius: '4px' }}
+                style={{ flex: 1, minWidth: '140px', padding: '0.5rem', border: '1px solid #e2e8f0', borderRadius: '4px' }}
                 onKeyDown={(e) => e.key === 'Enter' && handleCreateCategory()}
               />
+              <select
+                value={newCatType}
+                onChange={e => setNewCatType(e.target.value as 'PROCUREMENT' | 'MENU')}
+                style={{ padding: '0.5rem', border: '1px solid #e2e8f0', borderRadius: '4px', backgroundColor: 'white' }}
+                title="Category Type"
+              >
+                <option value="PROCUREMENT">Purchasing (Raw / Consumable / Expense)</option>
+                <option value="MENU">Sales &amp; POS (Product / Menu Item)</option>
+              </select>
               <button 
                 onClick={handleCreateCategory}
                 style={{ padding: '0.5rem 1rem', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
