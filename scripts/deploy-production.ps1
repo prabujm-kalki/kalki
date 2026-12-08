@@ -43,7 +43,7 @@ if (Test-Path $artifactName) {
     Remove-Item $artifactName -Force
 }
 
-tar -czf $artifactName --exclude=.next/cache --exclude=.next/dev .next/server .next/static .next/types .next/*.json .next/BUILD_ID .next/turbopack .next/required-server-files.*
+tar -czf $artifactName --exclude=.next/cache --exclude=.next/dev .next/server .next/static .next/types .next/node_modules .next/*.json .next/BUILD_ID .next/turbopack .next/required-server-files.*
 if (-not (Test-Path $artifactName)) {
     Write-Host "Failed to create $artifactName" -ForegroundColor Red
     exit 1
