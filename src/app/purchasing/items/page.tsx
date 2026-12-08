@@ -31,6 +31,22 @@ export default function ItemsPage() {
   const [typeFilter, setTypeFilter] = useState<"ALL" | "RAW_MATERIAL" | "PRODUCT" | "EXPENSE">("ALL");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL");
+  const [hideMenuItems, setHideMenuItems] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('kalki_items_hide_menu') === 'true';
+    }
+    return false;
+  });
+
+  const toggleHideMenuItems = () => {
+    setHideMenuItems(prev => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('kalki_items_hide_menu', String(next));
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!selected) {
@@ -91,7 +107,9 @@ export default function ItemsPage() {
           ? item.isActive
           : !item.isActive;
 
-      return matchesSearch && matchesType && matchesCategory && matchesStatus;
+      const matchesHideMenu = hideMenuItems ? item.itemType !== "MENU_ITEM" : true;
+
+      return matchesSearch && matchesType && matchesCategory && matchesStatus && matchesHideMenu;
     });
   }, [itemsList, searchQuery, typeFilter, selectedCategory, statusFilter]);
 
@@ -236,6 +254,26 @@ export default function ItemsPage() {
               <option key={cat} value={cat}>{cat}</option>
             ))}
           </select>
+
+          <button
+            type="button"
+            onClick={toggleHideMenuItems}
+            style={{
+              padding: "0 12px",
+              height: "38px",
+              borderRadius: "6px",
+              border: "1px solid",
+              borderColor: hideMenuItems ? "#8b5cf6" : "var(--kalki-border)",
+              backgroundColor: hideMenuItems ? "#f5f3ff" : "#fff",
+              color: hideMenuItems ? "#8b5cf6" : "var(--kalki-text-secondary)",
+              fontSize: "12px",
+              fontWeight: 600,
+              cursor: "pointer",
+              whiteSpace: "nowrap"
+            }}
+          >
+            {hideMenuItems ? "Menu Items Hidden" : "Hide Menu Items"}
+          </button>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>

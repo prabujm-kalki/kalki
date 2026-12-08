@@ -251,6 +251,7 @@ export default function CreateItemPage() {
               }}
             >
               <option value="PRODUCT">Product / Finished Good (Sales & Billing)</option>
+              <option value="MENU_ITEM">Menu Item (POS / Kitchen)</option>
               <option value="RAW_MATERIAL">Raw Material / Ingredient</option>
               <option value="CONSUMABLE">Consumable (Non-Recipe Physical Goods)</option>
               <option value="EXPENSE">Operating Expense / Service (Non-Stock)</option>
