@@ -7,6 +7,7 @@ import {
   rawBiometricPunches,
   employees,
   payrollRuns,
+  payslips,
   shiftDefinitions,
 } from "@/db/schema";
 import { eq, and, gte, lte, desc, ne, asc } from "drizzle-orm";
@@ -330,10 +331,12 @@ export async function getMissingPunchesSinceLastPayroll(
     const latestRuns = await db
       .select({ periodEnd: payrollRuns.periodEnd })
       .from(payrollRuns)
+      .innerJoin(payslips, eq(payslips.payrollRunId, payrollRuns.id))
       .where(
         and(
           eq(payrollRuns.organizationId, organizationId),
           eq(payrollRuns.locationId, locationId),
+          eq(payslips.employeeId, employee.id),
           ne(payrollRuns.status, "DRAFT")
         )
       )
@@ -530,10 +533,12 @@ export async function submitBatchRegularizationRequests(payload: {
     const latestRuns = await db
       .select({ periodEnd: payrollRuns.periodEnd })
       .from(payrollRuns)
+      .innerJoin(payslips, eq(payslips.payrollRunId, payrollRuns.id))
       .where(
         and(
           eq(payrollRuns.organizationId, payload.organizationId),
           eq(payrollRuns.locationId, payload.locationId),
+          eq(payslips.employeeId, employee.id),
           ne(payrollRuns.status, "DRAFT")
         )
       )
