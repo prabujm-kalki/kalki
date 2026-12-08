@@ -473,6 +473,7 @@ export function QuickPurchaseModal({
                 >
                   <option value="PETTY_CASH">Petty Cash Drawer</option>
                   <option value="CASH_DRAWER">Cashier Till Drawer</option>
+                  <option value="UPI">UPI / Digital Payment</option>
                 </select>
               </div>
             </div>

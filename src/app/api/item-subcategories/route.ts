@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
-import { itemSubcategories } from "@/db/schema";
+import { itemSubcategories, itemCategories } from "@/db/schema";
 import { requireAuthenticatedUser, loadAuthorizationGrants } from "@/lib/authorization";
-import { eq, and } from "drizzle-orm";
+import { eq, and, ilike } from "drizzle-orm";
 import { headers } from "next/headers";
 
 export async function GET(req: NextRequest) {
@@ -42,16 +42,48 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const { name, categoryId } = body;
+    const trimmedName = typeof name === "string" ? name.trim() : "";
 
-    if (!name || !categoryId) {
+    if (!trimmedName || !categoryId) {
       return NextResponse.json({ error: "Name and categoryId are required" }, { status: 400 });
+    }
+
+    const parentCats = await db
+      .select({ organizationId: itemCategories.organizationId })
+      .from(itemCategories)
+      .where(eq(itemCategories.id, categoryId))
+      .limit(1);
+
+    if (parentCats.length === 0) {
+      return NextResponse.json({ error: "Parent category not found" }, { status: 404 });
+    }
+
+    const orgId = parentCats[0].organizationId;
+    const existing = await db
+      .select({ id: itemSubcategories.id, categoryName: itemCategories.name })
+      .from(itemSubcategories)
+      .innerJoin(itemCategories, eq(itemSubcategories.categoryId, itemCategories.id))
+      .where(
+        and(
+          eq(itemCategories.organizationId, orgId),
+          eq(itemSubcategories.isActive, true),
+          ilike(itemSubcategories.name, trimmedName)
+        )
+      )
+      .limit(1);
+
+    if (existing.length > 0) {
+      return NextResponse.json(
+        { error: `Subcategory "${trimmedName}" already exists under "${existing[0].categoryName}"` },
+        { status: 409 }
+      );
     }
 
     const [newSubcategory] = await db
       .insert(itemSubcategories)
       .values({
         categoryId,
-        name,
+        name: trimmedName,
       })
       .returning();
 

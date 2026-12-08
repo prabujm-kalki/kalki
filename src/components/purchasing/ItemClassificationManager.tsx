@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import { Plus, Tag, ChevronRight, Edit2, CheckCircle2 } from 'lucide-react';
+import { Plus, Tag, ChevronRight, Edit2, CheckCircle2, Trash2 } from 'lucide-react';
 import { useSessionView } from '@/components/AppShell';
 
 export function ItemClassificationManager() {
@@ -76,6 +76,27 @@ export function ItemClassificationManager() {
     } catch (e: any) {
       console.error(e);
       alert(`Error: ${e.message}`);
+    }
+  };
+
+  const handleDeleteCategory = async (e: React.MouseEvent, cat: { id: string; name: string }) => {
+    e.stopPropagation();
+    if (!selected) return;
+    if (!confirm(`Delete category "${cat.name}"?`)) return;
+    try {
+      const res = await fetch(
+        `/api/item-categories?id=${encodeURIComponent(cat.id)}&organizationId=${encodeURIComponent(selected.organizationId)}`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        if (selectedCategoryId === cat.id) setSelectedCategoryId(null);
+        await loadCategories();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || "Cannot delete category");
+      }
+    } catch (err: any) {
+      alert(`Error: ${err.message}`);
     }
   };
 
@@ -157,7 +178,17 @@ export function ItemClassificationManager() {
                   <Tag size={16} style={{ color: selectedCategoryId === cat.id ? '#3b82f6' : '#94a3b8' }} />
                   <span style={{ fontWeight: selectedCategoryId === cat.id ? 600 : 400, color: selectedCategoryId === cat.id ? '#1e40af' : 'inherit' }}>{cat.name}</span>
                 </div>
-                <ChevronRight size={16} style={{ color: '#cbd5e1' }} />
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <button
+                    type="button"
+                    onClick={(e) => handleDeleteCategory(e, cat)}
+                    title="Delete unused category"
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', padding: '0.25rem', display: 'flex', alignItems: 'center' }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                  <ChevronRight size={16} style={{ color: '#cbd5e1' }} />
+                </div>
               </li>
             ))}
             {categories.length === 0 && (
