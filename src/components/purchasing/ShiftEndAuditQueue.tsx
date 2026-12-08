@@ -53,6 +53,7 @@ export function ShiftEndAuditQueue({
   // Modal notes dialog
   const [flagModalItem, setFlagModalItem] = useState<SpotPurchaseAuditItem | null>(null);
   const [flagNotes, setFlagNotes] = useState("");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const filteredPurchases = activeTab === "PENDING_AUDIT" 
     ? purchases.filter(p => p.auditStatus === "PENDING_AUDIT")
@@ -63,6 +64,7 @@ export function ShiftEndAuditQueue({
     status: "AUDITED_CLEARED" | "FLAGGED_DISCREPANCY", 
     notes?: string
   ) => {
+    setErrorMessage(null);
     setActioningId(purchaseId);
     startTransition(async () => {
       try {
@@ -78,6 +80,12 @@ export function ShiftEndAuditQueue({
         if (onAuditComplete) {
           onAuditComplete();
         }
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : "Unable to complete audit action. Please try again."
+        );
       } finally {
         setActioningId(null);
         setFlagModalItem(null);
@@ -170,6 +178,20 @@ export function ShiftEndAuditQueue({
         </div>
       ) : (
         <div style={{ overflowX: "auto" }}>
+          {errorMessage && (
+            <div style={{
+              marginBottom: "0.75rem",
+              padding: "0.6rem 0.85rem",
+              borderRadius: "6px",
+              background: "rgba(239, 68, 68, 0.1)",
+              border: "1px solid rgba(239, 68, 68, 0.3)",
+              color: "#dc2626",
+              fontSize: "0.8rem",
+              fontWeight: 500
+            }}>
+              {errorMessage}
+            </div>
+          )}
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem", textAlign: "left" }}>
             <thead>
               <tr style={{ borderBottom: "1px solid var(--border-color)", background: "rgba(0,0,0,0.02)" }}>
@@ -186,6 +208,7 @@ export function ShiftEndAuditQueue({
             <tbody>
               {filteredPurchases.map((item) => {
                 const isItemActioning = actioningId === item.id;
+                const isSelfSubmitted = Boolean(item.submittedByUserId && item.submittedByUserId === currentUserId);
                 const formattedDate = new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                 return (
                   <tr key={item.id} style={{ borderBottom: "1px solid var(--border-color)" }}>
@@ -271,10 +294,13 @@ export function ShiftEndAuditQueue({
                     </td>
                     <td style={{ padding: "0.55rem 0.75rem", textAlign: "right" }}>
                       {item.auditStatus === "PENDING_AUDIT" ? (
-                        <div style={{ display: "inline-flex", gap: "0.4rem", alignItems: "center" }}>
+                        <div
+                          style={{ display: "inline-flex", gap: "0.4rem", alignItems: "center" }}
+                          title={isSelfSubmitted ? "Maker-checker policy: You cannot audit your own Quick Purchase." : undefined}
+                        >
                           <button
                             type="button"
-                            disabled={isPending || isItemActioning}
+                            disabled={isPending || isItemActioning || isSelfSubmitted}
                             onClick={() => handleAuditAction(item.id, "AUDITED_CLEARED", "Cleared at shift end")}
                             style={{
                               display: "inline-flex",
@@ -287,15 +313,15 @@ export function ShiftEndAuditQueue({
                               color: "#ffffff",
                               fontSize: "0.725rem",
                               fontWeight: 600,
-                              cursor: "pointer",
-                              opacity: isItemActioning ? 0.6 : 1
+                              cursor: isSelfSubmitted ? "not-allowed" : "pointer",
+                              opacity: isSelfSubmitted ? 0.45 : isItemActioning ? 0.6 : 1
                             }}
                           >
                             <CheckCircle size={13} /> Clear
                           </button>
                           <button
                             type="button"
-                            disabled={isPending || isItemActioning}
+                            disabled={isPending || isItemActioning || isSelfSubmitted}
                             onClick={() => setFlagModalItem(item)}
                             style={{
                               display: "inline-flex",
@@ -308,8 +334,8 @@ export function ShiftEndAuditQueue({
                               color: "#ef4444",
                               fontSize: "0.725rem",
                               fontWeight: 600,
-                              cursor: "pointer",
-                              opacity: isItemActioning ? 0.6 : 1
+                              cursor: isSelfSubmitted ? "not-allowed" : "pointer",
+                              opacity: isSelfSubmitted ? 0.45 : isItemActioning ? 0.6 : 1
                             }}
                           >
                             <AlertTriangle size={13} /> Flag

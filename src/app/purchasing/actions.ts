@@ -530,7 +530,7 @@ export async function auditSpotPurchase(
   auditNotes?: string
 ) {
   const [existing] = await db
-    .select({ id: spotPurchases.id, recordedByUserId: spotPurchases.recordedByUserId })
+    .select({ id: spotPurchases.id, submittedByUserId: spotPurchases.submittedByUserId })
     .from(spotPurchases)
     .where(
       and(
@@ -545,7 +545,7 @@ export async function auditSpotPurchase(
     throw new Error("Spot purchase record not found or unauthorized access.");
   }
 
-  if (existing.recordedByUserId && existing.recordedByUserId === auditedByUserId) {
+  if (existing.submittedByUserId && existing.submittedByUserId === auditedByUserId) {
     throw new Error("Maker-checker policy: You cannot audit your own Quick Purchase.");
   }
 
