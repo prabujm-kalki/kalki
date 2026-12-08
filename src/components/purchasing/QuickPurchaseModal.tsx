@@ -15,7 +15,8 @@ import {
 import { 
   executeQuickPurchase, 
   validateQuickPurchase, 
-  getSpotPurchaseItems 
+  getSpotPurchaseItems,
+  getLastEodCloseDate
 } from "@/app/purchasing/actions";
 import { useRouter } from "next/navigation";
 
@@ -63,6 +64,22 @@ export function QuickPurchaseModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [notes, setNotes] = useState<string>("");
   const [purchaseDate, setPurchaseDate] = useState<string>(() => new Date().toLocaleDateString("en-CA"));
+  const [lastEodCloseDate, setLastEodCloseDate] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen || !organizationId || !locationId) return;
+    getLastEodCloseDate(organizationId, locationId)
+      .then((closedDate) => {
+        setLastEodCloseDate(closedDate);
+        if (closedDate) {
+          const nextDay = new Date(`${closedDate}T00:00:00`);
+          nextDay.setDate(nextDay.getDate() + 1);
+          const minAllowed = nextDay.toLocaleDateString("en-CA");
+          setPurchaseDate((prev) => (prev <= closedDate ? minAllowed : prev));
+        }
+      })
+      .catch(console.error);
+  }, [isOpen, organizationId, locationId]);
 
   // Validation State
   const [policyError, setPolicyError] = useState<string | null>(null);
@@ -379,6 +396,12 @@ export function QuickPurchaseModal({
                 <input
                   type="date"
                   value={purchaseDate}
+                  min={(() => {
+                    if (!lastEodCloseDate) return undefined;
+                    const d = new Date(`${lastEodCloseDate}T00:00:00`);
+                    d.setDate(d.getDate() + 1);
+                    return d.toLocaleDateString("en-CA");
+                  })()}
                   max={new Date().toLocaleDateString("en-CA")}
                   onChange={(e) => setPurchaseDate(e.target.value)}
                   style={{
@@ -392,6 +415,11 @@ export function QuickPurchaseModal({
                   }}
                   required
                 />
+                {lastEodCloseDate && (
+                  <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                    Locked through {lastEodCloseDate} (last EOD close)
+                  </span>
+                )}
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
@@ -414,6 +442,11 @@ export function QuickPurchaseModal({
                   }}
                   required
                 />
+                {lastEodCloseDate && (
+                  <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                    Locked through {lastEodCloseDate} (last EOD close)
+                  </span>
+                )}
               </div>
             </div>
 
@@ -440,6 +473,11 @@ export function QuickPurchaseModal({
                   }}
                   required
                 />
+                {lastEodCloseDate && (
+                  <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                    Locked through {lastEodCloseDate} (last EOD close)
+                  </span>
+                )}
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
@@ -463,6 +501,11 @@ export function QuickPurchaseModal({
                   }}
                   required
                 />
+                {lastEodCloseDate && (
+                  <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                    Locked through {lastEodCloseDate} (last EOD close)
+                  </span>
+                )}
               </div>
             </div>
 

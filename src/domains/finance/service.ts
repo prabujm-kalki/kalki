@@ -4,6 +4,7 @@ import { db } from "@/db";
 import {
   supplierInvoices,
   payments,
+  purchaseDebitNotes,
   paymentAllocations,
   vendorLedger,
   vendors,
@@ -449,7 +450,7 @@ export async function getVendorLedger(actor: Actor, scope: z.infer<typeof scopeS
   }
   await requireScopeAccess(actor, scope, employeePermissions.read);
 
-  return await db
+  const ledgerRows = await db
     .select()
     .from(vendorLedger)
     .where(
@@ -460,6 +461,95 @@ export async function getVendorLedger(actor: Actor, scope: z.infer<typeof scopeS
       )
     )
     .orderBy(desc(vendorLedger.recordedAt));
+
+  if (ledgerRows.length > 0) {
+    return ledgerRows;
+  }
+
+  // Fallback: synthesize statement of account from supplierInvoices, payments, and purchaseDebitNotes
+  const [invoiceRows, paymentRows, debitNoteRows] = await Promise.all([
+    db
+      .select({
+        id: supplierInvoices.id,
+        recordedAt: supplierInvoices.invoiceDate,
+        totalAmount: supplierInvoices.totalAmount,
+      })
+      .from(supplierInvoices)
+      .where(
+        and(
+          eq(supplierInvoices.organizationId, scope.organizationId),
+          eq(supplierInvoices.locationId, scope.locationId),
+          eq(supplierInvoices.vendorId, vendorId)
+        )
+      ),
+    db
+      .select({
+        id: payments.id,
+        recordedAt: payments.paymentDate,
+        amount: payments.amount,
+      })
+      .from(payments)
+      .where(
+        and(
+          eq(payments.organizationId, scope.organizationId),
+          eq(payments.locationId, scope.locationId),
+          eq(payments.vendorId, vendorId)
+        )
+      ),
+    db
+      .select({
+        id: purchaseDebitNotes.id,
+        recordedAt: purchaseDebitNotes.createdAt,
+        amount: purchaseDebitNotes.amount,
+      })
+      .from(purchaseDebitNotes)
+      .where(
+        and(
+          eq(purchaseDebitNotes.organizationId, scope.organizationId),
+          eq(purchaseDebitNotes.locationId, scope.locationId),
+          eq(purchaseDebitNotes.vendorId, vendorId)
+        )
+      ),
+  ]);
+
+  const events = [
+    ...invoiceRows.map((inv) => ({
+      id: inv.id,
+      recordedAt: inv.recordedAt,
+      eventType: "INVOICE",
+      delta: Number(inv.totalAmount || 0),
+    })),
+    ...paymentRows.map((pmt) => ({
+      id: pmt.id,
+      recordedAt: pmt.recordedAt,
+      eventType: "PAYMENT",
+      delta: -Number(pmt.amount || 0),
+    })),
+    ...debitNoteRows.map((dn) => ({
+      id: dn.id,
+      recordedAt: dn.recordedAt,
+      eventType: "DEBIT_NOTE",
+      delta: -Number(dn.amount || 0),
+    })),
+  ].sort((a, b) => new Date(a.recordedAt ?? 0).getTime() - new Date(b.recordedAt ?? 0).getTime());
+
+  let runningBalance = 0;
+  const synthesized = events.map((ev) => {
+    runningBalance += ev.delta;
+    return {
+      id: ev.id,
+      organizationId: scope.organizationId,
+      locationId: scope.locationId,
+      vendorId,
+      eventType: ev.eventType,
+      referenceId: ev.id,
+      amountChange: ev.delta >= 0 ? `+${ev.delta.toFixed(2)}` : ev.delta.toFixed(2),
+      balanceAfter: runningBalance.toFixed(2),
+      recordedAt: ev.recordedAt,
+    };
+  });
+
+  return synthesized.reverse();
 }
 
 export async function validateVendorCreditLimit(actor: Actor, vendorId: string, newPoAmount: number) {

@@ -417,8 +417,10 @@ export function ShiftEndAuditQueue({
           padding: "1.5rem"
         }}>
           <div style={{
-            background: "var(--surface-color)",
+            backgroundColor: "#ffffff",
             borderRadius: "10px",
+            border: "1px solid #e2e8f0",
+            boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.25)",
             maxWidth: "420px",
             width: "100%",
             padding: "1.25rem",

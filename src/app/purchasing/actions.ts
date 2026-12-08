@@ -11,7 +11,8 @@ import {
   journalLineItems, 
   accounts,
   accountGroups,
-  accountTypes
+  accountTypes,
+  dayCloseRecords
 } from "@/db/schema";
 import { eq, ne, and, desc, gte, lte, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -266,6 +267,26 @@ export async function executeQuickPurchase(input: QuickPurchaseInput) {
     const now = new Date();
     const todayIso = now.toISOString().slice(0, 10);
     const effectiveDateStr = input.purchaseDate || todayIso;
+
+    // Enforce EOD close lock: purchase date must be strictly after the last closed EOD date
+    const [lastEod] = await tx
+      .select({ date: dayCloseRecords.date })
+      .from(dayCloseRecords)
+      .where(
+        and(
+          eq(dayCloseRecords.organizationId, input.organizationId),
+          eq(dayCloseRecords.locationId, input.locationId),
+          eq(dayCloseRecords.status, "CLOSED")
+        )
+      )
+      .orderBy(sql`${dayCloseRecords.date} DESC`)
+      .limit(1);
+
+    if (lastEod?.date && effectiveDateStr <= lastEod.date) {
+      throw new Error(
+        `Quick Purchase date (${effectiveDateStr}) must be after the last closed EOD date (${lastEod.date}).`
+      );
+    }
     const purchaseTimestamp =
       effectiveDateStr === todayIso ? now : new Date(`${effectiveDateStr}T12:00:00`);
 
@@ -508,6 +529,26 @@ export async function auditSpotPurchase(
   auditedByUserId: string,
   auditNotes?: string
 ) {
+  const [existing] = await db
+    .select({ id: spotPurchases.id, recordedByUserId: spotPurchases.recordedByUserId })
+    .from(spotPurchases)
+    .where(
+      and(
+        eq(spotPurchases.id, spotPurchaseId),
+        eq(spotPurchases.organizationId, organizationId),
+        eq(spotPurchases.locationId, locationId)
+      )
+    )
+    .limit(1);
+
+  if (!existing) {
+    throw new Error("Spot purchase record not found or unauthorized access.");
+  }
+
+  if (existing.recordedByUserId && existing.recordedByUserId === auditedByUserId) {
+    throw new Error("Maker-checker policy: You cannot audit your own Quick Purchase.");
+  }
+
   const [updated] = await db
     .update(spotPurchases)
     .set({
@@ -719,6 +760,27 @@ export async function updateItemSpotPurchaseConfig(
 /**
  * Gets all items with spot purchase configuration.
  */
+export async function getLastEodCloseDate(
+  organizationId: string,
+  locationId: string
+): Promise<string | null> {
+  if (!organizationId || !locationId) return null;
+  const [lastEod] = await db
+    .select({ date: dayCloseRecords.date })
+    .from(dayCloseRecords)
+    .where(
+      and(
+        eq(dayCloseRecords.organizationId, organizationId),
+        eq(dayCloseRecords.locationId, locationId),
+        eq(dayCloseRecords.status, "CLOSED")
+      )
+    )
+    .orderBy(sql`${dayCloseRecords.date} DESC`)
+    .limit(1);
+
+  return lastEod?.date ?? null;
+}
+
 export async function getSpotPurchaseItems(organizationId: string, locationId: string) {
   return await db
     .select({
