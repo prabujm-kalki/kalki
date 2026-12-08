@@ -345,14 +345,15 @@ export function ShiftEndAuditQueue({
           padding: "1.5rem"
         }}>
           <div style={{
-            background: "var(--surface-color)",
+            background: "var(--kalki-surface, #ffffff)",
             borderRadius: "10px",
-            maxWidth: "480px",
+            maxWidth: "560px",
             width: "100%",
             padding: "1rem",
             display: "flex",
             flexDirection: "column",
-            gap: "0.75rem"
+            gap: "0.75rem",
+            boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.25)"
           }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <h4 style={{ margin: 0, fontSize: "0.95rem", fontWeight: 700 }}>Receipt Slip Evidence</h4>
@@ -366,21 +367,24 @@ export function ShiftEndAuditQueue({
             </div>
             <div style={{
               background: "#0f172a",
-              color: "#f8fafc",
               borderRadius: "6px",
-              padding: "2rem 1rem",
-              textAlign: "center",
-              fontSize: "0.85rem",
+              padding: "0.5rem",
               display: "flex",
-              flexDirection: "column",
               alignItems: "center",
-              gap: "0.5rem"
+              justifyContent: "center",
+              overflow: "hidden",
+              maxHeight: "65vh"
             }}>
-              <FileCheck size={36} style={{ color: "#38bdf8" }} />
-              <div>Proof Evidence Image</div>
-              <div style={{ fontSize: "0.725rem", color: "#94a3b8", wordBreak: "break-all" }}>
-                {selectedPhoto}
-              </div>
+              <img
+                src={selectedPhoto}
+                alt="Receipt Slip Evidence"
+                style={{
+                  maxWidth: "100%",
+                  maxHeight: "62vh",
+                  objectFit: "contain",
+                  borderRadius: "4px"
+                }}
+              />
             </div>
             <button
               type="button"
