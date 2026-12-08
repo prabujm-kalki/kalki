@@ -31,7 +31,7 @@ export async function provisionEmployeeAccess(employeeId: string) {
   if (employee.userId) throw new Error("Employee already has access provisioned");
   if (!employee.person.phone) throw new Error("Employee must have a phone number to provision access");
 
-  const email = employee.person.email || `${employee.person.phone}@kalki.internal`;
+  const email = `${employee.person.phone}@kalki.internal`;
   
   // Check if email is already used
   const [existingUser] = await db
