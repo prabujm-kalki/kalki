@@ -261,7 +261,7 @@ export async function processRegularizationRequest(requestId: string, action: "A
             status: newStatus,
             isRegularized: true,
             regularizationReason: req.reason,
-            regularizedBy: managerId,
+            regularizedBy: session.user.id,
             regularizedAt: new Date(),
             updatedAt: new Date(),
           })
