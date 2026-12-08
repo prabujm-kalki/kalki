@@ -3,6 +3,7 @@
 import { db } from "@/db";
 import {
   attendanceRegularizationRequests,
+  attendanceSummaries,
   rawBiometricPunches,
   employees,
   payrollRuns,
@@ -188,6 +189,83 @@ export async function processRegularizationRequest(requestId: string, action: "A
         sourceType: "MANUAL_REGULARIZATION",
         machineId: "SYSTEM",
       });
+
+      // Sync attendance_summaries for this employee & date
+      const existingSummaries = await tx
+        .select()
+        .from(attendanceSummaries)
+        .where(
+          and(
+            eq(attendanceSummaries.employeeId, req.employeeId),
+            eq(attendanceSummaries.attendanceDate, req.date)
+          )
+        )
+        .limit(1);
+
+      const summary = existingSummaries[0];
+      if (summary) {
+        const firstIn =
+          req.requestedPunchType === "PUNCH_IN"
+            ? req.requestedTime
+            : summary.firstPunchIn;
+        const lastOut =
+          req.requestedPunchType === "PUNCH_OUT"
+            ? req.requestedTime
+            : summary.lastPunchOut;
+
+        let grossHours = Number(summary.grossHours || 0);
+        let netHours = Number(summary.netHours || 0);
+        let newStatus = summary.status;
+        const breakMins = Number(summary.breakMinutes || 0);
+
+        if (firstIn && lastOut) {
+          grossHours = Math.max(
+            0,
+            (new Date(lastOut).getTime() - new Date(firstIn).getTime()) /
+              (1000 * 60 * 60)
+          );
+          netHours = Math.max(0, grossHours - breakMins / 60);
+
+          let minFull = 8;
+          let minHalf = 4;
+          const shiftId = summary.shiftDefinitionId || emp?.defaultShiftId;
+          if (shiftId) {
+            const shifts = await tx
+              .select()
+              .from(shiftDefinitions)
+              .where(eq(shiftDefinitions.id, shiftId))
+              .limit(1);
+            if (shifts[0]) {
+              minFull = Number(shifts[0].minHoursFullDay);
+              minHalf = Number(shifts[0].minHoursHalfDay);
+            }
+          }
+
+          if (netHours >= minFull) {
+            newStatus = "PRESENT";
+          } else if (netHours >= minHalf) {
+            newStatus = "HALF_DAY";
+          } else {
+            newStatus = "ABSENT";
+          }
+        }
+
+        await tx
+          .update(attendanceSummaries)
+          .set({
+            firstPunchIn: firstIn,
+            lastPunchOut: lastOut,
+            grossHours: grossHours.toFixed(2),
+            netHours: netHours.toFixed(2),
+            status: newStatus,
+            isRegularized: true,
+            regularizationReason: req.reason,
+            regularizedBy: managerId,
+            regularizedAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .where(eq(attendanceSummaries.id, summary.id));
+      }
     });
 
     return { success: true };
