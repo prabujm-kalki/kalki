@@ -146,20 +146,38 @@ export async function fetchValidatedAttendance(
     if (frequency === "HOURLY") {
       totalWorkingHours += netHours;
     } else {
+      const punchMinutes = toIstMinutes(punchIn.punchTimestamp);
+      const isLateAfterStart =
+        shiftStartMinutes !== null && punchMinutes > shiftStartMinutes;
       const isLatePastGrace =
         shiftStartMinutes !== null &&
-        toIstMinutes(punchIn.punchTimestamp) > shiftStartMinutes + gracePeriodMinutes;
-      if (isLatePastGrace) {
+        punchMinutes > shiftStartMinutes + gracePeriodMinutes;
+
+      // Count late occurrences: any punch after shift start (e.g. 11:05)
+      if (isLateAfterStart) {
         lateOccurrences += 1;
       }
 
       if (netHours >= minHoursFullDay) {
         if (
-          isLatePastGrace &&
           lateOccurrences > maxMonthlyLateOccurrences &&
           latePenaltyType === "HALF_DAY_DEDUCTION"
         ) {
           totalHalfDays += 1;
+        } else if (
+          isLatePastGrace &&
+          lateOccurrences >= maxMonthlyLateOccurrences &&
+          latePenaltyType === "ONE_HOUR_DEDUCTION"
+        ) {
+          // Deduct 1 hour from netHours and re-evaluate full/half day
+          const penalizedHours = Math.max(0, netHours - 1);
+          if (penalizedHours >= minHoursFullDay) {
+            totalFullDays += 1;
+          } else if (penalizedHours >= minHoursHalfDay) {
+            totalHalfDays += 1;
+          } else {
+            totalAbsentDays += 1;
+          }
         } else {
           totalFullDays += 1;
         }
