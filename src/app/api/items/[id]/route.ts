@@ -137,8 +137,11 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         .from(vendorItems)
         .where(eq(vendorItems.itemId, itemId));
 
+      const validVendorIds = parsed.vendorIds.filter(
+        id => id && id !== '00000000-0000-0000-0000-000000000000'
+      );
       const existingVendorIds = new Set(existingVendorItems.map(v => v.vendorId));
-      const targetVendorIds = new Set(parsed.vendorIds);
+      const targetVendorIds = new Set(validVendorIds);
 
       // 2. Identify vendor links to remove (that are no longer selected)
       const toRemove = existingVendorItems.filter(v => !targetVendorIds.has(v.vendorId));
@@ -164,7 +167,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         .where(eq(vendorItems.itemId, itemId));
 
       // 4. Insert only new vendor links that didn't exist before
-      const newVendorIds = parsed.vendorIds.filter(vid => !existingVendorIds.has(vid));
+      const newVendorIds = validVendorIds.filter(vid => !existingVendorIds.has(vid));
       if (newVendorIds.length > 0) {
         const vendorLinks = newVendorIds.map(vendorId => ({
           organizationId,

@@ -6,6 +6,7 @@ import { apiGet, apiSend } from "@/lib/api";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, FormEvent } from "react";
+import { useVoiceDraft } from "@/hooks/useVoiceDraft";
 
 import { ArrowLeft, ShoppingCart, Send, Package, Clock, CheckCircle2, AlertCircle, FileText, Check } from "lucide-react";
 import { KalkiButton } from "@/components/ui/KalkiButton";
@@ -38,6 +39,26 @@ export default function CreatePOPage() {
   const [pricingConfig, setPricingConfig] = useState<PricingTierSettingsConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [recentPOs, setRecentPOs] = useState<any[]>([]);
+
+  const { draft: voiceDraft } = useVoiceDraft<{
+    vendorName?: string;
+    paymentMethod?: string;
+  }>("purchase_order");
+
+  useEffect(() => {
+    if (!voiceDraft?.fields) return;
+    const f = voiceDraft.fields;
+    if (f.paymentMethod) {
+      setPaymentMethod(f.paymentMethod.toLowerCase());
+    }
+    if (f.vendorName && vendors.length > 0) {
+      const target = f.vendorName.toLowerCase();
+      const matched = vendors.find((v) =>
+        (v.name || v.vendorName || "").toLowerCase().includes(target)
+      );
+      if (matched) setSelectedVendorId(matched.id);
+    }
+  }, [voiceDraft, vendors]);
 
   const fetchRecentPOs = () => {
     if (!selected || !canCreatePO) return;

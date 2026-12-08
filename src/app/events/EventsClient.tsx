@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from "react";
+import { useVoiceDraft } from "@/hooks/useVoiceDraft";
 import { useSessionView } from "@/components/AppShell";
 import {
   upsertEvent,
@@ -231,6 +232,48 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+
+  const { draft: voiceDraft } = useVoiceDraft<{
+    date?: string;
+    hallName?: string;
+    pax?: number;
+    eventType?: string;
+    status?: string;
+    customerName?: string;
+    phone?: string;
+    notes?: string;
+  }>("events");
+
+  useEffect(() => {
+    if (!voiceDraft?.fields) return;
+    const f = voiceDraft.fields;
+    setEditingEvent(null);
+    if (f.date) setFormDate(f.date);
+    if (typeof f.pax === "number" && f.pax > 0) {
+      setFormPax(f.pax);
+      setFormExpectedPax(f.pax);
+    }
+    if (f.eventType) {
+      setFormFunctionType(f.eventType.toUpperCase());
+      setFormTitle(`${f.customerName ? f.customerName + " - " : ""}${f.eventType}`);
+    } else if (f.customerName) {
+      setFormTitle(f.customerName);
+    }
+    if (f.status) {
+      const upper = f.status.toUpperCase();
+      setFormStatus(upper.includes("CONFIRM") ? "CONFIRMED" : "ENQUIRY");
+    }
+    if (f.customerName) setFormContactName(f.customerName);
+    if (f.phone) setFormContactPhone(f.phone);
+    if (f.notes) setFormNotes(f.notes);
+    if (f.hallName && halls.length > 0) {
+      const target = f.hallName.toLowerCase();
+      const matched = halls.find((h) => ((h as unknown as { name?: string; hallName?: string }).name || (h as unknown as { hallName?: string }).hallName || "").toLowerCase().includes(target));
+      if (matched) setFormHallId(matched.id);
+    }
+    setActionNotice(`Pre-filled from voice: "${voiceDraft.transcript}"`);
+    setModalOpen(true);
+  }, [voiceDraft, halls]);
 
   // Calendar calculations
   const year = currentDate.getFullYear();

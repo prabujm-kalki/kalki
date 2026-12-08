@@ -19,11 +19,19 @@ import {
   Upload
 } from "lucide-react";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
+import { useVoiceDraft } from "@/hooks/useVoiceDraft";
 import { KalkiModal } from "@/components/ui/KalkiModal";
 
 export function TasksDashboard() {
   const { selected } = useSessionView();
   const searchParams = useSearchParams();
+  const { draft: voiceDraft, clearDraft: clearVoiceDraft } = useVoiceDraft<{
+    title?: string;
+    dueDate?: string;
+    priority?: string;
+    assigneeName?: string;
+    description?: string;
+  }>("tasks");
   const [tasks, setTasks] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [filterMode, setFilterMode] = useState<"all" | "routines" | "overdue">("all");

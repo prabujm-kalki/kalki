@@ -6,6 +6,7 @@ import { EmployeeDashboardPulse } from "@/app/actions/employee-personal-pulse";
 import { ExecutiveCockpitClient } from "@/components/dashboard/ExecutiveCockpitClient";
 import { EmployeeDailyHubClient } from "@/components/dashboard/EmployeeDailyHubClient";
 import { Building2, User } from "lucide-react";
+import { VoiceCommandButton } from "@/components/dashboard/VoiceCommandButton";
 
 interface RoleAdaptiveDashboardProps {
   initialMode: "executive" | "personal";
@@ -28,14 +29,22 @@ export function RoleAdaptiveDashboard({
 
   return (
     <div>
-      {/* View Switcher Header Bar for Owners & Managers */}
-      {canSwitchMode && personalPulse && executivePulse && (
-        <div style={{
-          display: "flex",
-          justifyContent: "flex-end",
-          alignItems: "center",
-          marginBottom: "1rem"
-        }}>
+      {/* Top Action Bar with Voice Command & View Switcher */}
+      <div style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        marginBottom: "1rem",
+        gap: "12px",
+        flexWrap: "wrap",
+      }}>
+        <VoiceCommandButton />
+        {canSwitchMode && personalPulse && executivePulse && (
+          <div style={{
+            display: "flex",
+            justifyContent: "flex-end",
+            alignItems: "center",
+          }}>
           <div style={{
             background: "#ffffff",
             padding: "3px",
@@ -87,6 +96,7 @@ export function RoleAdaptiveDashboard({
           </div>
         </div>
       )}
+      </div>
 
       {/* Render View Mode */}
       {viewMode === "personal" && personalPulse ? (
