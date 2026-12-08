@@ -253,6 +253,23 @@ export function MissingPunchesDrawer({
               <Loader2 size={28} color="#2563eb" />
               <span>Scanning attendance records...</span>
             </div>
+          ) : summary && !summary.success ? (
+            <div
+              style={{
+                padding: "2rem 1.5rem",
+                textAlign: "center",
+                backgroundColor: "#fef2f2",
+                border: "1px solid #fecaca",
+                borderRadius: "12px",
+                color: "#991b1b",
+              }}
+            >
+              <AlertTriangle size={32} style={{ marginBottom: "0.5rem" }} />
+              <div style={{ fontWeight: 700, fontSize: "1rem" }}>Unable to Load Missing Punches</div>
+              <div style={{ fontSize: "0.85rem", marginTop: "0.25rem" }}>
+                {summary.error || "An unexpected error occurred."}
+              </div>
+            </div>
           ) : !summary?.days || summary.days.length === 0 ? (
             <div
               style={{

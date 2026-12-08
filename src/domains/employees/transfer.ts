@@ -9,7 +9,7 @@ import {
   locations,
   shiftDefinitions
 } from "@/db/schema";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and, ne, sql } from "drizzle-orm";
 import { authorizeEmployeeOperation } from "@/lib/authorization";
 import { employeePermissions } from "@/lib/authorization-policy";
 
@@ -131,6 +131,19 @@ export async function transferEmployeeBranch(
 
     // 3. Sync User System Login Access (if user account exists and syncUserAccess is true)
     if (payload.syncUserAccess && currentEmp.userId) {
+      // Deactivate previous location memberships for this user in the organization
+      await tx
+        .update(locationMemberships)
+        .set({ isActive: false, updatedAt: now })
+        .where(
+          and(
+            eq(locationMemberships.userId, currentEmp.userId),
+            eq(locationMemberships.organizationId, currentEmp.organizationId),
+            ne(locationMemberships.locationId, payload.targetLocationId),
+            eq(locationMemberships.isActive, true)
+          )
+        );
+
       // Check if membership for target location exists
       const existingMemberships = await tx
         .select()
