@@ -153,9 +153,12 @@ export async function POST(req: NextRequest) {
         subcategoryId: parsed.subcategoryId || null,
       }).returning({ id: items.id });
 
-      // Link vendors
-      if (parsed.vendorIds.length > 0) {
-        const vendorLinks = parsed.vendorIds.map(vendorId => ({
+      // Link vendors (skip placeholder UUIDs and non-stock EXPENSE items)
+      const validVendorIds = parsed.vendorIds.filter(
+        id => id && id !== '00000000-0000-0000-0000-000000000000'
+      );
+      if (validVendorIds.length > 0 && parsed.itemType !== 'EXPENSE') {
+        const vendorLinks = validVendorIds.map(vendorId => ({
           organizationId,
           locationId,
           vendorId,
