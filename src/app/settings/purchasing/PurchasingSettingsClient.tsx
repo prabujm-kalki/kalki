@@ -90,18 +90,24 @@ export function PurchasingSettingsClient({
   const handleSavePolicy = async (e: React.FormEvent) => {
     e.preventDefault();
     startTransition(async () => {
-      await updateBranchPurchasePolicy(organizationId, locationId, {
-        maxSpotPurchaseTransactionLimit: txLimit,
-        maxDailySpotPurchaseTotal: dailyLimit,
-        maxItemDailyFrequency: dailyFreq,
-        requirePhotoEvidence: requirePhoto,
-        slaHours: Number(slaHours) || 4,
-        reviewRoleId: reviewRoleId || null,
-        escalationRoleId: escalationRoleId || null,
-        autoEscalateToOwner: autoEscalateToOwner,
-      });
-      setPolicySaved(true);
-      setTimeout(() => setPolicySaved(false), 3000);
+      try {
+        await updateBranchPurchasePolicy(organizationId, locationId, {
+          maxSpotPurchaseTransactionLimit: txLimit,
+          maxDailySpotPurchaseTotal: dailyLimit,
+          maxItemDailyFrequency: dailyFreq,
+          requirePhotoEvidence: requirePhoto,
+          slaHours: Number(slaHours) || 4,
+          reviewRoleId: reviewRoleId || null,
+          escalationRoleId: escalationRoleId || null,
+          autoEscalateToOwner: autoEscalateToOwner,
+        });
+        setPolicySaved(true);
+        router.refresh();
+        setTimeout(() => setPolicySaved(false), 3000);
+      } catch (err) {
+        console.error("Failed to save branch purchase policy:", err);
+        alert("Failed to save branch policy. Please try again.");
+      }
     });
   };
 
