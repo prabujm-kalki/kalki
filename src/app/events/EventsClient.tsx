@@ -29,6 +29,32 @@ import {
   Sparkles,
 } from "lucide-react";
 
+const TAMIL_MONTH_TA: Record<string, string> = {
+  Chithirai: "சித்திரை",
+  Vaikasi: "வைகாசி",
+  Aani: "ஆனி",
+  Aadi: "ஆடி",
+  Aavani: "ஆவணி",
+  Purattasi: "புரட்டாசி",
+  Aippasi: "ஐப்பசி",
+  Karthigai: "கார்த்திகை",
+  Margazhi: "மார்கழி",
+  Thai: "தை",
+  Maasi: "மாசி",
+  Panguni: "பங்குனி",
+};
+
+function MangalyamIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M5 6C7 11 9.5 14 12 14C14.5 14 17 11 19 6" stroke="#b45309" strokeWidth="2.2" strokeLinecap="round" />
+      <circle cx="12" cy="16.5" r="3.2" fill="#f59e0b" stroke="#b45309" strokeWidth="1.4" />
+      <circle cx="8" cy="14.5" r="1.4" fill="#d97706" />
+      <circle cx="16" cy="14.5" r="1.4" fill="#d97706" />
+    </svg>
+  );
+}
+
 export interface EventItemData {
   id: string;
   title: string;
@@ -749,6 +775,10 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
             new Date().getDate() === dayNum &&
             new Date().getMonth() === month &&
             new Date().getFullYear() === year;
+          const isSunday = new Date(year, month, dayNum).getDay() === 0;
+          const thithiNorm = (tamilDay?.thithi || "").toLowerCase();
+          const isAmavasya = thithiNorm.includes("amavas");
+          const isPournami = thithiNorm.includes("purnim") || thithiNorm.includes("pournam");
 
           return (
             <div
@@ -759,7 +789,7 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
               }}
               style={{
                 minHeight: "110px",
-                backgroundColor: isToday ? "#fffbeb" : "#ffffff",
+                backgroundColor: isToday ? "#fffbeb" : isSunday ? "#fff5f5" : "#ffffff",
                 padding: "0.5rem",
                 display: "flex",
                 flexDirection: "column",
@@ -779,11 +809,39 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                 <span
                   style={{
                     fontSize: "0.85rem",
-                    fontWeight: isToday ? 700 : 500,
-                    color: isToday ? "#b45309" : "#3f3f46",
+                    fontWeight: isToday || isSunday ? 700 : 500,
+                    color: isToday ? "#b45309" : isSunday ? "#dc2626" : "#3f3f46",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
                   }}
                 >
                   {dayNum}
+                  {isAmavasya && (
+                    <span
+                      title="Amavasya (அமாவாசை)"
+                      style={{
+                        display: "inline-block",
+                        width: "9px",
+                        height: "9px",
+                        borderRadius: "50%",
+                        backgroundColor: "#18181b",
+                      }}
+                    />
+                  )}
+                  {isPournami && (
+                    <span
+                      title="Pournami (பௌர்ணமி)"
+                      style={{
+                        display: "inline-block",
+                        width: "9px",
+                        height: "9px",
+                        borderRadius: "50%",
+                        border: "1.5px solid #52525b",
+                        backgroundColor: "#ffffff",
+                      }}
+                    />
+                  )}
                 </span>
                 {tamilDay && (
                   <button
@@ -819,7 +877,7 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                   >
                     {tamilDay.demandTier === "PEAK" && <Flame size={10} color="#d97706" />}
                     {tamilDay.demandTier === "HIGH" && <Sparkles size={10} color="#ea580c" />}
-                    <span>{tamilDay.tamilMonth.slice(0, 3)} {tamilDay.tamilDay}</span>
+                    <span>{TAMIL_MONTH_TA[tamilDay.tamilMonth] || tamilDay.tamilMonth} {tamilDay.tamilDay}</span>
                   </button>
                 )}
               </div>
@@ -832,6 +890,9 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                         setSelectedTamilDay(tamilDay);
                       }}
                       style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "3px",
                         fontSize: "0.62rem",
                         fontWeight: 600,
                         padding: "1px 5px",
@@ -841,6 +902,7 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                         border: "1px solid #fde047",
                       }}
                     >
+                      <MangalyamIcon size={11} />
                       Muhurtham
                     </span>
                   )}
