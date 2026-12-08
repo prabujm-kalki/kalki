@@ -212,8 +212,6 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
 
   // Tamil Calendar & Demand Engine state
   const [tamilDaysMap, setTamilDaysMap] = useState<Map<string, TamilCalendarDayClient>>(new Map());
-  const [filterMuhurthamPeak, setFilterMuhurthamPeak] = useState(false);
-  const [filterUnbookedPeak, setFilterUnbookedPeak] = useState(false);
   const [selectedTamilDay, setSelectedTamilDay] = useState<TamilCalendarDayClient | null>(null);
 
   useEffect(() => {
@@ -609,48 +607,6 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-          <button
-            type="button"
-            onClick={() => setFilterMuhurthamPeak(!filterMuhurthamPeak)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.4rem",
-              padding: "0.5rem 0.9rem",
-              backgroundColor: filterMuhurthamPeak ? "#fef3c7" : "#ffffff",
-              color: filterMuhurthamPeak ? "#92400e" : "#3f3f46",
-              border: `1px solid ${filterMuhurthamPeak ? "#f59e0b" : "#e4e4e7"}`,
-              borderRadius: "6px",
-              cursor: "pointer",
-              fontWeight: 600,
-              fontSize: "0.8rem",
-            }}
-          >
-            <Sparkles size={14} color="#d97706" />
-            Show Muhurtham &amp; Peak Dates
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilterUnbookedPeak(!filterUnbookedPeak)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.4rem",
-              padding: "0.5rem 0.9rem",
-              backgroundColor: filterUnbookedPeak ? "#ffedd5" : "#ffffff",
-              color: filterUnbookedPeak ? "#9a3412" : "#3f3f46",
-              border: `1px solid ${filterUnbookedPeak ? "#f97316" : "#e4e4e7"}`,
-              borderRadius: "6px",
-              cursor: "pointer",
-              fontWeight: 600,
-              fontSize: "0.8rem",
-            }}
-          >
-            <Flame size={14} color="#ea580c" />
-            Unbooked Peak Dates
-          </button>
-
           {/* CRM Marketing Campaign trigger button */}
           <button
             onClick={() => setMarketingModalOpen(true)}
@@ -789,10 +745,6 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
           const hasOpenHallSlot = dayEvents.length < Math.max(1, halls.length);
           const isOpenPeakDate = Boolean(isPeakOrHigh && hasOpenHallSlot);
 
-          const matchesMuhurthamPeak = !filterMuhurthamPeak || Boolean(tamilDay?.isMuhurtham || isPeakOrHigh);
-          const matchesUnbookedPeak = !filterUnbookedPeak || isOpenPeakDate;
-          const isDimmed = !matchesMuhurthamPeak || !matchesUnbookedPeak;
-
           const isToday =
             new Date().getDate() === dayNum &&
             new Date().getMonth() === month &&
@@ -812,8 +764,7 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                 display: "flex",
                 flexDirection: "column",
                 cursor: "pointer",
-                transition: "background-color 0.15s ease, opacity 0.15s ease",
-                opacity: isDimmed ? 0.32 : 1,
+                transition: "background-color 0.15s ease",
               }}
             >
               <div
