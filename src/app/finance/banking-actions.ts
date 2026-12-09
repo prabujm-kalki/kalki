@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/db";
 import { accounts, accountGroups, journalLineItems, journalEntries } from "@/db/schema";
-import { eq, and, sql, sum, inArray } from "drizzle-orm";
+import { eq, and, sql, sum, inArray, asc } from "drizzle-orm";
 import { postManualJournal } from "./actions";
 
 async function getAuthSession() {
@@ -109,4 +109,80 @@ export async function processContraTransfer(input: {
       }
     ]
   });
+}
+
+/**
+ * Fetches the posted journal statement (debit/credit ledger) for a specific bank/cash account.
+ */
+export async function fetchAccountStatement(
+  organizationId: string,
+  locationId: string,
+  accountId: string
+) {
+  const session = await getAuthSession();
+  if (!session?.user) throw new Error("Unauthorized");
+
+  try {
+    const conditions = [
+      eq(journalEntries.organizationId, organizationId),
+      eq(journalEntries.status, "POSTED"),
+      eq(journalLineItems.accountId, accountId),
+    ];
+
+    if (locationId) {
+      conditions.push(eq(journalLineItems.locationId, locationId));
+    }
+
+    const rows = await db
+      .select({
+        lineId: journalLineItems.id,
+        entryId: journalEntries.id,
+        entryDate: journalEntries.entryDate,
+        createdAt: journalEntries.createdAt,
+        sourceModule: journalEntries.sourceModule,
+        entryNarration: journalEntries.narration,
+        lineNarration: journalLineItems.narration,
+        debit: journalLineItems.debit,
+        credit: journalLineItems.credit,
+      })
+      .from(journalLineItems)
+      .innerJoin(journalEntries, eq(journalEntries.id, journalLineItems.journalEntryId))
+      .where(and(...conditions))
+      .orderBy(asc(journalEntries.entryDate), asc(journalEntries.createdAt));
+
+    let runningBalance = 0;
+    let totalDebit = 0;
+    let totalCredit = 0;
+
+    const statement = rows.map((r) => {
+      const debit = parseFloat((r.debit as string) || "0");
+      const credit = parseFloat((r.credit as string) || "0");
+      totalDebit += debit;
+      totalCredit += credit;
+      runningBalance += debit - credit;
+
+      return {
+        id: r.lineId,
+        entryId: r.entryId,
+        entryDate: r.entryDate,
+        sourceModule: r.sourceModule,
+        narration: r.lineNarration || r.entryNarration || "—",
+        debit,
+        credit,
+        runningBalance,
+      };
+    });
+
+    return {
+      success: true,
+      data: {
+        rows: statement.reverse(), // Newest first
+        totalDebit,
+        totalCredit,
+        closingBalance: runningBalance,
+      },
+    };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
 }

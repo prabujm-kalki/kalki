@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Landmark, ArrowRightLeft, IndianRupee, AlertCircle } from "lucide-react";
+import { Landmark, ArrowRightLeft, FileText, X } from "lucide-react";
 import { useSessionView } from "@/components/AppShell";
-import { fetchBankAccounts, processContraTransfer } from "@/app/finance/banking-actions";
+import { fetchBankAccounts, processContraTransfer, fetchAccountStatement } from "@/app/finance/banking-actions";
 import { fetchLocations } from "@/app/finance/actions";
 
 export function BankingClient() {
@@ -18,6 +18,31 @@ export function BankingClient() {
   const [showTransferModal, setShowTransferModal] = useState(false);
   const [transfer, setTransfer] = useState({ fromAccountId: "", toAccountId: "", amount: "", narration: "" });
   const [submitting, setSubmitting] = useState(false);
+
+  // Statement State
+  const [selectedAccount, setSelectedAccount] = useState<any | null>(null);
+  const [statement, setStatement] = useState<{
+    rows: any[];
+    totalDebit: number;
+    totalCredit: number;
+    closingBalance: number;
+  } | null>(null);
+  const [statementLoading, setStatementLoading] = useState(false);
+
+  const loadStatement = async (acc: any, locIdOverride?: string) => {
+    if (!selected) return;
+    const locId = locIdOverride || selectedLocationId || selected.locationId;
+    setSelectedAccount(acc);
+    setStatementLoading(true);
+    const res = await fetchAccountStatement(selected.organizationId, locId, acc.id);
+    if (res.success && res.data) {
+      setStatement(res.data);
+    } else {
+      setStatement(null);
+      setError(res.error || "Failed to load statement");
+    }
+    setStatementLoading(false);
+  };
 
   const loadAccounts = () => {
     if (!selected) return;
@@ -41,7 +66,12 @@ export function BankingClient() {
   }, [selected]);
 
   useEffect(() => {
-    if (selectedLocationId) loadAccounts();
+    if (selectedLocationId) {
+      loadAccounts();
+      if (selectedAccount) {
+        loadStatement(selectedAccount, selectedLocationId);
+      }
+    }
   }, [selectedLocationId]);
 
   const handleTransfer = async (e: React.FormEvent) => {
@@ -117,24 +147,129 @@ export function BankingClient() {
               No Cash/Bank accounts found. Please set them up in the Chart of Accounts under the "Cash & Cash Equivalents" group.
             </div>
           </div>
-        ) : accounts.map(acc => (
-          <div key={acc.id} className="kalki-section" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", margin: 0 }}>
-            <div className="kalki-section-content" style={{ paddingBottom: 0 }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px" }}>
-                <h3 style={{ fontWeight: 600, color: "var(--kalki-text-primary)", margin: 0 }}>{acc.name}</h3>
-                <span style={{ fontSize: "12px", fontFamily: "monospace", color: "var(--kalki-text-secondary)" }}>{acc.code}</span>
+        ) : accounts.map(acc => {
+          const isSelected = selectedAccount?.id === acc.id;
+          return (
+            <div
+              key={acc.id}
+              onClick={() => loadStatement(acc)}
+              className="kalki-section"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+                margin: 0,
+                cursor: "pointer",
+                border: isSelected ? "2px solid var(--kalki-primary)" : undefined,
+                transition: "border-color 0.15s ease",
+              }}
+            >
+              <div className="kalki-section-content" style={{ paddingBottom: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px" }}>
+                  <h3 style={{ fontWeight: 600, color: "var(--kalki-text-primary)", margin: 0 }}>{acc.name}</h3>
+                  <span style={{ fontSize: "12px", fontFamily: "monospace", color: "var(--kalki-text-secondary)" }}>{acc.code}</span>
+                </div>
+                {acc.description && <p style={{ fontSize: "13px", color: "var(--kalki-text-secondary)", margin: 0 }}>{acc.description}</p>}
               </div>
-              {acc.description && <p style={{ fontSize: "13px", color: "var(--kalki-text-secondary)", margin: 0 }}>{acc.description}</p>}
+              <div style={{ padding: "16px 20px", marginTop: "16px", borderTop: "1px solid var(--kalki-border)", display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
+                <div>
+                  <span style={{ fontSize: "13px", color: "var(--kalki-text-secondary)", display: "block" }}>Live Balance</span>
+                  <span style={{ fontSize: "12px", color: "var(--kalki-primary)", fontWeight: 500 }}>
+                    {isSelected ? "Viewing Statement" : "View Statement →"}
+                  </span>
+                </div>
+                <span style={{ fontSize: "24px", fontWeight: "bold", color: acc.balance < 0 ? "var(--kalki-danger)" : "#16a34a" }}>
+                  ₹{acc.balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
             </div>
-            <div style={{ padding: "16px 20px", marginTop: "16px", borderTop: "1px solid var(--kalki-border)", display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
-              <span style={{ fontSize: "13px", color: "var(--kalki-text-secondary)" }}>Live Balance</span>
-              <span style={{ fontSize: "24px", fontWeight: "bold", color: acc.balance < 0 ? "var(--kalki-danger)" : "#16a34a" }}>
-                ₹{acc.balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-              </span>
+          );
+        })}
+      </div>
+
+      {selectedAccount && (
+        <div className="kalki-section" style={{ marginBottom: "32px" }}>
+          <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--kalki-border)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <FileText size={20} style={{ color: "var(--kalki-primary)" }} />
+              <div>
+                <h2 style={{ margin: 0, fontSize: "16px", fontWeight: 600, color: "var(--kalki-text-primary)" }}>
+                  Account Statement: {selectedAccount.name} ({selectedAccount.code})
+                </h2>
+                <span style={{ fontSize: "12px", color: "var(--kalki-text-secondary)" }}>
+                  Posted debit &amp; credit entries for selected location
+                </span>
+              </div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "20px" }}>
+              {statement && (
+                <div style={{ display: "flex", gap: "16px", fontSize: "13px" }}>
+                  <span>
+                    Total In: <strong style={{ color: "#16a34a" }}>₹{statement.totalDebit.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong>
+                  </span>
+                  <span>
+                    Total Out: <strong style={{ color: "var(--kalki-danger)" }}>₹{statement.totalCredit.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong>
+                  </span>
+                  <span>
+                    Net: <strong style={{ color: statement.closingBalance < 0 ? "var(--kalki-danger)" : "#16a34a" }}>₹{statement.closingBalance.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong>
+                  </span>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => { setSelectedAccount(null); setStatement(null); }}
+                className="kalki-button kalki-button--secondary"
+                style={{ height: "32px", padding: "0 10px", display: "flex", alignItems: "center", gap: "4px" }}
+              >
+                <X size={14} /> Close
+              </button>
             </div>
           </div>
-        ))}
-      </div>
+
+          <div style={{ overflowX: "auto" }}>
+            {statementLoading ? (
+              <div style={{ padding: "32px", textAlign: "center", color: "var(--kalki-text-secondary)" }}>Loading statement...</div>
+            ) : !statement || statement.rows.length === 0 ? (
+              <div style={{ padding: "32px", textAlign: "center", color: "var(--kalki-text-secondary)" }}>No posted transactions found for this account at the selected location.</div>
+            ) : (
+              <table className="kalki-table" style={{ width: "100%", borderCollapse: "collapse" }}>
+                <thead>
+                  <tr>
+                    <th style={{ textAlign: "left", padding: "12px 16px" }}>Date</th>
+                    <th style={{ textAlign: "left", padding: "12px 16px" }}>Module</th>
+                    <th style={{ textAlign: "left", padding: "12px 16px" }}>Narration</th>
+                    <th style={{ textAlign: "right", padding: "12px 16px" }}>Debit (In)</th>
+                    <th style={{ textAlign: "right", padding: "12px 16px" }}>Credit (Out)</th>
+                    <th style={{ textAlign: "right", padding: "12px 16px" }}>Balance</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {statement.rows.map((row) => (
+                    <tr key={row.id} style={{ borderTop: "1px solid var(--kalki-border)" }}>
+                      <td style={{ padding: "10px 16px", whiteSpace: "nowrap", fontSize: "13px" }}>
+                        {new Date(row.entryDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
+                      </td>
+                      <td style={{ padding: "10px 16px", fontSize: "12px", fontFamily: "monospace", color: "var(--kalki-text-secondary)" }}>
+                        {row.sourceModule}
+                      </td>
+                      <td style={{ padding: "10px 16px", fontSize: "13px" }}>{row.narration}</td>
+                      <td style={{ padding: "10px 16px", textAlign: "right", fontSize: "13px", color: row.debit > 0 ? "#16a34a" : "var(--kalki-text-secondary)" }}>
+                        {row.debit > 0 ? `₹${row.debit.toLocaleString("en-IN", { minimumFractionDigits: 2 })}` : "—"}
+                      </td>
+                      <td style={{ padding: "10px 16px", textAlign: "right", fontSize: "13px", color: row.credit > 0 ? "var(--kalki-danger)" : "var(--kalki-text-secondary)" }}>
+                        {row.credit > 0 ? `₹${row.credit.toLocaleString("en-IN", { minimumFractionDigits: 2 })}` : "—"}
+                      </td>
+                      <td style={{ padding: "10px 16px", textAlign: "right", fontSize: "13px", fontWeight: 600, color: row.runningBalance < 0 ? "var(--kalki-danger)" : "var(--kalki-text-primary)" }}>
+                        ₹{row.runningBalance.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      )}
 
       {showTransferModal && (
         <div className="kalki-modal-overlay">
