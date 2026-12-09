@@ -460,12 +460,24 @@ export async function executeQuickPurchase(input: QuickPurchaseInput) {
         )
       );
 
-    // Credit account: Petty Cash
-    const creditAccount = orgAccounts.find(
-      a => a.code === "1120" || a.code === "CASH-001" || a.name.toLowerCase().includes("petty cash")
-    ) || orgAccounts.find(
-      a => a.code === "1110" || a.name.toLowerCase().includes("cash")
-    ) || orgAccounts[0];
+    // Credit account: route based on paymentSource, defaulting to Cash in Hand (1110)
+    const paySrc = (input.paymentSource || "CASH").toUpperCase();
+    const creditAccount =
+      paySrc.includes("UPI") || paySrc.includes("BANK")
+        ? orgAccounts.find(
+            a => a.code === "1130" || a.code === "BANK-001" || a.name.toLowerCase().includes("bank")
+          )
+        : paySrc.includes("PETTY")
+        ? orgAccounts.find(
+            a => a.code === "1120" || a.code === "CASH-001" || a.name.toLowerCase().includes("petty cash")
+          )
+        : orgAccounts.find(
+            a => a.code === "1110" || a.name.toLowerCase().includes("cash in hand")
+          ) ||
+          orgAccounts.find(
+            a => a.code === "1120" || a.code === "CASH-001" || a.name.toLowerCase().includes("petty cash")
+          ) ||
+          orgAccounts[0];
 
     // Debit account: Consumables / Food Cost / Expense
     const debitAccount = orgAccounts.find(
