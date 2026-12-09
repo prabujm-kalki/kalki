@@ -22,12 +22,42 @@ import {
   PlusCircle,
   FileCheck2,
   ExternalLink,
-  Eye
+  Eye,
+  Printer
 } from "lucide-react";
 
 const STANDARD_DENOMINATIONS = [
   500, 200, 100, 50, 20, 10, 5, 2, 1
 ];
+
+function formatINR(val: number): string {
+  return `₹${(Number.isFinite(val) ? val : 0).toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function formatPaymentMode(mode?: string): string {
+  const m = (mode || "PETTY_CASH").toUpperCase();
+  if (m === "PETTY_CASH") return "Petty Cash";
+  if (m === "CASH_DRAWER") return "Cash Drawer";
+  if (m === "UPI" || m === "ONLINE") return "UPI / Online";
+  return m.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function getAuditStatusBadge(status?: string): { label: string; bg: string; color: string; border: string } {
+  const s = (status || "RECORDED").toUpperCase();
+  if (s === "AUDITED_CLEARED") {
+    return { label: "Cleared", bg: "#f0fdf4", color: "#15803d", border: "#bbf7d0" };
+  }
+  if (s === "FLAGGED_DISCREPANCY") {
+    return { label: "Flagged", bg: "#fef2f2", color: "#b91c1c", border: "#fecaca" };
+  }
+  if (s === "PENDING_AUDIT") {
+    return { label: "Pending Audit", bg: "#fffbeb", color: "#b45309", border: "#fde68a" };
+  }
+  return { label: s.replace(/_/g, " "), bg: "#f8fafc", color: "#475569", border: "#e2e8f0" };
+}
 
 export function DayCloseClient() {
   const { selected, session } = useSessionView();
@@ -38,6 +68,8 @@ export function DayCloseClient() {
   
   // UPI Declaration
   const [declaredUpi, setDeclaredUpi] = useState<string>("");
+  const [varianceReason, setVarianceReason] = useState<string>("");
+  const [varianceNotes, setVarianceNotes] = useState<string>("");
 
   // Auto-loaded Context Data
   const [fetchingContext, setFetchingContext] = useState(false);
@@ -397,7 +429,7 @@ export function DayCloseClient() {
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem", textAlign: "left" }}>
                 <thead>
                   <tr style={{ borderBottom: "1.5px solid #e2e8f0", color: "#475569" }}>
-                    <th style={{ padding: "8px 12px" }}>Voucher #</th>
+                    <th style={{ padding: "8px 12px" }}>Item</th>
                     <th style={{ padding: "8px 12px" }}>Vendor / Description</th>
                     <th style={{ padding: "8px 12px" }}>Payment Mode</th>
                     <th style={{ padding: "8px 12px" }}>Audit Status</th>
@@ -409,7 +441,7 @@ export function DayCloseClient() {
                     const isUpi = (exp.paymentSource || "").toUpperCase().includes("UPI") || (exp.paymentSource || "").toUpperCase().includes("ONLINE");
                     return (
                       <tr key={exp.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                        <td style={{ padding: "8px 12px", fontWeight: 600, color: "#1e293b" }}>{exp.voucherNumber || "VCH-SPOT"}</td>
+                        <td style={{ padding: "8px 12px", fontWeight: 600, color: "#1e293b" }}>{exp.itemName || exp.voucherNumber || "VCH-SPOT"}</td>
                         <td style={{ padding: "8px 12px", color: "#334155" }}>{exp.vendorName || "Spot Vendor"}</td>
                         <td style={{ padding: "8px 12px" }}>
                           <span style={{
@@ -420,14 +452,30 @@ export function DayCloseClient() {
                             background: isUpi ? "#eff6ff" : "#fefce8",
                             color: isUpi ? "#1d4ed8" : "#854d0e"
                           }}>
-                            {exp.paymentSource || "PETTY_CASH"}
+                            {formatPaymentMode(exp.paymentSource)}
                           </span>
                         </td>
                         <td style={{ padding: "8px 12px" }}>
-                          <span style={{ fontSize: "0.75rem", color: "#64748b" }}>{exp.auditStatus || "RECORDED"}</span>
+                          {(() => {
+                            const badge = getAuditStatusBadge(exp.auditStatus);
+                            return (
+                              <span style={{
+                                padding: "2px 8px",
+                                borderRadius: "12px",
+                                fontSize: "0.75rem",
+                                fontWeight: 600,
+                                background: badge.bg,
+                                color: badge.color,
+                                border: `1px solid ${badge.border}`,
+                                display: "inline-block",
+                              }}>
+                                {badge.label}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td style={{ padding: "8px 12px", textAlign: "right", fontWeight: 700, color: "#0f172a" }}>
-                          ₹{parseFloat(exp.totalAmount || "0").toFixed(2)}
+                          {formatINR(parseFloat(exp.totalAmount || "0"))}
                         </td>
                       </tr>
                     );
@@ -435,14 +483,75 @@ export function DayCloseClient() {
                 </tbody>
                 <tfoot>
                   <tr style={{ borderTop: "2px solid #e2e8f0", fontWeight: 700 }}>
-                    <td colSpan={4} style={{ padding: "10px 12px" }}>Total Deducted Expenses (Cash: ₹{cashExpenses.toFixed(2)} | UPI: ₹{upiExpenses.toFixed(2)})</td>
-                    <td style={{ padding: "10px 12px", textAlign: "right", color: "#b45309" }}>₹{(cashExpenses + upiExpenses).toFixed(2)}</td>
+                    <td colSpan={4} style={{ padding: "10px 12px" }}>Total Deducted Expenses (Cash: {formatINR(cashExpenses)} | UPI: {formatINR(upiExpenses)})</td>
+                    <td style={{ padding: "10px 12px", textAlign: "right", color: "#b45309" }}>{formatINR(cashExpenses + upiExpenses)}</td>
                   </tr>
                 </tfoot>
               </table>
             </div>
           )}
         </div>
+
+        {!isBalanced && !contextData?.isClosed && (
+          <div className="card" style={{ padding: "1.25rem", borderLeft: "4px solid #d97706", background: "#fffbeb" }}>
+            <h4 style={{ margin: "0 0 0.5rem 0", fontSize: "0.95rem", fontWeight: 700, color: "#92400e", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <AlertCircle size={18} color="#d97706" />
+              Variance Reason & Manager Sign-Off (Required)
+            </h4>
+            <p style={{ margin: "0 0 0.75rem 0", fontSize: "0.8rem", color: "#78350f" }}>
+              A variance of {formatINR(Math.abs(variance))} was detected. Please select a reason before locking the day.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.75rem" }}>
+              <div>
+                <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 600, color: "#78350f", marginBottom: "4px" }}>
+                  Variance Reason *
+                </label>
+                <select
+                  value={varianceReason}
+                  onChange={(e) => setVarianceReason(e.target.value)}
+                  style={{
+                    width: "100%",
+                    height: "38px",
+                    padding: "0 10px",
+                    borderRadius: "6px",
+                    border: "1px solid #fcd34d",
+                    background: "#ffffff",
+                    fontSize: "0.85rem",
+                    color: "#1e293b",
+                  }}
+                >
+                  <option value="">Select reason...</option>
+                  <option value="Cashier Shortage">Cashier Shortage</option>
+                  <option value="POS Sync Delay">POS Sync Delay</option>
+                  <option value="Unrecorded Expense">Unrecorded Expense</option>
+                  <option value="Change / Float Mismatch">Change / Float Mismatch</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 600, color: "#78350f", marginBottom: "4px" }}>
+                  Manager Notes (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={varianceNotes}
+                  onChange={(e) => setVarianceNotes(e.target.value)}
+                  placeholder="Add explanation or voucher reference..."
+                  style={{
+                    width: "100%",
+                    height: "38px",
+                    padding: "0 10px",
+                    borderRadius: "6px",
+                    border: "1px solid #fcd34d",
+                    background: "#ffffff",
+                    fontSize: "0.85rem",
+                    color: "#1e293b",
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
 
         {error && (
           <div style={{ padding: "1rem", background: "#fef2f2", border: "1px solid #fca5a5", borderRadius: "8px", color: "var(--kalki-danger)", display: "flex", alignItems: "center", gap: "0.5rem" }}>
@@ -464,28 +573,42 @@ export function DayCloseClient() {
             Back to Edit Denominations & Figures
           </button>
 
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={loading || contextData?.isClosed}
-            className="kalki-button kalki-button--primary"
-            style={{
-              height: "44px",
-              padding: "0 28px",
-              fontSize: "15px",
-              fontWeight: 700,
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "8px"
-            }}
-          >
-            {loading ? <Loader2 size={18} className="lucide-spin" style={{ animation: "spin 2s linear infinite" }} /> : (
-              <>
-                <Lock size={16} />
-                Confirm & Lock Day Close
-              </>
-            )}
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="kalki-button kalki-button--secondary"
+              style={{ height: "44px", padding: "0 18px", display: "inline-flex", alignItems: "center", gap: "8px" }}
+            >
+              <Printer size={16} />
+              Print / Export EOD Summary
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={loading || contextData?.isClosed || (!isBalanced && !varianceReason)}
+              className="kalki-button kalki-button--primary"
+              style={{
+                height: "44px",
+                padding: "0 28px",
+                fontSize: "15px",
+                fontWeight: 700,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+                opacity: (!isBalanced && !varianceReason) ? 0.6 : 1,
+                cursor: (!isBalanced && !varianceReason) ? "not-allowed" : "pointer",
+              }}
+            >
+              {loading ? <Loader2 size={18} className="lucide-spin" style={{ animation: "spin 2s linear infinite" }} /> : (
+                <>
+                  <Lock size={16} />
+                  Confirm & Lock Day Close
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Quick Purchase Modal for Adding Missing Expenses */}
@@ -796,6 +919,67 @@ export function DayCloseClient() {
             * Automatically fetched from spot purchases and petty vouchers logged for today. You can add any missing expense voucher directly using the button above.
           </p>
         </div>
+
+        {!isBalanced && !contextData?.isClosed && (
+          <div className="card" style={{ padding: "1.25rem", borderLeft: "4px solid #d97706", background: "#fffbeb" }}>
+            <h4 style={{ margin: "0 0 0.5rem 0", fontSize: "0.95rem", fontWeight: 700, color: "#92400e", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <AlertCircle size={18} color="#d97706" />
+              Variance Reason & Manager Sign-Off (Required)
+            </h4>
+            <p style={{ margin: "0 0 0.75rem 0", fontSize: "0.8rem", color: "#78350f" }}>
+              A variance of {formatINR(Math.abs(variance))} was detected. Please select a reason before locking the day.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.75rem" }}>
+              <div>
+                <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 600, color: "#78350f", marginBottom: "4px" }}>
+                  Variance Reason *
+                </label>
+                <select
+                  value={varianceReason}
+                  onChange={(e) => setVarianceReason(e.target.value)}
+                  style={{
+                    width: "100%",
+                    height: "38px",
+                    padding: "0 10px",
+                    borderRadius: "6px",
+                    border: "1px solid #fcd34d",
+                    background: "#ffffff",
+                    fontSize: "0.85rem",
+                    color: "#1e293b",
+                  }}
+                >
+                  <option value="">Select reason...</option>
+                  <option value="Cashier Shortage">Cashier Shortage</option>
+                  <option value="POS Sync Delay">POS Sync Delay</option>
+                  <option value="Unrecorded Expense">Unrecorded Expense</option>
+                  <option value="Change / Float Mismatch">Change / Float Mismatch</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 600, color: "#78350f", marginBottom: "4px" }}>
+                  Manager Notes (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={varianceNotes}
+                  onChange={(e) => setVarianceNotes(e.target.value)}
+                  placeholder="Add explanation or voucher reference..."
+                  style={{
+                    width: "100%",
+                    height: "38px",
+                    padding: "0 10px",
+                    borderRadius: "6px",
+                    border: "1px solid #fcd34d",
+                    background: "#ffffff",
+                    fontSize: "0.85rem",
+                    color: "#1e293b",
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
 
         {error && (
           <div style={{ padding: "1rem", background: "#fef2f2", border: "1px solid #fca5a5", borderRadius: "8px", color: "var(--kalki-danger)", display: "flex", alignItems: "center", gap: "0.5rem" }}>
