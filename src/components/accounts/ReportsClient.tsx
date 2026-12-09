@@ -13,11 +13,87 @@ export function ReportsClient() {
   const [locations, setLocations] = useState<any[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  const [filters, setFilters] = useState({
-    locationId: "ALL",
-    startDate: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0],
-    endDate: new Date().toISOString().split('T')[0]
+  const formatLocalDate = (d: Date) => {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  };
+
+  const [filters, setFilters] = useState(() => {
+    const now = new Date();
+    return {
+      locationId: "ALL",
+      startDate: formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 1)),
+      endDate: formatLocalDate(now)
+    };
   });
+
+  const applyPreset = (preset: string) => {
+    const now = new Date();
+    let start = new Date(now.getFullYear(), now.getMonth(), 1);
+    let end = now;
+
+    if (preset === "LAST_MONTH") {
+      start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      end = new Date(now.getFullYear(), now.getMonth(), 0);
+    } else if (preset === "THIS_QUARTER") {
+      const qMonth = Math.floor(now.getMonth() / 3) * 3;
+      start = new Date(now.getFullYear(), qMonth, 1);
+    } else if (preset === "THIS_FY") {
+      const fyStartYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+      start = new Date(fyStartYear, 3, 1); // April 1
+    } else if (preset === "ALL_TIME") {
+      start = new Date(2020, 0, 1);
+    }
+
+    setFilters(prev => ({
+      ...prev,
+      startDate: formatLocalDate(start),
+      endDate: formatLocalDate(end)
+    }));
+  };
+
+  const handleExportCsv = () => {
+    if (!reportData) return;
+    const rows: string[][] = [];
+    let filename = "";
+
+    if (activeReport === "PL") {
+      filename = `Profit_and_Loss_${filters.startDate}_to_${filters.endDate}.csv`;
+      rows.push(["Statement of Profit & Loss", `${filters.startDate} to ${filters.endDate}`]);
+      rows.push(["Category", "Account Code", "Account Name", "Amount (INR)"]);
+      reportData.pl.revenue.forEach((a: any) => rows.push(["Revenue", a.code, a.name, a.balance.toFixed(2)]));
+      rows.push(["Total Revenue", "", "", reportData.pl.totalRevenue.toFixed(2)]);
+      reportData.pl.expense.forEach((a: any) => rows.push(["Expense", a.code, a.name, a.balance.toFixed(2)]));
+      rows.push(["Total Expenses", "", "", reportData.pl.totalExpense.toFixed(2)]);
+      rows.push(["Net Profit (Loss)", "", "", reportData.pl.netProfit.toFixed(2)]);
+    } else if (activeReport === "BS") {
+      filename = `Balance_Sheet_as_of_${filters.endDate}.csv`;
+      rows.push(["Balance Sheet", `As of ${filters.endDate}`]);
+      rows.push(["Category", "Account Code", "Account Name", "Balance (INR)"]);
+      reportData.bs.assets.forEach((a: any) => rows.push(["Asset", a.code, a.name, a.balance.toFixed(2)]));
+      rows.push(["Total Assets", "", "", reportData.bs.totalAssets.toFixed(2)]);
+      reportData.bs.liabilities.forEach((a: any) => rows.push(["Liability", a.code, a.name, a.balance.toFixed(2)]));
+      reportData.bs.equity.forEach((a: any) => rows.push(["Equity", a.code, a.name, a.balance.toFixed(2)]));
+      rows.push(["Equity", "", "Retained Earnings (Cumulative)", (reportData.bs.retainedEarnings ?? 0).toFixed(2)]);
+      rows.push(["Total Liabilities & Equity", "", "", (reportData.bs.totalLiabilitiesAndEquity ?? reportData.bs.totalEquity).toFixed(2)]);
+    } else {
+      filename = `Trial_Balance_${filters.startDate}_to_${filters.endDate}.csv`;
+      rows.push(["Trial Balance", `${filters.startDate} to ${filters.endDate}`]);
+      rows.push(["Account Code", "Account Name", "Debit (INR)", "Credit (INR)"]);
+      reportData.trialBalance.forEach((a: any) => rows.push([a.code, a.name, a.debitAmount.toFixed(2), a.creditAmount.toFixed(2)]));
+    }
+
+    const csvContent = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   const [activeReport, setActiveReport] = useState<"PL" | "BS" | "TB">("PL");
 
@@ -55,7 +131,20 @@ export function ReportsClient() {
           </h1>
           <p className="kalki-page-description">Real-time P&L, Balance Sheet, and Trial Balance generation.</p>
         </div>
-        <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+        <div style={{ display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" }}>
+          <select
+            defaultValue="THIS_MONTH"
+            onChange={e => applyPreset(e.target.value)}
+            className="kalki-select"
+            style={{ height: "36px", padding: "6px 12px", width: "auto" }}
+            aria-label="Date Range Preset"
+          >
+            <option value="THIS_MONTH">This Month</option>
+            <option value="LAST_MONTH">Last Month</option>
+            <option value="THIS_QUARTER">This Quarter</option>
+            <option value="THIS_FY">This Financial Year</option>
+            <option value="ALL_TIME">All Time</option>
+          </select>
           <select 
             value={filters.locationId} 
             onChange={e => setFilters({...filters, locationId: e.target.value})}
@@ -80,7 +169,12 @@ export function ReportsClient() {
             className="kalki-input"
             style={{ height: "36px", padding: "6px 12px", width: "auto" }}
           />
-          <button className="kalki-button" style={{ height: "36px", background: "var(--kalki-text-primary)", color: "white", border: "none", display: "flex", alignItems: "center", gap: "8px" }}>
+          <button
+            onClick={handleExportCsv}
+            disabled={!reportData || loading}
+            className="kalki-button"
+            style={{ height: "36px", background: "var(--kalki-text-primary)", color: "white", border: "none", display: "flex", alignItems: "center", gap: "8px", cursor: !reportData || loading ? "not-allowed" : "pointer", opacity: !reportData || loading ? 0.6 : 1 }}
+          >
             <Download size={16} /> Export
           </button>
         </div>
@@ -138,7 +232,7 @@ export function ReportsClient() {
                   {activeReport === "PL" ? "Statement of Profit & Loss" : activeReport === "BS" ? "Balance Sheet" : "Trial Balance"}
                 </h2>
                 <p style={{ fontSize: "14px", color: "var(--kalki-text-secondary)", margin: 0 }}>
-                  For the period {filters.startDate} to {filters.endDate} | {filters.locationId === "ALL" ? "Consolidated" : "Branch Specific"}
+                  {activeReport === "BS" ? `As of ${filters.endDate}` : `For the period ${filters.startDate} to ${filters.endDate}`} | {filters.locationId === "ALL" ? "Consolidated" : "Branch Specific"}
                 </p>
               </div>
 
@@ -148,7 +242,11 @@ export function ReportsClient() {
                   <div>
                     <h3 style={{ fontSize: "14px", fontWeight: "bold", color: "var(--kalki-text-primary)", borderBottom: "2px solid var(--kalki-text-primary)", marginBottom: "16px", paddingBottom: "4px", textTransform: "uppercase", letterSpacing: "0.05em" }}>Revenue</h3>
                     <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginLeft: "16px" }}>
-                      {reportData.pl.revenue.map((acc: any) => (
+                      {reportData.pl.revenue.length === 0 ? (
+                        <div style={{ fontSize: "13px", color: "var(--kalki-text-secondary)", fontStyle: "italic", padding: "8px 0" }}>
+                          No posted revenue entries for this period.
+                        </div>
+                      ) : reportData.pl.revenue.map((acc: any) => (
                         <div key={acc.id} style={{ display: "flex", justifyContent: "space-between", fontSize: "14px", color: "var(--kalki-text-secondary)", padding: "4px 8px", borderRadius: "4px" }}>
                           <span>{acc.name} <span style={{ fontSize: "12px", color: "var(--kalki-border)", marginLeft: "8px" }}>{acc.code}</span></span>
                           <span>{acc.balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
@@ -165,7 +263,11 @@ export function ReportsClient() {
                   <div>
                     <h3 style={{ fontSize: "14px", fontWeight: "bold", color: "var(--kalki-text-primary)", borderBottom: "2px solid var(--kalki-text-primary)", marginBottom: "16px", paddingBottom: "4px", textTransform: "uppercase", letterSpacing: "0.05em" }}>Expenses</h3>
                     <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginLeft: "16px" }}>
-                      {reportData.pl.expense.map((acc: any) => (
+                      {reportData.pl.expense.length === 0 ? (
+                        <div style={{ fontSize: "13px", color: "var(--kalki-text-secondary)", fontStyle: "italic", padding: "8px 0" }}>
+                          No posted expense entries for this period.
+                        </div>
+                      ) : reportData.pl.expense.map((acc: any) => (
                         <div key={acc.id} style={{ display: "flex", justifyContent: "space-between", fontSize: "14px", color: "var(--kalki-text-secondary)", padding: "4px 8px", borderRadius: "4px" }}>
                           <span>{acc.name} <span style={{ fontSize: "12px", color: "var(--kalki-border)", marginLeft: "8px" }}>{acc.code}</span></span>
                           <span>{acc.balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
@@ -230,14 +332,14 @@ export function ReportsClient() {
                         </div>
                       ))}
                       <div style={{ display: "flex", justifyContent: "space-between", fontSize: "14px", color: "var(--kalki-primary)", fontWeight: 500, padding: "4px 0" }}>
-                        <span>Retained Earnings (Current Period)</span>
-                        <span>{reportData.pl.netProfit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                        <span>Retained Earnings (Cumulative)</span>
+                        <span>{(reportData.bs.retainedEarnings ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                       </div>
                     </div>
 
                     <div style={{ display: "flex", justifyContent: "space-between", marginTop: "32px", paddingTop: "12px", borderTop: "2px solid var(--kalki-text-primary)", fontWeight: "bold", color: "var(--kalki-text-primary)" }}>
                       <span>Total Liabilities & Equity</span>
-                      <span>₹{reportData.bs.totalEquity.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                      <span>₹{(reportData.bs.totalLiabilitiesAndEquity ?? reportData.bs.totalEquity).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                     </div>
                   </div>
                 </div>

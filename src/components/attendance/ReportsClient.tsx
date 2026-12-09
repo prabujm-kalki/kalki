@@ -102,6 +102,25 @@ function isShiftNotStartedYet(dateStr: string, emp: any): boolean {
   return now.getTime() < shiftStart.getTime();
 }
 
+/** Returns true when a date is today (or in the future) and the employee's shift has not ended yet. */
+function isShiftStillActive(dateStr: string, emp: any): boolean {
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  if (dateStr > todayStr) return true;
+  if (dateStr < todayStr) return false;
+  if (!emp?.shiftEndTime) return true;
+  const [hh = "23", mm = "59", ss = "59"] = String(emp.shiftEndTime).split(":");
+  const shiftEnd = new Date(now);
+  shiftEnd.setHours(parseInt(hh, 10), parseInt(mm, 10), parseInt(ss, 10), 0);
+  if (emp.shiftStartTime) {
+    const [sh = "0", sm = "0"] = String(emp.shiftStartTime).split(":");
+    if (parseInt(hh, 10) < parseInt(sh, 10) || (parseInt(hh, 10) === parseInt(sh, 10) && parseInt(mm, 10) < parseInt(sm, 10))) {
+      shiftEnd.setDate(shiftEnd.getDate() + 1);
+    }
+  }
+  return now.getTime() <= shiftEnd.getTime();
+}
+
 export default function ReportsClient({ 
   departments, 
   roles, 
@@ -355,7 +374,7 @@ export default function ReportsClient({
                   else anomalies.push(`SHORT HOURS (${hoursWorked.toFixed(1)}h)`);
                   status = "HALF_DAY";
                 }
-              } else {
+              } else if (!isShiftStillActive(d, emp)) {
                 anomalies.push("MISSING OUT PUNCH");
                 status = "ABSENT";
               }
@@ -364,7 +383,7 @@ export default function ReportsClient({
               status = "ABSENT";
             } else {
               anomalies.push("NO SHIFT ASSIGNED");
-              if (!po) {
+              if (!po && !isShiftStillActive(d, emp)) {
                 anomalies.push("MISSING OUT PUNCH");
                 status = "ABSENT";
               }
@@ -693,7 +712,7 @@ export default function ReportsClient({
                 else anomalies.push(`SHORT (${hoursWorked.toFixed(1)}h)`);
                 status = "HALF_DAY";
               }
-            } else {
+            } else if (!isShiftStillActive(d, emp)) {
               anomalies.push("MISSING OUT PUNCH");
               status = "ABSENT";
             }
@@ -702,7 +721,7 @@ export default function ReportsClient({
             status = "ABSENT";
           } else {
             anomalies.push("NO SHIFT");
-            if (!po) {
+            if (!po && !isShiftStillActive(d, emp)) {
               anomalies.push("MISSING OUT PUNCH");
               status = "ABSENT";
             }
@@ -1417,7 +1436,7 @@ export default function ReportsClient({
                                 else anomalies.push(`SHORT HOURS (${hoursWorked.toFixed(1)}h)`);
                                 status = "HALF_DAY";
                               }
-                            } else {
+                            } else if (!isShiftStillActive(d, emp)) {
                               anomalies.push("MISSING OUT PUNCH");
                               status = "ABSENT";
                             }
@@ -1426,7 +1445,7 @@ export default function ReportsClient({
                             status = "ABSENT";
                           } else {
                             anomalies.push("NO SHIFT ASSIGNED");
-                            if (!po) {
+                            if (!po && !isShiftStillActive(d, emp)) {
                               anomalies.push("MISSING OUT PUNCH");
                               status = "ABSENT";
                             }
