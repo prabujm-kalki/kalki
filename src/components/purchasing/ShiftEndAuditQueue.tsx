@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
+import React, { useState, useTransition, useEffect } from "react";
 import { 
   CheckCircle, 
   AlertTriangle, 
@@ -55,6 +55,21 @@ export function ShiftEndAuditQueue({
   const [flagNotes, setFlagNotes] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!selectedPhoto && !flagModalItem) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (selectedPhoto) setSelectedPhoto(null);
+        if (flagModalItem) {
+          setFlagModalItem(null);
+          setFlagNotes("");
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedPhoto, flagModalItem]);
+
   const filteredPurchases = activeTab === "PENDING_AUDIT" 
     ? purchases.filter(p => p.auditStatus === "PENDING_AUDIT")
     : purchases;
@@ -76,9 +91,10 @@ export function ShiftEndAuditQueue({
           currentUserId,
           notes
         );
-        router.refresh();
         if (onAuditComplete) {
           onAuditComplete();
+        } else {
+          router.refresh();
         }
       } catch (err) {
         setErrorMessage(
@@ -356,80 +372,105 @@ export function ShiftEndAuditQueue({
       )}
 
       {/* Slip Photo Preview Modal */}
-      {selectedPhoto && (
-        <div style={{
-          position: "fixed",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: "rgba(0, 0, 0, 0.75)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          zIndex: 10000,
-          padding: "1.5rem"
-        }}>
-          <div style={{
-            background: "var(--kalki-surface, #ffffff)",
-            borderRadius: "10px",
-            maxWidth: "560px",
-            width: "100%",
-            padding: "1rem",
-            display: "flex",
-            flexDirection: "column",
-            gap: "0.75rem",
-            boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.25)"
-          }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <h4 style={{ margin: 0, fontSize: "0.95rem", fontWeight: 700 }}>Receipt Slip Evidence</h4>
-              <button
-                type="button"
-                onClick={() => setSelectedPhoto(null)}
-                style={{ background: "transparent", border: "none", cursor: "pointer", fontSize: "1rem" }}
-              >
-                ✕
-              </button>
-            </div>
-            <div style={{
-              background: "#0f172a",
-              borderRadius: "6px",
-              padding: "0.5rem",
+      {selectedPhoto && (() => {
+        const isPdf =
+          selectedPhoto.toLowerCase().includes(".pdf") ||
+          selectedPhoto.startsWith("data:application/pdf");
+        return (
+          <div
+            onClick={() => setSelectedPhoto(null)}
+            style={{
+              position: "fixed",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: "rgba(0, 0, 0, 0.75)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              overflow: "hidden",
-              maxHeight: "65vh"
-            }}>
-              <img
-                src={selectedPhoto}
-                alt="Receipt Slip Evidence"
-                style={{
-                  maxWidth: "100%",
-                  maxHeight: "62vh",
-                  objectFit: "contain",
-                  borderRadius: "4px"
-                }}
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => setSelectedPhoto(null)}
+              zIndex: 10000,
+              padding: "1.5rem"
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
               style={{
-                padding: "0.45rem",
-                borderRadius: "6px",
-                border: "1px solid var(--border-color)",
-                background: "var(--surface-color)",
-                cursor: "pointer",
-                fontWeight: 600,
-                fontSize: "0.8rem"
+                background: "var(--kalki-surface, #ffffff)",
+                borderRadius: "10px",
+                maxWidth: isPdf ? "820px" : "560px",
+                width: "100%",
+                padding: "1rem",
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.75rem",
+                boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.25)"
               }}
             >
-              Close Preview
-            </button>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <h4 style={{ margin: 0, fontSize: "0.95rem", fontWeight: 700 }}>Receipt Slip Evidence</h4>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPhoto(null)}
+                  style={{ background: "transparent", border: "none", cursor: "pointer", fontSize: "1rem" }}
+                >
+                  ✕
+                </button>
+              </div>
+              <div style={{
+                background: "#0f172a",
+                borderRadius: "6px",
+                padding: "0.5rem",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                overflow: "hidden",
+                maxHeight: "65vh"
+              }}>
+                {isPdf ? (
+                  <iframe
+                    src={selectedPhoto}
+                    title="Receipt Slip Evidence"
+                    style={{
+                      width: "100%",
+                      height: "62vh",
+                      border: "none",
+                      borderRadius: "4px",
+                      background: "#ffffff"
+                    }}
+                  />
+                ) : (
+                  <img
+                    src={selectedPhoto}
+                    alt="Receipt Slip Evidence"
+                    style={{
+                      maxWidth: "100%",
+                      maxHeight: "62vh",
+                      objectFit: "contain",
+                      borderRadius: "4px"
+                    }}
+                  />
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedPhoto(null)}
+                style={{
+                  padding: "0.45rem",
+                  borderRadius: "6px",
+                  border: "1px solid var(--border-color)",
+                  background: "var(--surface-color)",
+                  cursor: "pointer",
+                  fontWeight: 600,
+                  fontSize: "0.8rem"
+                }}
+              >
+                Close Preview
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Flag Discrepancy Modal */}
       {flagModalItem && (

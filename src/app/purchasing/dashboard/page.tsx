@@ -481,8 +481,10 @@ export default function PurchaseDashboardPage() {
     return `&organizationId=${selected.organizationId}${selected.locationId && selected.locationId !== "ALL" ? `&locationId=${selected.locationId}` : ""}`;
   }, [selected?.organizationId, selected?.locationId]);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const bounds = getDateBounds(rangePreset, customFrom, customTo);
@@ -1264,7 +1266,7 @@ export default function PurchaseDashboardPage() {
             <button
               type="button"
               className="refresh-btn"
-              onClick={loadData}
+              onClick={() => loadData()}
               title="Refresh Data"
               style={{
                 display: "inline-flex",
@@ -1334,7 +1336,7 @@ export default function PurchaseDashboardPage() {
               <AlertCircle size={17} />
               <span style={{ fontSize: "13px", fontWeight: 600 }}>{error}</span>
             </div>
-            <button type="button" onClick={loadData} style={{ background: "none", border: "none", color: "#991b1b", fontWeight: 700, cursor: "pointer", fontSize: "12px" }}>
+            <button type="button" onClick={() => loadData()} style={{ background: "none", border: "none", color: "#991b1b", fontWeight: 700, cursor: "pointer", fontSize: "12px" }}>
               Retry
             </button>
           </div>
@@ -1653,7 +1655,7 @@ export default function PurchaseDashboardPage() {
               organizationId={selected.organizationId}
               locationId={selected.locationId}
               currentUserId={session?.user?.id || ""}
-              onAuditComplete={() => loadData()}
+              onAuditComplete={() => loadData({ silent: true })}
             />
           </div>
         )}

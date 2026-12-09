@@ -58,6 +58,7 @@ export function DayCloseClient() {
 
   const [step, setStep] = useState<"ENTRY" | "PREVIEW">("ENTRY");
   const [isQuickPurchaseOpen, setIsQuickPurchaseOpen] = useState(false);
+  const [isCashExpensesModalOpen, setIsCashExpensesModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<any | null>(null);
@@ -136,6 +137,18 @@ export function DayCloseClient() {
     // Trigger auto-sync in background to pull latest bills up to this second
     handleSyncTMBill(true);
   }, [selected, date, loadContext, handleSyncTMBill]);
+
+  // Close Cash Expenses modal on Escape key
+  useEffect(() => {
+    if (!isCashExpensesModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsCashExpensesModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isCashExpensesModalOpen]);
 
   // Denominations Total = Cash in Hand
   const cashInHand = STANDARD_DENOMINATIONS.reduce((sum, den) => sum + (den * (counts[den] || 0)), 0);
@@ -820,7 +833,20 @@ export function DayCloseClient() {
             <span>Cash in Hand:</span>
             <strong>+ ₹{cashInHand.toFixed(2)}</strong>
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem", color: "#b45309" }}>
+          <div
+            onClick={() => setIsCashExpensesModalOpen(true)}
+            title="Click to view cash expenses list"
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              fontSize: "0.85rem",
+              color: "#b45309",
+              cursor: "pointer",
+              textDecoration: "underline",
+              textDecorationStyle: "dotted",
+              textUnderlineOffset: "3px",
+            }}
+          >
             <span>Cash Expenses:</span>
             <strong>+ ₹{cashExpenses.toFixed(2)}</strong>
           </div>
@@ -958,6 +984,123 @@ export function DayCloseClient() {
           }}
         />
       )}
+
+      {/* Cash Expenses Breakdown Popup */}
+      {isCashExpensesModalOpen && (() => {
+        const cashExpensesList = (contextData?.expensesList || []).filter((exp: any) => {
+          const src = (exp.paymentSource || "").toUpperCase();
+          return !src.includes("UPI") && !src.includes("ONLINE");
+        });
+        return (
+          <div
+            onClick={() => setIsCashExpensesModalOpen(false)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(15, 23, 42, 0.45)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 1000,
+              padding: "16px",
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                background: "#ffffff",
+                borderRadius: "10px",
+                width: "100%",
+                maxWidth: "420px",
+                boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.15)",
+                border: "1px solid #e2e8f0",
+                overflow: "hidden",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "14px 18px",
+                  borderBottom: "1px solid #e2e8f0",
+                  background: "#f8fafc",
+                }}
+              >
+                <h4 style={{ margin: 0, fontSize: "0.95rem", fontWeight: 700, color: "#0f172a" }}>
+                  Cash Expenses
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setIsCashExpensesModalOpen(false)}
+                  aria-label="Close"
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    fontSize: "1.25rem",
+                    lineHeight: 1,
+                    color: "#64748b",
+                    cursor: "pointer",
+                    padding: "2px 6px",
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+
+              <div style={{ maxHeight: "320px", overflowY: "auto", padding: "12px 18px" }}>
+                {cashExpensesList.length === 0 ? (
+                  <div style={{ padding: "16px 0", textAlign: "center", color: "#64748b", fontSize: "0.85rem" }}>
+                    No cash expenses recorded for this date.
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                    {cashExpensesList.map((exp: any, idx: number) => (
+                      <div
+                        key={exp.id || idx}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          padding: "8px 10px",
+                          background: "#f8fafc",
+                          borderRadius: "6px",
+                          border: "1px solid #f1f5f9",
+                          fontSize: "0.875rem",
+                        }}
+                      >
+                        <span style={{ color: "#1e293b", fontWeight: 500 }}>
+                          {exp.vendorName || exp.description || exp.voucherNumber || "Expense"}
+                        </span>
+                        <strong style={{ color: "#b45309" }}>
+                          ₹{parseFloat(exp.totalAmount || "0").toFixed(2)}
+                        </strong>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  padding: "12px 18px",
+                  borderTop: "1px solid #e2e8f0",
+                  background: "#f8fafc",
+                  fontSize: "0.85rem",
+                }}
+              >
+                <span style={{ color: "#64748b", fontSize: "0.75rem" }}>Press Esc to close</span>
+                <div style={{ fontWeight: 700, color: "#0f172a" }}>
+                  Total: <span style={{ color: "#b45309" }}>₹{cashExpenses.toFixed(2)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
