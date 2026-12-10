@@ -920,67 +920,6 @@ export function DayCloseClient() {
           </p>
         </div>
 
-        {!isBalanced && !contextData?.isClosed && (
-          <div className="card" style={{ padding: "1.25rem", borderLeft: "4px solid #d97706", background: "#fffbeb" }}>
-            <h4 style={{ margin: "0 0 0.5rem 0", fontSize: "0.95rem", fontWeight: 700, color: "#92400e", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <AlertCircle size={18} color="#d97706" />
-              Variance Reason & Manager Sign-Off (Required)
-            </h4>
-            <p style={{ margin: "0 0 0.75rem 0", fontSize: "0.8rem", color: "#78350f" }}>
-              A variance of {formatINR(Math.abs(variance))} was detected. Please select a reason before locking the day.
-            </p>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.75rem" }}>
-              <div>
-                <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 600, color: "#78350f", marginBottom: "4px" }}>
-                  Variance Reason *
-                </label>
-                <select
-                  value={varianceReason}
-                  onChange={(e) => setVarianceReason(e.target.value)}
-                  style={{
-                    width: "100%",
-                    height: "38px",
-                    padding: "0 10px",
-                    borderRadius: "6px",
-                    border: "1px solid #fcd34d",
-                    background: "#ffffff",
-                    fontSize: "0.85rem",
-                    color: "#1e293b",
-                  }}
-                >
-                  <option value="">Select reason...</option>
-                  <option value="Cashier Shortage">Cashier Shortage</option>
-                  <option value="POS Sync Delay">POS Sync Delay</option>
-                  <option value="Unrecorded Expense">Unrecorded Expense</option>
-                  <option value="Change / Float Mismatch">Change / Float Mismatch</option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
-              <div>
-                <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 600, color: "#78350f", marginBottom: "4px" }}>
-                  Manager Notes (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={varianceNotes}
-                  onChange={(e) => setVarianceNotes(e.target.value)}
-                  placeholder="Add explanation or voucher reference..."
-                  style={{
-                    width: "100%",
-                    height: "38px",
-                    padding: "0 10px",
-                    borderRadius: "6px",
-                    border: "1px solid #fcd34d",
-                    background: "#ffffff",
-                    fontSize: "0.85rem",
-                    color: "#1e293b",
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-        )}
-
         {error && (
           <div style={{ padding: "1rem", background: "#fef2f2", border: "1px solid #fca5a5", borderRadius: "8px", color: "var(--kalki-danger)", display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <AlertCircle size={18} />
