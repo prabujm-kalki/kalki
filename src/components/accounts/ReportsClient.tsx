@@ -296,7 +296,11 @@ export function ReportsClient() {
                   <div>
                     <h3 style={{ fontSize: "14px", fontWeight: "bold", color: "var(--kalki-text-primary)", borderBottom: "2px solid var(--kalki-text-primary)", marginBottom: "24px", paddingBottom: "4px", textTransform: "uppercase", letterSpacing: "0.05em" }}>Assets</h3>
                     <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginLeft: "8px" }}>
-                      {reportData.bs.assets.map((acc: any) => (
+                      {reportData.bs.assets.length === 0 ? (
+                        <div style={{ fontSize: "13px", color: "var(--kalki-text-secondary)", fontStyle: "italic", padding: "4px 0" }}>
+                          No posted asset balances as of {filters.endDate}.
+                        </div>
+                      ) : reportData.bs.assets.map((acc: any) => (
                         <div key={acc.id} style={{ display: "flex", justifyContent: "space-between", fontSize: "14px", color: "var(--kalki-text-secondary)" }}>
                           <span>{acc.name}</span>
                           <span>{acc.balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
@@ -315,7 +319,11 @@ export function ReportsClient() {
                     
                     <div style={{ fontSize: "12px", fontWeight: "bold", color: "var(--kalki-text-secondary)", textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: "8px", background: "#f1f5f9", padding: "4px 8px" }}>Liabilities</div>
                     <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginLeft: "8px", marginBottom: "32px" }}>
-                      {reportData.bs.liabilities.map((acc: any) => (
+                      {reportData.bs.liabilities.length === 0 ? (
+                        <div style={{ fontSize: "13px", color: "var(--kalki-text-secondary)", fontStyle: "italic", padding: "4px 0" }}>
+                          No posted liability balances as of {filters.endDate}.
+                        </div>
+                      ) : reportData.bs.liabilities.map((acc: any) => (
                         <div key={acc.id} style={{ display: "flex", justifyContent: "space-between", fontSize: "14px", color: "var(--kalki-text-secondary)" }}>
                           <span>{acc.name}</span>
                           <span>{acc.balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
@@ -357,7 +365,13 @@ export function ReportsClient() {
                       </tr>
                     </thead>
                     <tbody>
-                      {reportData.trialBalance.map((acc: any) => (
+                      {reportData.trialBalance.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} style={{ padding: "24px 8px", textAlign: "center", color: "var(--kalki-text-secondary)", fontStyle: "italic" }}>
+                            No posted journal entries found for this period.
+                          </td>
+                        </tr>
+                      ) : reportData.trialBalance.map((acc: any) => (
                         <tr key={acc.id} style={{ borderBottom: "1px solid var(--kalki-border)" }}>
                           <td style={{ padding: "12px 8px", color: "var(--kalki-text-secondary)", fontFamily: "monospace" }}>{acc.code}</td>
                           <td style={{ padding: "12px 8px", color: "var(--kalki-text-primary)" }}>{acc.name}</td>
