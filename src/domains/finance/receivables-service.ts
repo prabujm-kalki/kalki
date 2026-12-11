@@ -145,8 +145,28 @@ export async function createReceipt(input: {
       a.code === 'AR-CTRL' ||
       a.name.toLowerCase().includes('accounts receivable')
     );
-    const cashAccount = allAccounts.find(a => 
-      a.controlAccountType === 'CASH_AND_BANK' || 
+
+    const methodUpper = String(input.paymentMethod || 'CASH').trim().toUpperCase();
+    const isCashPayment = methodUpper === 'CASH';
+
+    const cashInHandAccount = allAccounts.find(a =>
+      a.code === '1110' ||
+      a.code === 'CASH-001' ||
+      a.controlAccountType === 'CASH' ||
+      a.name.toLowerCase().includes('cash in hand')
+    );
+
+    const mainBankAccount = allAccounts.find(a =>
+      a.code === '1130' ||
+      a.code === 'BANK-001' ||
+      a.name.toLowerCase().includes('main account') ||
+      a.name.toLowerCase().includes('main bank') ||
+      a.name.toLowerCase().includes('bank') ||
+      a.name.toLowerCase().includes('upi')
+    );
+
+    const fallbackCashOrBank = allAccounts.find(a =>
+      a.controlAccountType === 'CASH_AND_BANK' ||
       a.controlAccountType === 'CASH' ||
       a.code === '1110' ||
       a.code === '1130' ||
@@ -156,7 +176,11 @@ export async function createReceipt(input: {
       a.name.toLowerCase().includes('bank')
     );
 
-    if (!arAccount || !cashAccount) {
+    const depositAccount = isCashPayment
+      ? (cashInHandAccount || fallbackCashOrBank)
+      : (mainBankAccount || fallbackCashOrBank);
+
+    if (!arAccount || !depositAccount) {
       throw new Error("Critical system accounts (AR or CASH/BANK) are not configured.");
     }
 
@@ -176,9 +200,9 @@ export async function createReceipt(input: {
     }).returning();
 
     await tx.insert(journalLineItems).values([
-      { // DEBIT CASH
+      { // DEBIT CASH OR BANK
         journalEntryId: journalEntry.id,
-        accountId: cashAccount.id,
+        accountId: depositAccount.id,
         locationId: input.locationId,
         partyId: input.customerId,
         partyType: "CUSTOMER",
