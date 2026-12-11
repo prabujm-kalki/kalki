@@ -63,28 +63,54 @@ export async function getFinanceDashboardMetrics(
   };
 
   // --- 1. Fetch Account Mappings (Control Accounts & System Categories) ---
-  
-  // AR & AP Control Accounts
-  const arAccounts = await db.select({ id: accounts.id }).from(accounts).where(
-    and(eq(accounts.organizationId, organizationId), eq(accounts.controlAccountType, 'CUSTOMER_RECEIVABLE'))
-  );
-  const apAccounts = await db.select({ id: accounts.id }).from(accounts).where(
-    and(eq(accounts.organizationId, organizationId), eq(accounts.controlAccountType, 'VENDOR_PAYABLE'))
-  );
-  
+  const [
+    arAccounts,
+    apAccounts,
+    categoryCashIds,
+    controlCashAccounts,
+    codeCashAccounts,
+    revenueAccountIds,
+    cogsAccountIds,
+    opexAccountIds,
+  ] = await Promise.all([
+    db.select({ id: accounts.id }).from(accounts).where(
+      and(eq(accounts.organizationId, organizationId), eq(accounts.controlAccountType, 'CUSTOMER_RECEIVABLE'))
+    ),
+    db.select({ id: accounts.id }).from(accounts).where(
+      and(eq(accounts.organizationId, organizationId), eq(accounts.controlAccountType, 'VENDOR_PAYABLE'))
+    ),
+    getAccountsBySystemCategory(organizationId, 'BANK_CASH'),
+    db.select({ id: accounts.id }).from(accounts).where(
+      and(
+        eq(accounts.organizationId, organizationId),
+        inArray(accounts.controlAccountType, ['CASH_AND_BANK', 'CASH', 'BANK'])
+      )
+    ),
+    db.select({ id: accounts.id }).from(accounts).where(
+      and(
+        eq(accounts.organizationId, organizationId),
+        inArray(accounts.code, ['1110', '1120', '1130', 'BANK-001', 'CASH-001'])
+      )
+    ),
+    getAccountsBySystemCategory(organizationId, 'REVENUE'),
+    getAccountsBySystemCategory(organizationId, 'COGS'),
+    getAccountsBySystemCategory(organizationId, 'OPERATING_EXPENSE'),
+  ]);
+
   const arAccountIds = arAccounts.map(a => a.id);
   const apAccountIds = apAccounts.map(a => a.id);
-
-  // System Categories for P&L and Cash
-  const cashAccountIds = await getAccountsBySystemCategory(organizationId, 'BANK_CASH');
-  const revenueAccountIds = await getAccountsBySystemCategory(organizationId, 'REVENUE');
-  const cogsAccountIds = await getAccountsBySystemCategory(organizationId, 'COGS');
-  const opexAccountIds = await getAccountsBySystemCategory(organizationId, 'OPERATING_EXPENSE');
+  const cashAccountIds = Array.from(new Set([
+    ...categoryCashIds,
+    ...controlCashAccounts.map(a => a.id),
+    ...codeCashAccounts.map(a => a.id),
+  ]));
 
   // --- 2. Calculate As-Of Balances (Balance Sheet) ---
-  const cashBal = await getAsOfBalances(ledgerCtx, asOfDate, cashAccountIds);
-  const arBal = await getAsOfBalances(ledgerCtx, asOfDate, arAccountIds);
-  const apBal = await getAsOfBalances(ledgerCtx, asOfDate, apAccountIds);
+  const [cashBal, arBal, apBal] = await Promise.all([
+    getAsOfBalances(ledgerCtx, asOfDate, cashAccountIds),
+    getAsOfBalances(ledgerCtx, asOfDate, arAccountIds),
+    getAsOfBalances(ledgerCtx, asOfDate, apAccountIds),
+  ]);
 
   // Normal balances: Cash (Asset) = Dr - Cr, AR (Asset) = Dr - Cr, AP (Liability) = Cr - Dr
   const cashBalance = cashBal.debit - cashBal.credit;
