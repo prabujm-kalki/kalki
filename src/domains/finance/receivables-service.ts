@@ -156,14 +156,17 @@ export async function createReceipt(input: {
       a.name.toLowerCase().includes('cash in hand')
     );
 
-    const mainBankAccount = allAccounts.find(a =>
-      a.code === '1130' ||
-      a.code === 'BANK-001' ||
-      a.name.toLowerCase().includes('main account') ||
-      a.name.toLowerCase().includes('main bank') ||
-      a.name.toLowerCase().includes('bank') ||
-      a.name.toLowerCase().includes('upi')
-    );
+    const mainBankAccount =
+      allAccounts.find(a =>
+        a.code === 'BANK-001' ||
+        a.name.toLowerCase().includes('main bank') ||
+        a.name.toLowerCase().includes('main account')
+      ) ||
+      allAccounts.find(a =>
+        a.code === '1130' ||
+        a.name.toLowerCase().includes('bank') ||
+        a.name.toLowerCase().includes('upi')
+      );
 
     const fallbackCashOrBank = allAccounts.find(a =>
       a.controlAccountType === 'CASH_AND_BANK' ||
