@@ -609,8 +609,9 @@ export async function voidSpotPurchase(
   locationId: string,
   voidedByUserId: string,
   reason?: string
-) {
-  const updated = await db.transaction(async (tx) => {
+): Promise<{ ok: true; data: any } | { ok: false; error: string }> {
+  try {
+    const updated = await db.transaction(async (tx) => {
     const [existing] = await tx
       .select()
       .from(spotPurchases)
@@ -742,12 +743,15 @@ export async function voidSpotPurchase(
     return voidedRecord;
   });
 
-  try {
-    revalidatePath("/purchasing");
-    revalidatePath("/purchasing/reports");
-    revalidatePath("/sales/day-close");
-  } catch {}
-  return updated;
+    try {
+      revalidatePath("/purchasing");
+      revalidatePath("/purchasing/reports");
+      revalidatePath("/sales/day-close");
+    } catch {}
+    return { ok: true, data: updated };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || "Failed to void spot purchase." };
+  }
 }
 
 /**

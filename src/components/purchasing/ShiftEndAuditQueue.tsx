@@ -80,7 +80,11 @@ export function ShiftEndAuditQueue({
     setErrorMessage(null);
     setActioningId(spotPurchaseId);
     try {
-      await voidSpotPurchase(spotPurchaseId, organizationId, locationId, currentUserId, reason || undefined);
+      const res = await voidSpotPurchase(spotPurchaseId, organizationId, locationId, currentUserId, reason || undefined);
+      if (!res.ok) {
+        setErrorMessage(res.error);
+        return;
+      }
       if (onAuditComplete) {
         onAuditComplete();
       } else {
