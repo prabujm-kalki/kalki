@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { Settings, Save, AlertCircle, CheckCircle2, CreditCard, Layers, Percent, Plus, X } from "lucide-react";
 import { useSessionView } from "@/components/AppShell";
-import { fetchChartOfAccounts, fetchAccountingMappings, saveAccountingMapping, fetchLocationGstSettings, saveLocationGstSettings } from "@/app/finance/actions";
+import { fetchChartOfAccounts, fetchAccountingMappings, saveAccountingMapping, fetchLocationGstSettings, saveLocationGstSettings, fetchAvailableSalesItems } from "@/app/finance/actions";
 
 export function AccountsSettingsClient() {
   const { selected } = useSessionView();
@@ -17,6 +17,7 @@ export function AccountsSettingsClient() {
   const [gstEnabled, setGstEnabled] = useState(true);
   const [gstRate, setGstRate] = useState("5");
   const [gstExemptItems, setGstExemptItems] = useState<string[]>([]);
+  const [availableItems, setAvailableItems] = useState<string[]>([]);
   const [newExemptItem, setNewExemptItem] = useState("");
   const [savingGst, setSavingGst] = useState(false);
   const [gstSavedMsg, setGstSavedMsg] = useState<string | null>(null);
@@ -54,7 +55,8 @@ export function AccountsSettingsClient() {
       fetchChartOfAccounts(selected.organizationId),
       fetchAccountingMappings(selected.organizationId),
       selected.locationId ? fetchLocationGstSettings(selected.locationId) : Promise.resolve(null),
-    ]).then(([accRes, mapRes, gstRes]) => {
+      selected.locationId ? fetchAvailableSalesItems(selected.organizationId, selected.locationId) : Promise.resolve(null),
+    ]).then(([accRes, mapRes, gstRes, itemsRes]) => {
       if (accRes.success && mapRes.success) {
         setAccountsData(accRes.data as any);
         setMappings(mapRes.data as any[]);
@@ -65,6 +67,9 @@ export function AccountsSettingsClient() {
         setGstEnabled(gstRes.data.gstEnabled);
         setGstRate(String(gstRes.data.gstRate ?? 5));
         setGstExemptItems(gstRes.data.gstExemptItems || []);
+      }
+      if (itemsRes && itemsRes.success && itemsRes.data) {
+        setAvailableItems(itemsRes.data as string[]);
       }
       setLoading(false);
     });
@@ -431,10 +436,39 @@ export function AccountsSettingsClient() {
                     Add item or category names (e.g., Hall Booking, Combo Order) that should not have GST calculated.
                   </div>
 
-                  <div style={{ display: "flex", gap: "8px", marginBottom: "12px" }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "12px" }}>
+                    {availableItems.length > 0 && (
+                      <select
+                        className="kalki-select"
+                        value=""
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val && !gstExemptItems.some((item) => item.toLowerCase() === val.toLowerCase())) {
+                            setGstExemptItems([...gstExemptItems, val]);
+                          }
+                        }}
+                        style={{
+                          minWidth: "240px",
+                          maxWidth: "320px",
+                          height: "36px",
+                          padding: "6px 12px",
+                          fontSize: "13px",
+                        }}
+                      >
+                        <option value="">-- Select from available items --</option>
+                        {availableItems
+                          .filter((item) => !gstExemptItems.some((ex) => ex.toLowerCase() === item.toLowerCase()))
+                          .map((item) => (
+                            <option key={item} value={item}>
+                              {item}
+                            </option>
+                          ))}
+                      </select>
+                    )}
+
                     <input
                       type="text"
-                      placeholder="Enter item name (e.g. Hall Booking)"
+                      placeholder="Or enter manual item (e.g. Hall Booking)"
                       value={newExemptItem}
                       onChange={(e) => setNewExemptItem(e.target.value)}
                       onKeyDown={(e) => {

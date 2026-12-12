@@ -6,8 +6,8 @@ import { getChartOfAccounts, createAccount, getAccountingMappings, createAccount
 import { processManualJournalEntry } from "@/domains/finance/event-engine";
 import { ManualJournalPayload } from "@/domains/finance/types";
 import { db } from "@/db";
-import { locations } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { locations, salesTransactions } from "@/db/schema";
+import { eq, and, sql } from "drizzle-orm";
 
 async function getAuthSession() {
   const reqHeaders = await headers();
@@ -148,6 +148,33 @@ export async function saveLocationGstSettings(input: {
       });
 
     return { success: true, data: updated };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+}
+
+export async function fetchAvailableSalesItems(organizationId: string, locationId?: string) {
+  const session = await getAuthSession();
+  if (!session?.user) throw new Error("Unauthorized");
+
+  try {
+    const conditions = [eq(salesTransactions.organizationId, organizationId)];
+    if (locationId) {
+      conditions.push(eq(salesTransactions.locationId, locationId));
+    }
+
+    const rows = await db
+      .selectDistinct({ itemName: salesTransactions.itemName })
+      .from(salesTransactions)
+      .where(and(...conditions))
+      .orderBy(salesTransactions.itemName)
+      .limit(500);
+
+    const items = rows
+      .map((r) => (r.itemName || "").trim())
+      .filter((name) => name.length > 0);
+
+    return { success: true, data: items };
   } catch (error: any) {
     return { success: false, error: error.message };
   }
