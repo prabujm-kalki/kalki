@@ -490,7 +490,7 @@ export async function executeQuickPurchase(
     ) || orgAccounts[0];
 
     if (creditAccount && debitAccount) {
-      const entryNumber = `JE-SPOT-${dateStr}-${seqCount.toString().padStart(3, "0")}`;
+      const entryNumber = `JE-SPOT-${dateStr}-${seqCount.toString().padStart(3, "0")}-${Date.now().toString().slice(-4)}`;
       
       const [journalEntry] = await tx
         .insert(journalEntries)
