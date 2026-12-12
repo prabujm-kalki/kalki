@@ -163,7 +163,7 @@ export async function fetchAvailableSalesItems(organizationId: string, locationI
       conditions.push(eq(salesTransactions.locationId, locationId));
     }
 
-    const [txnRows, masterRows, tmbillRows] = await Promise.all([
+    const [txnRes, masterRes, tmbillRes] = await Promise.allSettled([
       db
         .selectDistinct({ itemName: salesTransactions.itemName })
         .from(salesTransactions)
@@ -182,17 +182,23 @@ export async function fetchAvailableSalesItems(organizationId: string, locationI
     ]);
 
     const itemSet = new Set<string>();
-    for (const r of txnRows) {
-      const n = (r.itemName || "").trim();
-      if (n) itemSet.add(n);
+    if (txnRes.status === "fulfilled") {
+      for (const r of txnRes.value) {
+        const n = (r.itemName || "").trim();
+        if (n) itemSet.add(n);
+      }
     }
-    for (const r of masterRows) {
-      const n = (r.name || "").trim();
-      if (n) itemSet.add(n);
+    if (masterRes.status === "fulfilled") {
+      for (const r of masterRes.value) {
+        const n = (r.name || "").trim();
+        if (n) itemSet.add(n);
+      }
     }
-    for (const r of tmbillRows) {
-      const n = (r.title || "").trim();
-      if (n) itemSet.add(n);
+    if (tmbillRes.status === "fulfilled") {
+      for (const r of tmbillRes.value) {
+        const n = (r.title || "").trim();
+        if (n) itemSet.add(n);
+      }
     }
 
     const items = Array.from(itemSet).sort((a, b) => a.localeCompare(b));
