@@ -735,7 +735,7 @@ export async function voidSpotPurchase(
           balanceAfter: Math.max(0, parseFloat(inv.balanceAfter.toString()) - qty).toString(),
           referenceId: spotPurchaseId,
           notes: `Void / Reversal of ${existing.voucherNumber}`,
-          recordedBy: voidedByUserId,
+          recordedBy: inv.recordedBy,
         });
       }
     }
