@@ -79,20 +79,18 @@ export function ShiftEndAuditQueue({
     if (reason === null) return;
     setErrorMessage(null);
     setActioningId(spotPurchaseId);
-    startTransition(async () => {
-      try {
-        await voidSpotPurchase(spotPurchaseId, organizationId, locationId, currentUserId, reason || undefined);
-        if (onAuditComplete) {
-          onAuditComplete();
-        } else {
-          router.refresh();
-        }
-      } catch (err: any) {
-        setErrorMessage(err.message || "Failed to void spot purchase.");
-      } finally {
-        setActioningId(null);
+    try {
+      await voidSpotPurchase(spotPurchaseId, organizationId, locationId, currentUserId, reason || undefined);
+      if (onAuditComplete) {
+        onAuditComplete();
+      } else {
+        router.refresh();
       }
-    });
+    } catch (err: any) {
+      setErrorMessage(err?.message || "Failed to void spot purchase.");
+    } finally {
+      setActioningId(null);
+    }
   };
 
   const handleAuditAction = async (
