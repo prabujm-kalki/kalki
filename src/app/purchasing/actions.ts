@@ -213,8 +213,11 @@ export async function validateQuickPurchase(
 /**
  * Executes a Quick Purchase atomically within a database transaction.
  */
-export async function executeQuickPurchase(input: QuickPurchaseInput) {
-  return await db.transaction(async (tx) => {
+export async function executeQuickPurchase(
+  input: QuickPurchaseInput
+): Promise<{ ok: true; voucherNumber: string } | { ok: false; error: string }> {
+  try {
+    const record = await db.transaction(async (tx) => {
     // 1. Re-validate Ex-Ante constraints inside transaction
     const [item] = await tx
       .select()
@@ -528,6 +531,10 @@ export async function executeQuickPurchase(input: QuickPurchaseInput) {
 
     return record;
   });
+    return { ok: true, voucherNumber: record.voucherNumber };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || "Failed to execute Quick Purchase." };
+  }
 }
 
 /**

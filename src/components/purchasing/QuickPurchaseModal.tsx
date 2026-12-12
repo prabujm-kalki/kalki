@@ -241,6 +241,11 @@ export function QuickPurchaseModal({
         purchaseDate,
       });
 
+      if (!result.ok) {
+        setPolicyError(result.error);
+        return;
+      }
+
       setSuccessVoucher(result.voucherNumber);
       setTimeout(() => {
         setSuccessVoucher(null);

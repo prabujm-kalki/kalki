@@ -234,7 +234,7 @@ export function DayCloseClient() {
 
     if (res.success) {
       setResult(res.data);
-      alert("Successfully Submitted! Day Closed & Reconciled.");
+      setStep("INPUT");
     } else {
       setError(res.error || "Failed to close the day.");
     }
