@@ -693,6 +693,7 @@ export default async function PurchaseReportsPage({
                   <option value="PENDING_AUDIT">Pending Audit</option>
                   <option value="AUDITED_CLEARED">Audited & Cleared</option>
                   <option value="FLAGGED_DISCREPANCY">Flagged Discrepancy</option>
+                  <option value="VOIDED">Voided</option>
                 </select>
               ) : (
                 <select 

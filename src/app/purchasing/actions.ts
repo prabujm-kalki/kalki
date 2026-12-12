@@ -311,7 +311,18 @@ export async function executeQuickPurchase(input: QuickPurchaseInput) {
       );
 
     const currentDailyTotal = todayRows.reduce((acc, r) => acc + parseFloat(r.totalAmount.toString()), 0);
-    const currentItemCount = todayRows.filter(r => r.itemId === input.itemId).length;
+    const currentItemRows = todayRows.filter(r => r.itemId === input.itemId);
+    const currentItemCount = currentItemRows.length;
+    const currentItemDailyTotal = currentItemRows.reduce((acc, r) => acc + parseFloat(r.totalAmount.toString()), 0);
+
+    if (item.spotPurchasePriceLimit) {
+      const itemLimit = parseFloat(item.spotPurchasePriceLimit.toString());
+      if (currentItemDailyTotal + input.totalAmount > itemLimit) {
+        throw new Error(
+          `Total spot purchase for '${item.nameEn}' today (₹${(currentItemDailyTotal + input.totalAmount).toFixed(2)}) would exceed item limit cap of ₹${itemLimit.toFixed(2)}.`
+        );
+      }
+    }
 
     if (currentDailyTotal + input.totalAmount > maxDailyLimit) {
       throw new Error(`Daily spot purchase total would exceed branch cap of ₹${maxDailyLimit.toFixed(2)}.`);
@@ -589,12 +600,163 @@ export async function auditSpotPurchase(
 }
 
 /**
+ * Voids / reverses a PENDING_AUDIT or FLAGGED_DISCREPANCY spot purchase before EOD close.
+ * Marks the record VOIDED, posts a reversing journal entry, and reverses inventory ledger if applicable.
+ */
+export async function voidSpotPurchase(
+  spotPurchaseId: string,
+  organizationId: string,
+  locationId: string,
+  voidedByUserId: string,
+  reason?: string
+) {
+  const updated = await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(spotPurchases)
+      .where(
+        and(
+          eq(spotPurchases.id, spotPurchaseId),
+          eq(spotPurchases.organizationId, organizationId),
+          eq(spotPurchases.locationId, locationId)
+        )
+      )
+      .limit(1);
+
+    if (!existing) {
+      throw new Error("Spot purchase record not found or unauthorized access.");
+    }
+
+    if (existing.auditStatus !== "PENDING_AUDIT" && existing.auditStatus !== "FLAGGED_DISCREPANCY") {
+      throw new Error(`Cannot void a Quick Purchase with status '${existing.auditStatus}'.`);
+    }
+
+    const purchaseDateStr = new Date(existing.createdAt).toISOString().slice(0, 10);
+    const [lastEod] = await tx
+      .select({ date: dayCloseRecords.date })
+      .from(dayCloseRecords)
+      .where(
+        and(
+          eq(dayCloseRecords.organizationId, organizationId),
+          eq(dayCloseRecords.locationId, locationId),
+          eq(dayCloseRecords.status, "CLOSED")
+        )
+      )
+      .orderBy(sql`${dayCloseRecords.date} DESC`)
+      .limit(1);
+
+    if (lastEod?.date && purchaseDateStr <= lastEod.date) {
+      throw new Error(`Cannot void Quick Purchase from ${purchaseDateStr} because EOD is already closed through ${lastEod.date}.`);
+    }
+
+    const [voidedRecord] = await tx
+      .update(spotPurchases)
+      .set({
+        auditStatus: "VOIDED",
+        auditedByUserId: voidedByUserId,
+        auditNotes: reason?.trim() || "Voided / Reversed",
+        updatedAt: new Date(),
+      })
+      .where(eq(spotPurchases.id, spotPurchaseId))
+      .returning();
+
+    // Reverse journal entry if posted
+    const origJournals = await tx
+      .select()
+      .from(journalEntries)
+      .where(
+        and(
+          eq(journalEntries.organizationId, organizationId),
+          eq(journalEntries.sourceModule, "SPOT_PURCHASE"),
+          eq(journalEntries.sourceReferenceId, spotPurchaseId)
+        )
+      );
+
+    for (const origJe of origJournals) {
+      const origLines = await tx
+        .select()
+        .from(journalLineItems)
+        .where(eq(journalLineItems.journalEntryId, origJe.id));
+
+      if (origLines.length > 0) {
+        const revEntryNumber = `JE-VOID-${Date.now().toString().slice(-6)}`;
+        const [revJe] = await tx
+          .insert(journalEntries)
+          .values({
+            organizationId,
+            entryNumber: revEntryNumber,
+            entryDate: new Date().toISOString().split("T")[0],
+            narration: `Void / Reversal of ${existing.voucherNumber}${reason ? ` (${reason.trim()})` : ""}`,
+            sourceModule: "SPOT_PURCHASE_VOID",
+            sourceReferenceId: spotPurchaseId,
+            totalAmount: origJe.totalAmount,
+            status: "POSTED",
+            createdById: voidedByUserId,
+          })
+          .returning();
+
+        await tx.insert(journalLineItems).values(
+          origLines.map((l) => ({
+            journalEntryId: revJe.id,
+            accountId: l.accountId,
+            locationId: l.locationId,
+            partyId: l.partyId,
+            partyType: l.partyType,
+            debit: l.credit,
+            credit: l.debit,
+            narration: `Reversal: ${l.narration || existing.voucherNumber}`,
+          }))
+        );
+      }
+    }
+
+    // Reverse inventory ledger if posted
+    const origInvRows = await tx
+      .select()
+      .from(inventoryLedger)
+      .where(
+        and(
+          eq(inventoryLedger.organizationId, organizationId),
+          eq(inventoryLedger.locationId, locationId),
+          eq(inventoryLedger.referenceId, spotPurchaseId)
+        )
+      );
+
+    for (const inv of origInvRows) {
+      const qty = parseFloat(inv.quantityChange.toString());
+      if (qty !== 0) {
+        await tx.insert(inventoryLedger).values({
+          organizationId,
+          locationId,
+          vendorItemId: inv.vendorItemId,
+          eventType: "ADJUSTMENT",
+          quantityChange: (-qty).toString(),
+          balanceAfter: Math.max(0, parseFloat(inv.balanceAfter.toString()) - qty).toString(),
+          referenceId: spotPurchaseId,
+          notes: `Void / Reversal of ${existing.voucherNumber}`,
+          recordedBy: voidedByUserId,
+        });
+      }
+    }
+
+    return voidedRecord;
+  });
+
+  try {
+    revalidatePath("/purchasing");
+    revalidatePath("/purchasing/reports");
+    revalidatePath("/sales/day-close");
+  } catch {}
+  return updated;
+}
+
+/**
  * Fetches pending audit spot purchases for a specific branch.
  */
 export async function getPendingAuditSpotPurchases(
   organizationId: string,
   locationId: string,
-  status: "PENDING_AUDIT" | "AUDITED_CLEARED" | "FLAGGED_DISCREPANCY" | "ALL" = "PENDING_AUDIT"
+  status: "PENDING_AUDIT" | "AUDITED_CLEARED" | "FLAGGED_DISCREPANCY" | "VOIDED" | "ALL" = "PENDING_AUDIT"
 ) {
   const conditions = [
     eq(spotPurchases.organizationId, organizationId),

@@ -7,6 +7,7 @@ import {
   salesReceipts,
   tmbillOrders,
   spotPurchases,
+  items,
   journalEntries
 } from "@/db/schema";
 import { eq, and, sql, desc, gte, lte } from "drizzle-orm";
@@ -66,11 +67,13 @@ export async function getDayCloseContext(
       id: spotPurchases.id,
       voucherNumber: spotPurchases.voucherNumber,
       vendorName: spotPurchases.vendorName,
+      itemName: items.nameEn,
       totalAmount: spotPurchases.totalAmount,
       paymentSource: spotPurchases.paymentSource,
       auditStatus: spotPurchases.auditStatus
     })
     .from(spotPurchases)
+    .leftJoin(items, eq(spotPurchases.itemId, items.id))
     .where(
       and(
         eq(spotPurchases.organizationId, organizationId),

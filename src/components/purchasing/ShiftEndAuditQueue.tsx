@@ -7,7 +7,7 @@ import {
   Eye, 
   FileCheck 
 } from "lucide-react";
-import { auditSpotPurchase } from "@/app/purchasing/actions";
+import { auditSpotPurchase, voidSpotPurchase } from "@/app/purchasing/actions";
 import { useRouter } from "next/navigation";
 
 export interface SpotPurchaseAuditItem {
@@ -73,6 +73,27 @@ export function ShiftEndAuditQueue({
   const filteredPurchases = activeTab === "PENDING_AUDIT" 
     ? purchases.filter(p => p.auditStatus === "PENDING_AUDIT")
     : purchases;
+
+  const handleVoid = async (spotPurchaseId: string, voucherNumber: string) => {
+    const reason = window.prompt(`Reason for voiding / reversing ${voucherNumber} (this will reverse the journal & stock):`);
+    if (reason === null) return;
+    setErrorMessage(null);
+    setActioningId(spotPurchaseId);
+    startTransition(async () => {
+      try {
+        await voidSpotPurchase(spotPurchaseId, organizationId, locationId, currentUserId, reason || undefined);
+        if (onAuditComplete) {
+          onAuditComplete();
+        } else {
+          router.refresh();
+        }
+      } catch (err: any) {
+        setErrorMessage(err.message || "Failed to void spot purchase.");
+      } finally {
+        setActioningId(null);
+      }
+    });
+  };
 
   const handleAuditAction = async (
     purchaseId: string, 
@@ -355,6 +376,54 @@ export function ShiftEndAuditQueue({
                             }}
                           >
                             <AlertTriangle size={13} /> Flag
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isPending || isItemActioning}
+                            onClick={() => handleVoid(item.id, item.voucherNumber)}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "0.25rem",
+                              padding: "0.3rem 0.65rem",
+                              borderRadius: "4px",
+                              border: "1px solid #64748b",
+                              background: "rgba(100, 116, 139, 0.08)",
+                              color: "#475569",
+                              fontSize: "0.725rem",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                              opacity: isItemActioning ? 0.6 : 1
+                            }}
+                          >
+                            Void / Reverse
+                          </button>
+                        </div>
+                      ) : item.auditStatus === "FLAGGED_DISCREPANCY" ? (
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", justifyContent: "flex-end" }}>
+                          <span style={{ fontSize: "0.725rem", color: "#ef4444" }}>
+                            {item.auditNotes || "Flagged"}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isPending || isItemActioning}
+                            onClick={() => handleVoid(item.id, item.voucherNumber)}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "0.25rem",
+                              padding: "0.3rem 0.65rem",
+                              borderRadius: "4px",
+                              border: "1px solid #64748b",
+                              background: "rgba(100, 116, 139, 0.08)",
+                              color: "#475569",
+                              fontSize: "0.725rem",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                              opacity: isItemActioning ? 0.6 : 1
+                            }}
+                          >
+                            Void / Reverse
                           </button>
                         </div>
                       ) : (

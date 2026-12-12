@@ -4295,7 +4295,7 @@ export const branchPurchasePolicies = pgTable(
   ]
 );
 
-export const spotPurchaseAuditStatuses = ["PENDING_AUDIT", "AUDITED_CLEARED", "FLAGGED_DISCREPANCY"] as const;
+export const spotPurchaseAuditStatuses = ["PENDING_AUDIT", "AUDITED_CLEARED", "FLAGGED_DISCREPANCY", "VOIDED"] as const;
 
 export const spotPurchases = pgTable(
   "spot_purchases",

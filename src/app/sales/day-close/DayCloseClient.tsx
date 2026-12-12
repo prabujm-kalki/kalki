@@ -1193,7 +1193,7 @@ export function DayCloseClient() {
                         }}
                       >
                         <span style={{ color: "#1e293b", fontWeight: 500 }}>
-                          {exp.vendorName || exp.description || exp.voucherNumber || "Expense"}
+                          {exp.itemName || exp.vendorName || exp.description || exp.voucherNumber || "Expense"}
                         </span>
                         <strong style={{ color: "#b45309" }}>
                           ₹{parseFloat(exp.totalAmount || "0").toFixed(2)}

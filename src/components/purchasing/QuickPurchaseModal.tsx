@@ -424,7 +424,7 @@ export function QuickPurchaseModal({
 
               <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
                 <label style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text-color)" }}>
-                  Spot Vendor / Shop Name <span style={{ color: "#ef4444" }}>*</span>
+                  Spot Vendor / Shop Name <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>(Optional)</span>
                 </label>
                 <input
                   type="text"
@@ -440,7 +440,6 @@ export function QuickPurchaseModal({
                     background: "var(--background-color)",
                     color: "var(--text-color)"
                   }}
-                  required
                 />
                 {lastEodCloseDate && (
                   <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
