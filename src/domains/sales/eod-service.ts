@@ -8,7 +8,8 @@ import {
   tmbillOrders,
   spotPurchases,
   items,
-  journalEntries
+  journalEntries,
+  locations
 } from "@/db/schema";
 import { eq, and, sql, desc, gte, lte } from "drizzle-orm";
 import { processAccountingEvent } from "@/domains/finance/event-engine";
@@ -525,8 +526,53 @@ export async function closeDay(
 
     // 9. Fire Accounting Event for Day's Sales
     if (totalSystemSales > 0) {
-      // In restaurant POS receipts, amount is inclusive of taxes; 5% GST is standard
-      const totalTax = Math.round((totalSystemSales * 5 / 105) * 100) / 100;
+      const [locConfig] = await tx
+        .select({
+          gstEnabled: locations.gstEnabled,
+          gstRate: locations.gstRate,
+          gstExemptItems: locations.gstExemptItems,
+        })
+        .from(locations)
+        .where(eq(locations.id, locationId));
+
+      const gstEnabled = locConfig?.gstEnabled ?? true;
+      const gstRate = parseFloat(locConfig?.gstRate || "5");
+      const exemptItems = Array.isArray(locConfig?.gstExemptItems)
+        ? locConfig.gstExemptItems.map((s) => s.trim().toLowerCase()).filter(Boolean)
+        : [];
+
+      let totalTax = 0;
+      if (gstEnabled && gstRate > 0) {
+        let exemptSales = 0;
+        if (exemptItems.length > 0) {
+          const dayTxns = await tx
+            .select({
+              itemName: salesTransactions.itemName,
+              category: salesTransactions.category,
+              netAmount: salesTransactions.netAmount,
+            })
+            .from(salesTransactions)
+            .where(
+              and(
+                eq(salesTransactions.organizationId, organizationId),
+                eq(salesTransactions.locationId, locationId),
+                sql`DATE(timezone('Asia/Kolkata', ${salesTransactions.billTimestamp})) = DATE(${date})`
+              )
+            );
+
+          for (const txn of dayTxns) {
+            const itemLower = (txn.itemName || "").toLowerCase();
+            const catLower = (txn.category || "").toLowerCase();
+            if (exemptItems.some((ex) => itemLower.includes(ex) || catLower.includes(ex))) {
+              exemptSales += parseFloat(txn.netAmount || "0");
+            }
+          }
+        }
+
+        const taxableSales = Math.max(0, totalSystemSales - exemptSales);
+        totalTax = Math.round((taxableSales * gstRate / (100 + gstRate)) * 100) / 100;
+      }
+
       const netRevenue = totalSystemSales - totalTax;
 
       const salesLines: any[] = [];

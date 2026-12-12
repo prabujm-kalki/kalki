@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Settings, Save, AlertCircle, CheckCircle2, CreditCard, Layers } from "lucide-react";
+import { Settings, Save, AlertCircle, CheckCircle2, CreditCard, Layers, Percent, Plus, X } from "lucide-react";
 import { useSessionView } from "@/components/AppShell";
-import { fetchChartOfAccounts, fetchAccountingMappings, saveAccountingMapping } from "@/app/finance/actions";
+import { fetchChartOfAccounts, fetchAccountingMappings, saveAccountingMapping, fetchLocationGstSettings, saveLocationGstSettings } from "@/app/finance/actions";
 
 export function AccountsSettingsClient() {
   const { selected } = useSessionView();
@@ -12,6 +12,14 @@ export function AccountsSettingsClient() {
   const [mappings, setMappings] = useState<any[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
+
+  // Per-location GST settings
+  const [gstEnabled, setGstEnabled] = useState(true);
+  const [gstRate, setGstRate] = useState("5");
+  const [gstExemptItems, setGstExemptItems] = useState<string[]>([]);
+  const [newExemptItem, setNewExemptItem] = useState("");
+  const [savingGst, setSavingGst] = useState(false);
+  const [gstSavedMsg, setGstSavedMsg] = useState<string | null>(null);
 
   // System and Operational Mappings
   const SYSTEM_MAPPINGS = [
@@ -44,13 +52,19 @@ export function AccountsSettingsClient() {
     setError(null);
     Promise.all([
       fetchChartOfAccounts(selected.organizationId),
-      fetchAccountingMappings(selected.organizationId)
-    ]).then(([accRes, mapRes]) => {
+      fetchAccountingMappings(selected.organizationId),
+      selected.locationId ? fetchLocationGstSettings(selected.locationId) : Promise.resolve(null),
+    ]).then(([accRes, mapRes, gstRes]) => {
       if (accRes.success && mapRes.success) {
         setAccountsData(accRes.data as any);
         setMappings(mapRes.data as any[]);
       } else {
         setError("Failed to load settings data");
+      }
+      if (gstRes && gstRes.success && gstRes.data) {
+        setGstEnabled(gstRes.data.gstEnabled);
+        setGstRate(String(gstRes.data.gstRate ?? 5));
+        setGstExemptItems(gstRes.data.gstExemptItems || []);
       }
       setLoading(false);
     });
@@ -76,6 +90,39 @@ export function AccountsSettingsClient() {
       loadData();
     } else {
       alert("Error saving mapping: " + res.error);
+    }
+  };
+
+  const handleAddExemptItem = () => {
+    const trimmed = newExemptItem.trim();
+    if (!trimmed) return;
+    if (!gstExemptItems.some((item) => item.toLowerCase() === trimmed.toLowerCase())) {
+      setGstExemptItems([...gstExemptItems, trimmed]);
+    }
+    setNewExemptItem("");
+  };
+
+  const handleRemoveExemptItem = (idx: number) => {
+    setGstExemptItems(gstExemptItems.filter((_, i) => i !== idx));
+  };
+
+  const handleSaveGst = async () => {
+    if (!selected?.locationId) return;
+    setSavingGst(true);
+    setGstSavedMsg(null);
+    const parsedRate = parseFloat(gstRate);
+    const res = await saveLocationGstSettings({
+      locationId: selected.locationId,
+      gstEnabled,
+      gstRate: Number.isFinite(parsedRate) && parsedRate >= 0 ? parsedRate : 0,
+      gstExemptItems,
+    });
+    setSavingGst(false);
+    if (res.success) {
+      setGstSavedMsg("Saved!");
+      setTimeout(() => setGstSavedMsg(null), 3000);
+    } else {
+      alert("Error saving GST settings: " + res.error);
     }
   };
 
@@ -289,6 +336,195 @@ export function AccountsSettingsClient() {
           </table>
         </div>
       </div>
+
+      {/* Location GST & Tax Configuration */}
+      {selected?.locationId && (
+        <div className="card" style={{ padding: 0, overflow: "hidden", marginTop: "20px" }}>
+          <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--kalki-border)", background: "var(--kalki-surface-2)", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "12px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <Percent size={18} style={{ color: "var(--kalki-primary)" }} />
+              <span style={{ fontWeight: 600, fontSize: "15px", color: "var(--kalki-ink)" }}>
+                Location GST &amp; Tax Configuration ({selected.locationName})
+              </span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              {gstSavedMsg && (
+                <span style={{ fontSize: "12px", color: "#16a34a", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                  <CheckCircle2 size={14} /> {gstSavedMsg}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={handleSaveGst}
+                disabled={savingGst}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "7px 14px",
+                  borderRadius: "6px",
+                  border: "none",
+                  background: "var(--kalki-primary)",
+                  color: "#fff",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: savingGst ? "not-allowed" : "pointer",
+                  opacity: savingGst ? 0.7 : 1,
+                }}
+              >
+                <Save size={14} /> {savingGst ? "Saving..." : "Save GST Settings"}
+              </button>
+            </div>
+          </div>
+
+          <div style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "16px" }}>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: "14px", color: "var(--kalki-ink)" }}>Enable GST Calculation for this Location</div>
+                <div style={{ fontSize: "12px", color: "var(--kalki-muted)", marginTop: "2px" }}>
+                  When disabled, 100% of sales revenue is posted to Sales Revenue with ₹0 GST Output.
+                </div>
+              </div>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "13px", fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={gstEnabled}
+                  onChange={(e) => setGstEnabled(e.target.checked)}
+                  style={{ width: "16px", height: "16px", cursor: "pointer" }}
+                />
+                {gstEnabled ? "GST Enabled" : "GST Disabled"}
+              </label>
+            </div>
+
+            {gstEnabled && (
+              <>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "16px", paddingTop: "12px", borderTop: "1px solid var(--kalki-border)" }}>
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: "14px", color: "var(--kalki-ink)" }}>Default Inclusive GST Rate (%)</div>
+                    <div style={{ fontSize: "12px", color: "var(--kalki-muted)", marginTop: "2px" }}>
+                      Applied to taxable POS sales during End-of-Day Close (e.g., 5 for 5% GST).
+                    </div>
+                  </div>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    value={gstRate}
+                    onChange={(e) => setGstRate(e.target.value)}
+                    style={{
+                      width: "110px",
+                      height: "38px",
+                      padding: "6px 12px",
+                      fontSize: "13px",
+                      borderRadius: "6px",
+                      border: "1px solid var(--kalki-border)",
+                      background: "var(--kalki-surface)",
+                      color: "var(--kalki-ink)",
+                    }}
+                  />
+                </div>
+
+                <div style={{ paddingTop: "12px", borderTop: "1px solid var(--kalki-border)" }}>
+                  <div style={{ fontWeight: 600, fontSize: "14px", color: "var(--kalki-ink)" }}>GST-Exempt Items (Exceptions)</div>
+                  <div style={{ fontSize: "12px", color: "var(--kalki-muted)", marginTop: "2px", marginBottom: "10px" }}>
+                    Add item or category names (e.g., Hall Booking, Combo Order) that should not have GST calculated.
+                  </div>
+
+                  <div style={{ display: "flex", gap: "8px", marginBottom: "12px" }}>
+                    <input
+                      type="text"
+                      placeholder="Enter item name (e.g. Hall Booking)"
+                      value={newExemptItem}
+                      onChange={(e) => setNewExemptItem(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddExemptItem();
+                        }
+                      }}
+                      style={{
+                        flex: 1,
+                        maxWidth: "340px",
+                        height: "36px",
+                        padding: "6px 12px",
+                        fontSize: "13px",
+                        borderRadius: "6px",
+                        border: "1px solid var(--kalki-border)",
+                        background: "var(--kalki-surface)",
+                        color: "var(--kalki-ink)",
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddExemptItem}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        padding: "6px 12px",
+                        borderRadius: "6px",
+                        border: "1px solid var(--kalki-border)",
+                        background: "var(--kalki-surface-2)",
+                        color: "var(--kalki-ink)",
+                        fontSize: "13px",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Plus size={14} /> Add
+                    </button>
+                  </div>
+
+                  {gstExemptItems.length === 0 ? (
+                    <div style={{ fontSize: "12px", color: "var(--kalki-muted)", fontStyle: "italic" }}>
+                      No exempt items configured. All sales at this location will use {gstRate || 0}% GST.
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                      {gstExemptItems.map((item, idx) => (
+                        <span
+                          key={idx}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            padding: "4px 10px",
+                            borderRadius: "999px",
+                            background: "var(--kalki-surface-2)",
+                            border: "1px solid var(--kalki-border)",
+                            fontSize: "12px",
+                            fontWeight: 500,
+                            color: "var(--kalki-ink)",
+                          }}
+                        >
+                          {item}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveExemptItem(idx)}
+                            style={{
+                              background: "none",
+                              border: "none",
+                              padding: 0,
+                              cursor: "pointer",
+                              color: "var(--kalki-muted)",
+                              display: "inline-flex",
+                              alignItems: "center",
+                            }}
+                            title="Remove"
+                          >
+                            <X size={13} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

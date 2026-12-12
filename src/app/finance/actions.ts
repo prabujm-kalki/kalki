@@ -85,6 +85,74 @@ export async function saveAccountingMapping(input: {
   }
 }
 
+export async function fetchLocationGstSettings(locationId: string) {
+  const session = await getAuthSession();
+  if (!session?.user) throw new Error("Unauthorized");
+
+  try {
+    const [loc] = await db
+      .select({
+        id: locations.id,
+        name: locations.name,
+        gstEnabled: locations.gstEnabled,
+        gstRate: locations.gstRate,
+        gstExemptItems: locations.gstExemptItems,
+      })
+      .from(locations)
+      .where(eq(locations.id, locationId));
+
+    if (!loc) return { success: false, error: "Location not found" };
+    return {
+      success: true,
+      data: {
+        id: loc.id,
+        name: loc.name,
+        gstEnabled: loc.gstEnabled,
+        gstRate: parseFloat(loc.gstRate || "5"),
+        gstExemptItems: Array.isArray(loc.gstExemptItems) ? loc.gstExemptItems : [],
+      },
+    };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+}
+
+export async function saveLocationGstSettings(input: {
+  locationId: string;
+  gstEnabled: boolean;
+  gstRate: number;
+  gstExemptItems: string[];
+}) {
+  const session = await getAuthSession();
+  if (!session?.user) throw new Error("Unauthorized");
+
+  try {
+    const cleanedItems = input.gstExemptItems
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+
+    const [updated] = await db
+      .update(locations)
+      .set({
+        gstEnabled: input.gstEnabled,
+        gstRate: input.gstRate.toFixed(2),
+        gstExemptItems: cleanedItems,
+        updatedAt: new Date(),
+      })
+      .where(eq(locations.id, input.locationId))
+      .returning({
+        id: locations.id,
+        gstEnabled: locations.gstEnabled,
+        gstRate: locations.gstRate,
+        gstExemptItems: locations.gstExemptItems,
+      });
+
+    return { success: true, data: updated };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+}
+
 export async function postManualJournal(input: Omit<ManualJournalPayload, "triggeredByUserId">) {
   const session = await getAuthSession();
   if (!session?.user) throw new Error("Unauthorized");

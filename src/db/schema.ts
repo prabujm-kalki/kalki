@@ -100,6 +100,9 @@ export const locations = pgTable(
     businessType: varchar("business_type", { length: 50 }).notNull().default("RESTAURANT"), // 'RESTAURANT', 'RETAIL_STORE', 'EVENT_HALL', 'CORPORATE_HQ'
     operatingProfile: varchar("operating_profile", { length: 50 }).notNull().default("STANDARD"), // 'RURAL', 'URBAN_HIGH_RENT', 'HIGHWAY_EXPRESS', 'RETAIL_SUPERMARKET'
     isComparisonEnabled: boolean("is_comparison_enabled").notNull().default(true),
+    gstEnabled: boolean("gst_enabled").notNull().default(true),
+    gstRate: numeric("gst_rate", { precision: 5, scale: 2 }).notNull().default("5.00"),
+    gstExemptItems: jsonb("gst_exempt_items").$type<string[]>().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
