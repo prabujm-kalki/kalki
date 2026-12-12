@@ -6,7 +6,7 @@ import { getChartOfAccounts, createAccount, getAccountingMappings, createAccount
 import { processManualJournalEntry } from "@/domains/finance/event-engine";
 import { ManualJournalPayload } from "@/domains/finance/types";
 import { db } from "@/db";
-import { locations, salesTransactions, items as itemsTable } from "@/db/schema";
+import { locations, salesTransactions, items as itemsTable, tmbillOrderItems } from "@/db/schema";
 import { eq, and, sql } from "drizzle-orm";
 
 async function getAuthSession() {
@@ -163,7 +163,7 @@ export async function fetchAvailableSalesItems(organizationId: string, locationI
       conditions.push(eq(salesTransactions.locationId, locationId));
     }
 
-    const [txnRows, masterRows] = await Promise.all([
+    const [txnRows, masterRows, tmbillRows] = await Promise.all([
       db
         .selectDistinct({ itemName: salesTransactions.itemName })
         .from(salesTransactions)
@@ -174,6 +174,11 @@ export async function fetchAvailableSalesItems(organizationId: string, locationI
         .from(itemsTable)
         .where(eq(itemsTable.organizationId, organizationId))
         .limit(500),
+      db
+        .selectDistinct({ title: tmbillOrderItems.title })
+        .from(tmbillOrderItems)
+        .where(eq(tmbillOrderItems.organizationId, organizationId))
+        .limit(500),
     ]);
 
     const itemSet = new Set<string>();
@@ -183,6 +188,10 @@ export async function fetchAvailableSalesItems(organizationId: string, locationI
     }
     for (const r of masterRows) {
       const n = (r.name || "").trim();
+      if (n) itemSet.add(n);
+    }
+    for (const r of tmbillRows) {
+      const n = (r.title || "").trim();
       if (n) itemSet.add(n);
     }
 
