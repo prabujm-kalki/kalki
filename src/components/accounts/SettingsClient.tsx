@@ -437,34 +437,36 @@ export function AccountsSettingsClient() {
                   </div>
 
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "12px" }}>
-                    {availableItems.length > 0 && (
-                      <select
-                        className="kalki-select"
-                        value=""
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (val && !gstExemptItems.some((item) => item.toLowerCase() === val.toLowerCase())) {
-                            setGstExemptItems([...gstExemptItems, val]);
-                          }
-                        }}
-                        style={{
-                          minWidth: "240px",
-                          maxWidth: "320px",
-                          height: "36px",
-                          padding: "6px 12px",
-                          fontSize: "13px",
-                        }}
-                      >
-                        <option value="">-- Select from available items --</option>
-                        {availableItems
-                          .filter((item) => !gstExemptItems.some((ex) => ex.toLowerCase() === item.toLowerCase()))
-                          .map((item) => (
-                            <option key={item} value={item}>
-                              {item}
-                            </option>
-                          ))}
-                      </select>
-                    )}
+                    <select
+                      className="kalki-select"
+                      value=""
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val && !gstExemptItems.some((item) => item.toLowerCase() === val.toLowerCase())) {
+                          setGstExemptItems([...gstExemptItems, val]);
+                        }
+                      }}
+                      style={{
+                        minWidth: "240px",
+                        maxWidth: "320px",
+                        height: "36px",
+                        padding: "6px 12px",
+                        fontSize: "13px",
+                      }}
+                    >
+                      <option value="">
+                        {availableItems.length > 0
+                          ? "-- Select from available items --"
+                          : "-- No items found --"}
+                      </option>
+                      {availableItems
+                        .filter((item) => !gstExemptItems.some((ex) => ex.toLowerCase() === item.toLowerCase()))
+                        .map((item) => (
+                          <option key={item} value={item}>
+                            {item}
+                          </option>
+                        ))}
+                    </select>
 
                     <input
                       type="text"
