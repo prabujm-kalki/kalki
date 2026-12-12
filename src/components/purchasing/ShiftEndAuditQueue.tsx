@@ -246,7 +246,8 @@ export function ShiftEndAuditQueue({
               {filteredPurchases.map((item) => {
                 const isItemActioning = actioningId === item.id;
                 const isSelfSubmitted = Boolean(item.submittedByUserId && item.submittedByUserId === currentUserId);
-                const formattedDate = new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                const createdDate = new Date(item.createdAt);
+                const formattedDate = `${createdDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}, ${createdDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
                 return (
                   <tr key={item.id} style={{ borderBottom: "1px solid var(--border-color)" }}>
                     <td style={{ padding: "0.55rem 0.75rem" }}>
