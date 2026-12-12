@@ -85,6 +85,7 @@ export function ShiftEndAuditQueue({
         setErrorMessage(res.error);
         return;
       }
+      window.alert(`Void / Reversal posted successfully for ${voucherNumber}.\n\nAll relevant inventory and accounting entries have been reversed.`);
       if (onAuditComplete) {
         onAuditComplete();
       } else {

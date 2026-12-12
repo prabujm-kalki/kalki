@@ -311,18 +311,7 @@ export async function executeQuickPurchase(input: QuickPurchaseInput) {
       );
 
     const currentDailyTotal = todayRows.reduce((acc, r) => acc + parseFloat(r.totalAmount.toString()), 0);
-    const currentItemRows = todayRows.filter(r => r.itemId === input.itemId);
-    const currentItemCount = currentItemRows.length;
-    const currentItemDailyTotal = currentItemRows.reduce((acc, r) => acc + parseFloat(r.totalAmount.toString()), 0);
-
-    if (item.spotPurchasePriceLimit) {
-      const itemLimit = parseFloat(item.spotPurchasePriceLimit.toString());
-      if (currentItemDailyTotal + input.totalAmount > itemLimit) {
-        throw new Error(
-          `Total spot purchase for '${item.nameEn}' today (₹${(currentItemDailyTotal + input.totalAmount).toFixed(2)}) would exceed item limit cap of ₹${itemLimit.toFixed(2)}.`
-        );
-      }
-    }
+    const currentItemCount = todayRows.filter(r => r.itemId === input.itemId).length;
 
     if (currentDailyTotal + input.totalAmount > maxDailyLimit) {
       throw new Error(`Daily spot purchase total would exceed branch cap of ₹${maxDailyLimit.toFixed(2)}.`);

@@ -49,7 +49,7 @@ export function QuickPurchaseModal({
   onSuccess,
 }: QuickPurchaseModalProps) {
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  const [isPending, setIsPending] = useState(false);
 
   // Form State
   const [itemsList, setItemsList] = useState<SpotItem[]>([]);
@@ -223,36 +223,37 @@ export function QuickPurchaseModal({
     if (policyError) return;
     if (!selectedItem) return;
 
-    startTransition(async () => {
-      try {
-        const result = await executeQuickPurchase({
-          organizationId,
-          locationId,
-          itemId: selectedItemId,
-          vendorName: vendorName.trim() || "Local Spot Vendor",
-          quantity,
-          uom: selectedItem.unit,
-          unitPrice,
-          totalAmount,
-          paymentSource,
-          receiptPhotoUrl: receiptPhotoUrl || null,
-          submittedByUserId: currentUserId,
-          notes: notes.trim() || undefined,
-          purchaseDate,
-        });
+    setIsPending(true);
+    try {
+      const result = await executeQuickPurchase({
+        organizationId,
+        locationId,
+        itemId: selectedItemId,
+        vendorName: vendorName.trim() || "Local Spot Vendor",
+        quantity,
+        uom: selectedItem.unit,
+        unitPrice,
+        totalAmount,
+        paymentSource,
+        receiptPhotoUrl: receiptPhotoUrl || null,
+        submittedByUserId: currentUserId,
+        notes: notes.trim() || undefined,
+        purchaseDate,
+      });
 
-        setSuccessVoucher(result.voucherNumber);
-        setTimeout(() => {
-          setSuccessVoucher(null);
-          onClose();
-          if (onSuccess) onSuccess();
-          router.refresh();
-        }, 1800);
-      } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : "Submission failed";
-        setPolicyError(message);
-      }
-    });
+      setSuccessVoucher(result.voucherNumber);
+      setTimeout(() => {
+        setSuccessVoucher(null);
+        onClose();
+        if (onSuccess) onSuccess();
+        router.refresh();
+      }, 1800);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Submission failed";
+      setPolicyError(message);
+    } finally {
+      setIsPending(false);
+    }
   };
 
   if (!isOpen) return null;
