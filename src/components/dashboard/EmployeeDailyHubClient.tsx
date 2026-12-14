@@ -6,8 +6,11 @@ import {
   EmployeeDashboardPulse,
   fetchMyLatestPayslip,
   MyLatestPayslip,
+  fetchMyAttendanceDetails,
+  MyAttendanceDetails,
 } from "@/app/actions/employee-personal-pulse";
 import { MyPayslipModal } from "./MyPayslipModal";
+import { MyAttendanceModal } from "./MyAttendanceModal";
 import {
   getMissingPunchesSinceLastPayroll,
   MissingPunchesSummary,
@@ -56,6 +59,29 @@ export function EmployeeDailyHubClient({
   const [payslipLoading, setPayslipLoading] = useState(false);
   const [payslipData, setPayslipData] = useState<MyLatestPayslip | null>(null);
   const [payslipError, setPayslipError] = useState<string | null>(null);
+
+  const [isAttendanceOpen, setIsAttendanceOpen] = useState(false);
+  const [attendanceLoading, setAttendanceLoading] = useState(false);
+  const [attendanceData, setAttendanceData] = useState<MyAttendanceDetails | null>(null);
+  const [attendanceError, setAttendanceError] = useState<string | null>(null);
+
+  const loadAttendance = async (year?: number, month?: number) => {
+    setAttendanceLoading(true);
+    setAttendanceError(null);
+    const res = await fetchMyAttendanceDetails(organizationId, year, month);
+    if (!res.success) {
+      setAttendanceError(res.error || "Failed to load attendance details");
+      setAttendanceData(null);
+    } else {
+      setAttendanceData(res.data ?? null);
+    }
+    setAttendanceLoading(false);
+  };
+
+  const handleOpenAttendance = async () => {
+    setIsAttendanceOpen(true);
+    await loadAttendance();
+  };
 
   const handleOpenPayslip = async () => {
     setIsPayslipOpen(true);
@@ -499,6 +525,49 @@ export function EmployeeDailyHubClient({
         </div>
       </button>
 
+      {/* Quick Link: View Attendance & Punch Details */}
+      <button
+        type="button"
+        onClick={handleOpenAttendance}
+        style={{
+          width: "100%",
+          textAlign: "left",
+          cursor: "pointer",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "0.9rem 1.25rem",
+          borderRadius: "12px",
+          background: "var(--kalki-card-bg, #ffffff)",
+          border: "1px solid var(--kalki-border, #e2e8f0)",
+          color: "var(--kalki-text, #0f172a)",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
+          <div style={{
+            width: "38px",
+            height: "38px",
+            borderRadius: "10px",
+            background: "rgba(13, 148, 136, 0.1)",
+            color: "#0d9488",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}>
+            <Clock size={20} />
+          </div>
+          <div>
+            <div style={{ fontWeight: 600, fontSize: "0.95rem" }}>My Attendance</div>
+            <div style={{ fontSize: "0.8rem", color: "var(--kalki-text-secondary, #64748b)" }}>
+              View detailed daily punch logs, working hours, and check-in/out history
+            </div>
+          </div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontWeight: 600, fontSize: "0.85rem", color: "#0d9488" }}>
+          View Attendance <ChevronRight size={18} />
+        </div>
+      </button>
+
       {/* Cashier Pending Disbursements Alert */}
       {pulse.pendingDisbursementsCount !== undefined && pulse.pendingDisbursementsCount > 0 && (
         <Link
@@ -707,6 +776,15 @@ export function EmployeeDailyHubClient({
         payslip={payslipData}
         loading={payslipLoading}
         error={payslipError}
+      />
+
+      <MyAttendanceModal
+        isOpen={isAttendanceOpen}
+        onClose={() => setIsAttendanceOpen(false)}
+        data={attendanceData}
+        loading={attendanceLoading}
+        error={attendanceError}
+        onChangeMonth={(year, month) => loadAttendance(year, month)}
       />
     </div>
   );

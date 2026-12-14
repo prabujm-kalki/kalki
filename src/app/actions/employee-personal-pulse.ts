@@ -439,3 +439,259 @@ export async function fetchMyLatestPayslip(organizationId: string): Promise<{
     return { success: false, error: err?.message || "Failed to load payslip" };
   }
 }
+
+export interface PunchDetailItem {
+  id: string;
+  punchType: string;
+  time: string;
+  isoTime: string;
+  source: string | null;
+}
+
+export interface DailyAttendanceRecord {
+  date: string; // YYYY-MM-DD in IST
+  displayDate: string; // e.g. "Mon, 14 Dec"
+  firstIn: string | null;
+  lastOut: string | null;
+  totalMinutes: number;
+  durationFormatted: string;
+  status: "COMPLETE" | "INCOMPLETE" | "ACTIVE";
+  punches: PunchDetailItem[];
+}
+
+export interface MyAttendanceDetails {
+  monthLabel: string;
+  year: number;
+  month: number; // 1-12
+  summary: {
+    daysPresent: number;
+    totalHoursFormatted: string;
+    avgHoursFormatted: string;
+    incompleteDays: number;
+    totalPunches: number;
+  };
+  days: DailyAttendanceRecord[];
+}
+
+function formatDurationMinutes(totalMins: number): string {
+  if (totalMins <= 0) return "0h 0m";
+  const hrs = Math.floor(totalMins / 60);
+  const mins = Math.round(totalMins % 60);
+  return `${hrs}h ${mins}m`;
+}
+
+export async function fetchMyAttendanceDetails(
+  organizationId: string,
+  year?: number,
+  month?: number // 1-12
+): Promise<{
+  success: boolean;
+  data?: MyAttendanceDetails;
+  error?: string;
+}> {
+  try {
+    const session = await auth.api.getSession({ headers: await headers() });
+    if (!session?.user?.id) {
+      return { success: false, error: "Unauthorized" };
+    }
+
+    const [emp] = await db
+      .select({
+        id: employees.id,
+        employeeCode: employees.employeeCode,
+      })
+      .from(employees)
+      .where(
+        and(
+          eq(employees.organizationId, organizationId),
+          eq(employees.userId, session.user.id)
+        )
+      )
+      .limit(1);
+
+    if (!emp) {
+      return { success: false, error: "Employee record not found" };
+    }
+
+    // Determine target year/month in IST
+    const nowIst = new Date(
+      new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" })
+    );
+    const targetYear = year ?? nowIst.getFullYear();
+    const targetMonth = month ?? nowIst.getMonth() + 1; // 1-12
+
+    // Build IST month boundaries in UTC
+    const startIstStr = `${targetYear}-${String(targetMonth).padStart(2, "0")}-01T00:00:00+05:30`;
+    const nextMonthYear = targetMonth === 12 ? targetYear + 1 : targetYear;
+    const nextMonth = targetMonth === 12 ? 1 : targetMonth + 1;
+    const endIstStr = `${nextMonthYear}-${String(nextMonth).padStart(2, "0")}-01T00:00:00+05:30`;
+
+    const startDate = new Date(startIstStr);
+    const endDate = new Date(endIstStr);
+
+    const punchRows = await db
+      .select({
+        id: rawBiometricPunches.id,
+        punchType: rawBiometricPunches.punchType,
+        punchTime: rawBiometricPunches.punchTimestamp,
+      })
+      .from(rawBiometricPunches)
+      .where(
+        and(
+          eq(rawBiometricPunches.organizationId, organizationId),
+          eq(rawBiometricPunches.employeeId, emp.id),
+          gte(rawBiometricPunches.punchTimestamp, startDate),
+          lte(rawBiometricPunches.punchTimestamp, new Date(endDate.getTime() - 1))
+        )
+      )
+      .orderBy(rawBiometricPunches.punchTimestamp);
+
+    const todayIstKey = nowIst.toLocaleDateString("en-CA", {
+      timeZone: "Asia/Kolkata",
+    });
+
+    // Group punches by IST date (YYYY-MM-DD)
+    const grouped = new Map<string, typeof punchRows>();
+    for (const row of punchRows) {
+      const dateKey = new Date(row.punchTime).toLocaleDateString("en-CA", {
+        timeZone: "Asia/Kolkata",
+      });
+      const list = grouped.get(dateKey) || [];
+      list.push(row);
+      grouped.set(dateKey, list);
+    }
+
+    const days: DailyAttendanceRecord[] = [];
+    let totalMinutesAll = 0;
+    let incompleteDays = 0;
+
+    // Sort dates descending (most recent first)
+    const sortedDates = Array.from(grouped.keys()).sort((a, b) =>
+      b.localeCompare(a)
+    );
+
+    for (const dateKey of sortedDates) {
+      const dayPunches = grouped.get(dateKey) || [];
+      const firstInRow = dayPunches.find((p) => p.punchType === "PUNCH_IN");
+      const lastOutRow = [...dayPunches]
+        .reverse()
+        .find((p) => p.punchType === "PUNCH_OUT");
+
+      // Calculate working minutes from PUNCH_IN -> PUNCH_OUT pairs
+      let dayMinutes = 0;
+      let openInTime: number | null = null;
+      for (const p of dayPunches) {
+        const ts = new Date(p.punchTime).getTime();
+        if (p.punchType === "PUNCH_IN" || p.punchType === "BREAK_END") {
+          if (openInTime === null) openInTime = ts;
+        } else if (p.punchType === "PUNCH_OUT" || p.punchType === "BREAK_START") {
+          if (openInTime !== null) {
+            dayMinutes += Math.max(0, (ts - openInTime) / 60000);
+            openInTime = null;
+          }
+        }
+      }
+
+      const lastPunch = dayPunches[dayPunches.length - 1];
+      const isStillOpen =
+        openInTime !== null ||
+        (lastPunch &&
+          (lastPunch.punchType === "PUNCH_IN" ||
+            lastPunch.punchType === "BREAK_END" ||
+            lastPunch.punchType === "BREAK_START"));
+
+      let status: "COMPLETE" | "INCOMPLETE" | "ACTIVE" = "COMPLETE";
+      if (isStillOpen) {
+        if (dateKey === todayIstKey) {
+          status = "ACTIVE";
+        } else {
+          status = "INCOMPLETE";
+          incompleteDays += 1;
+        }
+      }
+
+      totalMinutesAll += dayMinutes;
+
+      const displayDate = new Date(`${dateKey}T12:00:00+05:30`).toLocaleDateString(
+        "en-IN",
+        {
+          timeZone: "Asia/Kolkata",
+          weekday: "short",
+          day: "2-digit",
+          month: "short",
+        }
+      );
+
+      days.push({
+        date: dateKey,
+        displayDate,
+        firstIn: firstInRow
+          ? new Date(firstInRow.punchTime).toLocaleTimeString("en-IN", {
+              timeZone: "Asia/Kolkata",
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: true,
+            })
+          : null,
+        lastOut: lastOutRow
+          ? new Date(lastOutRow.punchTime).toLocaleTimeString("en-IN", {
+              timeZone: "Asia/Kolkata",
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: true,
+            })
+          : null,
+        totalMinutes: Math.round(dayMinutes),
+        durationFormatted: formatDurationMinutes(dayMinutes),
+        status,
+        punches: dayPunches.map((p) => ({
+          id: p.id,
+          punchType: p.punchType,
+          time: new Date(p.punchTime).toLocaleTimeString("en-IN", {
+            timeZone: "Asia/Kolkata",
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hour12: true,
+          }),
+          isoTime: new Date(p.punchTime).toISOString(),
+          source: null,
+        })),
+      });
+    }
+
+    const daysPresent = days.length;
+    const avgMinutes = daysPresent > 0 ? totalMinutesAll / daysPresent : 0;
+
+    const monthLabel = new Date(
+      `${targetYear}-${String(targetMonth).padStart(2, "0")}-15T12:00:00+05:30`
+    ).toLocaleDateString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      month: "long",
+      year: "numeric",
+    });
+
+    return {
+      success: true,
+      data: {
+        monthLabel,
+        year: targetYear,
+        month: targetMonth,
+        summary: {
+          daysPresent,
+          totalHoursFormatted: formatDurationMinutes(totalMinutesAll),
+          avgHoursFormatted: formatDurationMinutes(avgMinutes),
+          incompleteDays,
+          totalPunches: punchRows.length,
+        },
+        days,
+      },
+    };
+  } catch (err: any) {
+    console.error("fetchMyAttendanceDetails error:", err);
+    return {
+      success: false,
+      error: err?.message || "Failed to load attendance details",
+    };
+  }
+}

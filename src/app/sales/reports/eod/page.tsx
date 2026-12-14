@@ -32,6 +32,11 @@ interface EODContextData {
     paymentSource: string | null;
     auditStatus: string | null;
   }[];
+  contraPettyCash?: {
+    in: number;
+    out: number;
+    net: number;
+  };
   systemSales: {
     cash: number;
     upi: number;
@@ -107,8 +112,10 @@ function EODReportContent() {
   const formatCurrency = (val: number) =>
     `₹${val.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+  const contraNet = eodData?.contraPettyCash?.net ?? 0;
+
   const expectedCashInDrawer = eodData
-    ? eodData.openingCash + eodData.systemSales.cash - eodData.cashExpenses
+    ? eodData.openingCash + eodData.systemSales.cash - eodData.cashExpenses + contraNet
     : 0;
 
   const actualCountedCash = eodData?.isClosed
@@ -355,6 +362,11 @@ function EODReportContent() {
               <div style={{ fontSize: "1.5rem", fontWeight: 700, marginTop: "0.4rem", color: "#dc2626" }}>
                 {formatCurrency(eodData.cashExpenses)}
               </div>
+              {contraNet !== 0 && (
+                <div style={{ fontSize: "0.75rem", color: "var(--kalki-text-secondary)", marginTop: "0.25rem" }}>
+                  Contra (Petty Cash): {contraNet > 0 ? "+" : ""}{formatCurrency(contraNet)}
+                </div>
+              )}
             </div>
 
             <div className="card" style={{ padding: "1.25rem" }}>

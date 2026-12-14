@@ -9,6 +9,8 @@ import {
   spotPurchases,
   items,
   journalEntries,
+  journalLineItems,
+  accounts,
   locations
 } from "@/db/schema";
 import { eq, and, sql, desc, gte, lte } from "drizzle-orm";
@@ -210,6 +212,38 @@ export async function getDayCloseContext(
     cashExpenses,
     upiExpenses,
     expensesList: expenses,
+    contraPettyCash: await (async () => {
+      const contraRows = await db
+        .select({
+          debit: journalLineItems.debit,
+          credit: journalLineItems.credit,
+        })
+        .from(journalLineItems)
+        .innerJoin(journalEntries, eq(journalLineItems.journalEntryId, journalEntries.id))
+        .innerJoin(accounts, eq(journalLineItems.accountId, accounts.id))
+        .where(
+          and(
+            eq(journalEntries.organizationId, organizationId),
+            eq(journalEntries.entryDate, date),
+            eq(journalEntries.status, "POSTED"),
+            sql`${journalEntries.sourceModule} IN ('MANUAL', 'CONTRA')`,
+            eq(journalLineItems.locationId, locationId),
+            sql`LOWER(${accounts.name}) LIKE '%petty cash%'`
+          )
+        );
+
+      let totalIn = 0;
+      let totalOut = 0;
+      for (const row of contraRows) {
+        totalIn += parseFloat(row.debit || "0");
+        totalOut += parseFloat(row.credit || "0");
+      }
+      return {
+        in: totalIn,
+        out: totalOut,
+        net: totalIn - totalOut,
+      };
+    })(),
     systemSales: {
       cash: systemCashSales,
       upi: systemUpiSales,
