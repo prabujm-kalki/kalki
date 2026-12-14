@@ -85,6 +85,7 @@ export function DayCloseClient() {
     cashExpenses: number;
     upiExpenses: number;
     expensesList: any[];
+    contraPettyCash?: { in: number; out: number; net: number };
     systemSales: { cash: number; upi: number; other: number; total: number };
   } | null>(null);
 
@@ -190,10 +191,11 @@ export function DayCloseClient() {
 
   const cashExpenses = contextData?.cashExpenses || 0;
   const upiExpenses = contextData?.upiExpenses || 0;
+  const contraPettyCashNet = contextData?.contraPettyCash?.net || 0;
 
   // Real-time Standard Formula:
-  // Net Calculated Cash Sales = Cash in Hand + Cash Expenses - Opening Cash
-  const netCashSales = cashInHand + cashExpenses - effectiveOpeningCash;
+  // Net Calculated Cash Sales = Cash in Hand + Cash Expenses - Opening Cash - Contra Petty Cash Net
+  const netCashSales = cashInHand + cashExpenses - effectiveOpeningCash - contraPettyCashNet;
   // Net Calculated UPI Sales = Declared UPI + UPI Expenses
   const netUpiSales = parsedUpi + upiExpenses;
   // Net Calculated Total Sales

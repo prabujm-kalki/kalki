@@ -220,25 +220,37 @@ export class TMBillService {
         })
         .where(eq(tmbillOrders.id, existingOrder[0].id));
 
-      // Back-propagate to salesInvoices if it was previously created as PENDING/CREDIT and is now settled
-      if (isSettled) {
-        const invNumber = "TM-" + String(order.order_id);
-        const [existingInvoice] = await db.select().from(salesInvoices)
-          .where(and(
-            eq(salesInvoices.organizationId, this.organizationId),
-            eq(salesInvoices.invoiceNumber, invNumber)
-          ))
-          .limit(1);
+      // Back-propagate to salesInvoices if it was previously created as PENDING/CREDIT (not yet PAID)
+      const invNumber = "TM-" + String(order.order_id);
+      const [existingInvoice] = await db.select().from(salesInvoices)
+        .where(and(
+          eq(salesInvoices.organizationId, this.organizationId),
+          eq(salesInvoices.invoiceNumber, invNumber)
+        ))
+        .limit(1);
 
-        if (existingInvoice && existingInvoice.paymentStatus !== "PAID") {
+      if (existingInvoice && existingInvoice.paymentStatus !== "PAID") {
+        const discountVal = Number(order.order_level_discount || 0);
+        const subtotalVal = Number(order.order_subtotal || 0);
+        const taxVal = Number(order.order_level_total_taxes || 0) + Number(order.charges_level_total_tax || 0);
+        const roundOffVal = Number(order.extra_details?.roundedAmount || 0);
+        const totalVal = Number(order.order_total || 0);
+
+        const updatePayload: Record<string, any> = {
+          subtotalAmount: subtotalVal.toFixed(2),
+          discountAmount: discountVal.toFixed(2),
+          taxableAmount: Math.max(0, subtotalVal - discountVal).toFixed(2),
+          taxAmount: taxVal.toFixed(2),
+          roundOffAmount: roundOffVal.toFixed(2),
+          grandTotal: totalVal.toFixed(2),
+          totalAmount: totalVal.toFixed(2),
+          tmbillRawData: order,
+        };
+
+        if (isSettled) {
           const resolvedMode = newPaymentMode || "PAID";
-          await db.update(salesInvoices)
-            .set({
-              paymentStatus: "PAID",
-              paymentMode: resolvedMode,
-              tmbillRawData: order
-            })
-            .where(eq(salesInvoices.id, existingInvoice.id));
+          updatePayload.paymentStatus = "PAID";
+          updatePayload.paymentMode = resolvedMode;
 
           // Ensure corresponding salesReceipt is generated
           const receiptNum = "REC-TM-" + String(order.order_id);
@@ -256,11 +268,15 @@ export class TMBillService {
               customerId: existingInvoice.customerId,
               receiptNumber: receiptNum,
               receiptDate: existingInvoice.invoiceDate || new Date(),
-              amount: String(order.order_total || existingInvoice.grandTotal || 0),
+              amount: totalVal.toFixed(2),
               paymentMethod: resolvedMode
             });
           }
         }
+
+        await db.update(salesInvoices)
+          .set(updatePayload)
+          .where(eq(salesInvoices.id, existingInvoice.id));
       }
 
       return;
@@ -438,6 +454,13 @@ export class TMBillService {
            }
         }
 
+        const raw = (order.rawData as any) || {};
+        const subtotalVal = Number(order.orderSubtotal || 0);
+        const discountVal = Number(raw.order_level_discount || 0);
+        const taxVal = Number(raw.order_level_total_taxes || 0) + Number(raw.charges_level_total_tax || 0);
+        const roundOffVal = Number(raw.extra_details?.roundedAmount || 0);
+        const totalVal = Number(order.orderTotal || 0);
+
         try {
           await tx.insert(salesInvoices).values({
           channelId,
@@ -449,16 +472,16 @@ export class TMBillService {
           issueDate: order.orderDateTime || new Date(),
           customerId: customerId,
           customerName: customerName,
-          subtotalAmount: String(order.orderSubtotal || 0),
-          discountAmount: "0.00",
-          taxableAmount: String(order.orderSubtotal || 0),
+          subtotalAmount: subtotalVal.toFixed(2),
+          discountAmount: discountVal.toFixed(2),
+          taxableAmount: Math.max(0, subtotalVal - discountVal).toFixed(2),
           cgstAmount: "0.00",
           sgstAmount: "0.00",
           igstAmount: "0.00",
-          taxAmount: String((Number(order.orderTotal) - Number(order.orderSubtotal)) || 0),
-          roundOffAmount: "0.00",
-          grandTotal: String(order.orderTotal || 0),
-          totalAmount: String(order.orderTotal || 0),
+          taxAmount: taxVal.toFixed(2),
+          roundOffAmount: roundOffVal.toFixed(2),
+          grandTotal: totalVal.toFixed(2),
+          totalAmount: totalVal.toFixed(2),
           paymentStatus: paymentStatus,
           paymentMode: paymentModeResolved,
           tmbillRawData: order.rawData,
