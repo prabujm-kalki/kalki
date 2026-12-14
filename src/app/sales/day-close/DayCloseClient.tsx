@@ -815,7 +815,7 @@ export function DayCloseClient() {
             Count the physical notes and coins in the cash drawer at end of day.
           </p>
           
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "10px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "10px" }}>
             {STANDARD_DENOMINATIONS.map((den) => (
               <div key={den} style={{ display: "flex", alignItems: "center", gap: "6px", background: "#f8fafc", padding: "8px 10px", borderRadius: "6px", border: "1px solid #e2e8f0", minWidth: 0 }}>
                 <span style={{ fontWeight: 600, width: "38px", textAlign: "right", fontSize: "0.85rem", flexShrink: 0 }}>₹{den}</span>

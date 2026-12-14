@@ -226,8 +226,8 @@ export async function getDayCloseContext(
             eq(journalEntries.organizationId, organizationId),
             eq(journalEntries.entryDate, date),
             eq(journalEntries.status, "POSTED"),
-            sql`${journalEntries.sourceModule} IN ('MANUAL', 'CONTRA')`,
-            eq(journalLineItems.locationId, locationId),
+            sql`${journalEntries.sourceModule} IN ('MANUAL', 'CONTRA', 'TRANSFER', 'FUND_TRANSFER')`,
+            sql`(${journalLineItems.locationId} = ${locationId} OR ${journalLineItems.locationId} IS NULL)`,
             sql`LOWER(${accounts.name}) LIKE '%petty cash%'`
           )
         );
