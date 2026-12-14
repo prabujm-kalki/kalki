@@ -61,7 +61,13 @@ function getAuditStatusBadge(status?: string): { label: string; bg: string; colo
 
 export function DayCloseClient() {
   const { selected, session } = useSessionView();
-  const [date, setDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [date, setDate] = useState(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  });
   const [counts, setCounts] = useState<Record<number, number>>(
     STANDARD_DENOMINATIONS.reduce((acc, den) => ({ ...acc, [den]: 0 }), {})
   );
@@ -197,7 +203,7 @@ export function DayCloseClient() {
   // Net Calculated Cash Sales = Cash in Hand + Cash Expenses - Opening Cash - Contra Petty Cash Net
   const netCashSales = cashInHand + cashExpenses - effectiveOpeningCash - contraPettyCashNet;
   // Net Calculated UPI Sales = Declared UPI + UPI Expenses
-  const netUpiSales = parsedUpi + upiExpenses;
+  const netUpiSales = parsedUpi;
   // Net Calculated Total Sales
   const netCalculatedSales = netCashSales + netUpiSales;
 
@@ -716,7 +722,7 @@ export function DayCloseClient() {
   }
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "1.8fr 1.2fr", gap: "2rem", alignItems: "start" }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.35fr) minmax(360px, 1fr)", gap: "1.5rem", alignItems: "start" }}>
       {/* Left Column: Input Form */}
       <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
         {/* Date and Location Header Card */}
@@ -811,9 +817,9 @@ export function DayCloseClient() {
           
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "10px" }}>
             {STANDARD_DENOMINATIONS.map((den) => (
-              <div key={den} style={{ display: "flex", alignItems: "center", gap: "8px", background: "#f8fafc", padding: "8px 10px", borderRadius: "6px", border: "1px solid #e2e8f0" }}>
-                <span style={{ fontWeight: 600, width: "45px", textAlign: "right", fontSize: "0.9rem" }}>₹{den}</span>
-                <span style={{ color: "#94a3b8", fontSize: "0.8rem" }}>×</span>
+              <div key={den} style={{ display: "flex", alignItems: "center", gap: "6px", background: "#f8fafc", padding: "8px 10px", borderRadius: "6px", border: "1px solid #e2e8f0", minWidth: 0 }}>
+                <span style={{ fontWeight: 600, width: "38px", textAlign: "right", fontSize: "0.85rem", flexShrink: 0 }}>₹{den}</span>
+                <span style={{ color: "#94a3b8", fontSize: "0.8rem", flexShrink: 0 }}>×</span>
                 <input 
                   type="number" 
                   min="0"
@@ -821,9 +827,9 @@ export function DayCloseClient() {
                   placeholder="0"
                   value={counts[den] || ""}
                   onChange={(e) => handleCountChange(den, e.target.value)}
-                  style={{ width: "70px", textAlign: "center", padding: "4px 8px", height: "32px", fontSize: "0.9rem" }}
+                  style={{ width: "58px", textAlign: "center", padding: "4px 6px", height: "32px", fontSize: "0.85rem", flexShrink: 0 }}
                 />
-                <span style={{ fontSize: "0.8rem", color: "#64748b", marginLeft: "auto", fontWeight: 500 }}>
+                <span style={{ fontSize: "0.8rem", color: "#64748b", marginLeft: "auto", fontWeight: 500, whiteSpace: "nowrap" }}>
                   = ₹{(den * (counts[den] || 0)).toLocaleString()}
                 </span>
               </div>
@@ -954,9 +960,9 @@ export function DayCloseClient() {
         <div style={{ display: "flex", flexDirection: "column", gap: "10px", padding: "14px", background: "var(--kalki-bg)", borderRadius: "8px", border: "1px solid var(--kalki-border)", marginBottom: "1.2rem" }}>
           <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "#475569", textTransform: "uppercase" }}>Calculation Breakdown</div>
           
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", fontSize: "0.85rem" }}>
             <span>Cash in Hand:</span>
-            <strong>+ ₹{cashInHand.toFixed(2)}</strong>
+            <strong style={{ whiteSpace: "nowrap" }}>+ ₹{cashInHand.toFixed(2)}</strong>
           </div>
           <div
             onClick={() => setIsCashExpensesModalOpen(true)}
@@ -964,6 +970,8 @@ export function DayCloseClient() {
             style={{
               display: "flex",
               justifyContent: "space-between",
+              alignItems: "center",
+              gap: "8px",
               fontSize: "0.85rem",
               color: "#b45309",
               cursor: "pointer",
@@ -973,32 +981,36 @@ export function DayCloseClient() {
             }}
           >
             <span>Cash Expenses:</span>
-            <strong>+ ₹{cashExpenses.toFixed(2)}</strong>
+            <strong style={{ whiteSpace: "nowrap" }}>+ ₹{cashExpenses.toFixed(2)}</strong>
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem", color: "#b91c1c" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", fontSize: "0.85rem", color: "#b91c1c" }}>
             <span>Opening Cash (Carried):</span>
-            <strong>- ₹{effectiveOpeningCash.toFixed(2)}</strong>
+            <strong style={{ whiteSpace: "nowrap" }}>- ₹{effectiveOpeningCash.toFixed(2)}</strong>
           </div>
+          {contraPettyCashNet !== 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", fontSize: "0.85rem", color: contraPettyCashNet > 0 ? "#b91c1c" : "#15803d" }}>
+              <span>Petty Cash Transfer:</span>
+              <strong style={{ whiteSpace: "nowrap" }}>
+                {contraPettyCashNet > 0 ? `- ₹${contraPettyCashNet.toFixed(2)}` : `+ ₹${Math.abs(contraPettyCashNet).toFixed(2)}`}
+              </strong>
+            </div>
+          )}
           <div style={{ height: "1px", background: "#cbd5e1" }}></div>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem", fontWeight: 600 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", fontSize: "0.85rem", fontWeight: 600 }}>
             <span>Net Cash Generated:</span>
-            <span style={{ color: "var(--kalki-primary)" }}>₹{netCashSales.toFixed(2)}</span>
+            <span style={{ color: "var(--kalki-primary)", whiteSpace: "nowrap" }}>₹{netCashSales.toFixed(2)}</span>
           </div>
 
           <div style={{ height: "1px", background: "#cbd5e1", margin: "4px 0" }}></div>
 
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", fontSize: "0.85rem" }}>
             <span>Declared UPI Total:</span>
-            <strong>+ ₹{parsedUpi.toFixed(2)}</strong>
-          </div>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem", color: "#2563eb" }}>
-            <span>UPI Expenses Paid:</span>
-            <strong>+ ₹{upiExpenses.toFixed(2)}</strong>
+            <strong style={{ whiteSpace: "nowrap" }}>+ ₹{parsedUpi.toFixed(2)}</strong>
           </div>
           <div style={{ height: "1px", background: "#cbd5e1" }}></div>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem", fontWeight: 600 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", fontSize: "0.85rem", fontWeight: 600 }}>
             <span>Net Digital Generated:</span>
-            <span style={{ color: "#0284c7" }}>₹{netUpiSales.toFixed(2)}</span>
+            <span style={{ color: "#0284c7", whiteSpace: "nowrap" }}>₹{netUpiSales.toFixed(2)}</span>
           </div>
         </div>
 
