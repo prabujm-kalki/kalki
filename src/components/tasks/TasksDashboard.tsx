@@ -76,7 +76,11 @@ export function TasksDashboard() {
   useEffect(() => {
     setIsLoading(true);
     fetchTasks();
-    const interval = setInterval(fetchTasks, 15000); // Polling every 15s
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        fetchTasks();
+      }
+    }, 15000);
     return () => clearInterval(interval);
   }, [selected]);
 

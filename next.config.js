@@ -1,5 +1,18 @@
 const isExport = process.env.NEXT_EXPORT === 'true';
 
+const defaultAllowedOrigins = [
+  '192.168.31.96',
+  '192.168.31.96:3001',
+  'detached-manned-shining.ngrok-free.dev',
+  '140.245.253.187.nip.io',
+  '*.nip.io',
+  '140.245.253.187',
+];
+
+const envAllowedOrigins = process.env.ALLOWED_ORIGINS
+  ? process.env.ALLOWED_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
+  : defaultAllowedOrigins;
+
 const nextConfig = {
   ...(isExport ? { output: 'export' } : {}),
   images: {
@@ -9,22 +22,10 @@ const nextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
-  allowedDevOrigins: [
-    '192.168.31.96',
-    '192.168.31.96:3001',
-    'detached-manned-shining.ngrok-free.dev',
-    '140.245.253.187.nip.io',
-    '*.nip.io'
-  ],
+  allowedDevOrigins: envAllowedOrigins,
   experimental: {
     serverActions: {
-      allowedOrigins: [
-        '192.168.31.96:3001',
-        'detached-manned-shining.ngrok-free.dev',
-        '140.245.253.187.nip.io',
-        '*.nip.io',
-        '140.245.253.187'
-      ],
+      allowedOrigins: envAllowedOrigins,
     },
   },
   async headers() {

@@ -20,15 +20,17 @@ export const auth = betterAuth({
   }),
   secret: env.BETTER_AUTH_SECRET,
   baseURL: env.BETTER_AUTH_URL,
-  trustedOrigins: [
-    "http://localhost:3001", 
-    env.BETTER_AUTH_URL,
-    "http://192.168.31.96:3001",
-    "http://140.245.253.187",
-    "https://140.245.253.187",
-    "http://140.245.253.187.nip.io",
-    "https://140.245.253.187.nip.io"
-  ],
+  trustedOrigins: (
+    process.env.BETTER_AUTH_TRUSTED_ORIGINS?.split(",").map((s) => s.trim()).filter(Boolean) ?? [
+      "http://localhost:3001",
+      env.BETTER_AUTH_URL,
+      "http://192.168.31.96:3001",
+      "http://140.245.253.187",
+      "https://140.245.253.187",
+      "http://140.245.253.187.nip.io",
+      "https://140.245.253.187.nip.io",
+    ]
+  ),
   emailAndPassword: { enabled: true },
   advanced: {
     crossSubDomainCookies: {

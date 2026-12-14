@@ -17,7 +17,8 @@ export function ReportsSubNav() {
     { href: "/sales/reports/tax", label: "Tax/GST Report" },
     { href: "/sales/reports/payment", label: "Payment Report" },
     { href: "/sales/reports/returns", label: "Sales Return Report" },
-    { href: "/sales/reports/profit", label: "Profit Reports" }
+    { href: "/sales/reports/profit", label: "Profit Reports" },
+    { href: "/sales/reports/eod", label: "EOD Report" }
   ];
 
   return (

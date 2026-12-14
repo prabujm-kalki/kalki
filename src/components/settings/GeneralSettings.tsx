@@ -281,7 +281,11 @@ export function GeneralSettings() {
   useEffect(() => {
     if (selected?.organizationId) {
       fetchWaLogs();
-      const interval = setInterval(fetchWaLogs, 15000); // 15-second real-time poll
+      const interval = setInterval(() => {
+        if (typeof document !== "undefined" && document.visibilityState === "visible") {
+          fetchWaLogs();
+        }
+      }, 15000);
       return () => clearInterval(interval);
     }
   }, [selected?.organizationId]);
