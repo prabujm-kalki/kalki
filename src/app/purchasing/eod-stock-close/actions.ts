@@ -115,7 +115,8 @@ export async function fetchEodStockCloseData(params: {
         and(
           eq(employees.organizationId, organizationId),
           eq(employees.locationId, locationId),
-          eq(employees.isActive, true)
+          eq(employees.isActive, true),
+          inArray(employees.status, ["ACTIVE", "NOTICE_PERIOD"])
         )
       ),
     db
@@ -175,7 +176,7 @@ export async function fetchEodStockCloseData(params: {
     } else {
       const dueVendorIds = Array.from(new Set(dueSchedules.map((s) => s.vendorId)));
       const linkedVendorItems = await db
-        .select({ itemId: vendorItems.itemId })
+        .select({ itemId: vendorItems.itemId, itemName: vendorItems.itemName })
         .from(vendorItems)
         .where(
           and(
@@ -183,8 +184,15 @@ export async function fetchEodStockCloseData(params: {
             inArray(vendorItems.vendorId, dueVendorIds)
           )
         );
-      const dueItemIdSet = new Set(linkedVendorItems.map((vi) => vi.itemId));
-      filteredItems = orgItems.filter((item) => dueItemIdSet.has(item.id));
+      const dueItemIdSet = new Set(linkedVendorItems.map((vi) => vi.itemId).filter(Boolean));
+      const dueItemNameSet = new Set(
+        linkedVendorItems.map((vi) => (vi.itemName || "").trim().toLowerCase()).filter(Boolean)
+      );
+      filteredItems = orgItems.filter(
+        (item) =>
+          dueItemIdSet.has(item.id) ||
+          dueItemNameSet.has((item.name || "").trim().toLowerCase())
+      );
     }
   }
 
