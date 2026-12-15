@@ -169,31 +169,27 @@ export async function fetchEodStockCloseData(params: {
     isScheduleDueToday(s.frequencyRule, s.reminderTime, istNow)
   );
 
-  let filteredItems = orgItems;
-  if (activeSchedules.length > 0) {
-    if (dueSchedules.length === 0) {
-      filteredItems = [];
-    } else {
-      const dueVendorIds = Array.from(new Set(dueSchedules.map((s) => s.vendorId)));
-      const linkedVendorItems = await db
-        .select({ itemId: vendorItems.itemId, itemName: vendorItems.itemName })
-        .from(vendorItems)
-        .where(
-          and(
-            eq(vendorItems.organizationId, organizationId),
-            inArray(vendorItems.vendorId, dueVendorIds)
-          )
-        );
-      const dueItemIdSet = new Set(linkedVendorItems.map((vi) => vi.itemId).filter(Boolean));
-      const dueItemNameSet = new Set(
-        linkedVendorItems.map((vi) => (vi.itemName || "").trim().toLowerCase()).filter(Boolean)
+  let filteredItems: typeof orgItems = [];
+  if (dueSchedules.length > 0) {
+    const dueVendorIds = Array.from(new Set(dueSchedules.map((s) => s.vendorId)));
+    const linkedVendorItems = await db
+      .select({ itemId: vendorItems.itemId, itemName: vendorItems.itemName })
+      .from(vendorItems)
+      .where(
+        and(
+          eq(vendorItems.organizationId, organizationId),
+          inArray(vendorItems.vendorId, dueVendorIds)
+        )
       );
-      filteredItems = orgItems.filter(
-        (item) =>
-          dueItemIdSet.has(item.id) ||
-          dueItemNameSet.has((item.name || "").trim().toLowerCase())
-      );
-    }
+    const dueItemIdSet = new Set(linkedVendorItems.map((vi) => vi.itemId).filter(Boolean));
+    const dueItemNameSet = new Set(
+      linkedVendorItems.map((vi) => (vi.itemName || "").trim().toLowerCase()).filter(Boolean)
+    );
+    filteredItems = orgItems.filter(
+      (item) =>
+        dueItemIdSet.has(item.id) ||
+        dueItemNameSet.has((item.name || "").trim().toLowerCase())
+    );
   }
 
   return {
@@ -245,7 +241,7 @@ export async function assignEodStockClosePerson(params: {
 
   const { organizationId, locationId, employeeId, userId } = params;
   if (!userId) {
-    throw new Error("Selected employee does not have a linked user account.");
+    return { success: false as const, error: "Selected employee does not have a linked user account." };
   }
   const taskType = params.taskType || "eod_closing_stock";
   const title = taskType === "po_placed" ? "Purchase Order Placed" : "EOD Closing Stock";
@@ -293,14 +289,15 @@ export async function assignEodStockClosePerson(params: {
     .where(
       and(
         eq(taskDefinitions.organizationId, organizationId),
-        eq(taskDefinitions.module, "inventory")
+        inArray(taskDefinitions.module, ["inventory", "purchasing"])
       )
     );
 
   if (!def) {
-    throw new Error(
-      "No inventory task definition found for this organization. Please configure one in Settings > Tasks."
-    );
+    return {
+      success: false as const,
+      error: "No inventory or purchasing task definition found for this organization. Please configure one in Settings > Tasks.",
+    };
   }
 
   const taskId = crypto.randomUUID();

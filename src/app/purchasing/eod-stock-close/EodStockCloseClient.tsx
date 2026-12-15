@@ -81,12 +81,16 @@ export function EodStockCloseClient({
     setAssigning(true);
     setMessage(null);
     try {
-      await assignEodStockClosePerson({
+      const res = await assignEodStockClosePerson({
         organizationId,
         locationId,
         employeeId: emp.id,
         userId: emp.userId,
       });
+      if (!res.success) {
+        setMessage({ type: "error", text: res.error || "Failed to assign person" });
+        return;
+      }
       setMessage({
         type: "success",
         text: `Assigned EOD Stock Close to ${emp.name}. Punch-out is gated until they submit.`,
