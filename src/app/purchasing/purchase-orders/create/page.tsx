@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, FormEvent } from "react";
 import { useVoiceDraft } from "@/hooks/useVoiceDraft";
+import { getLatestEodClosingStockForSchedule } from "@/app/purchasing/eod-stock-close/actions";
 
 import { ArrowLeft, ShoppingCart, Send, Package, Clock, CheckCircle2, AlertCircle, FileText, Check } from "lucide-react";
 import { KalkiButton } from "@/components/ui/KalkiButton";
@@ -104,13 +105,23 @@ export default function CreatePOPage() {
       locationId: selected.locationId,
       vendorId: selectedVendorId
     });
-    apiGet<{ items: any[] }>(`/api/vendor-items?${query.toString()}`).then(res => {
+    Promise.all([
+      apiGet<{ items: any[] }>(`/api/vendor-items?${query.toString()}`),
+      isRoutineMode
+        ? getLatestEodClosingStockForSchedule({
+            organizationId: selected.organizationId,
+            locationId: selected.locationId,
+            scheduleId,
+          }).catch(() => ({} as Record<string, number>))
+        : Promise.resolve({} as Record<string, number>),
+    ]).then(([res, eodStockMap]) => {
       setVendorItems(res.items.map(i => {
         const itemTiers = i.tierPrices || {};
+        const eodVal = eodStockMap[i.itemId];
         return { 
           ...i, 
           orderedQuantity: 0, 
-          availableStock: '', // Used for routine mode (raw)
+          availableStock: eodVal !== undefined ? String(eodVal) : '', // Used for routine mode (raw)
           availablePrepStock: '', // Used for routine mode (prep/half-boiled)
           calculatedQty: '', // Used for manual override
           unitRate: i.lastRate || 0,

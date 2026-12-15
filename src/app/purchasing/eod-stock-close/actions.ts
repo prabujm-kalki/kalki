@@ -11,7 +11,7 @@ import {
   vendorItems,
   itemCategories,
 } from "@/db/schema";
-import { eq, and, inArray, sql } from "drizzle-orm";
+import { eq, and, inArray, sql, desc } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import crypto from "crypto";
@@ -404,4 +404,45 @@ export async function submitEodStockCloseAction(params: {
     taskId: params.taskId,
     entries: params.entries,
   });
+}
+
+export async function getLatestEodClosingStockForSchedule(params: {
+  organizationId: string;
+  locationId: string;
+  scheduleId?: string | null;
+}): Promise<Record<string, number>> {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) {
+    return {};
+  }
+
+  const { organizationId, locationId, scheduleId } = params;
+  const conditions = [
+    eq(taskInstances.organizationId, organizationId),
+    inArray(taskInstances.status, ["pending", "in_progress"]),
+    sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
+    sql`${taskInstances.contextData}->'closingStockEntries' IS NOT NULL`,
+  ];
+  if (scheduleId) {
+    conditions.push(sql`${taskInstances.contextData}->>'scheduleId' = ${scheduleId}`);
+  }
+
+  const rows = await db
+    .select({ contextData: taskInstances.contextData })
+    .from(taskInstances)
+    .where(and(...conditions))
+    .orderBy(desc(taskInstances.createdAt))
+    .limit(1);
+
+  if (rows.length === 0) return {};
+
+  const ctx = (rows[0].contextData as Record<string, unknown>) || {};
+  const entries = (ctx.closingStockEntries as ClosingStockEntry[]) || [];
+  const map: Record<string, number> = {};
+  for (const entry of entries) {
+    if (entry.itemId && typeof entry.closingStock === "number") {
+      map[entry.itemId] = entry.closingStock;
+    }
+  }
+  return map;
 }
