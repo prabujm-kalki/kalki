@@ -1004,11 +1004,6 @@ export function DayCloseClient() {
             <span>Declared UPI Total:</span>
             <strong style={{ whiteSpace: "nowrap" }}>+ ₹{parsedUpi.toFixed(2)}</strong>
           </div>
-          <div style={{ height: "1px", background: "#cbd5e1" }}></div>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", fontSize: "0.85rem", fontWeight: 600 }}>
-            <span>Net Digital Generated:</span>
-            <span style={{ color: "#0284c7", whiteSpace: "nowrap" }}>₹{netUpiSales.toFixed(2)}</span>
-          </div>
         </div>
 
         {/* Total Calculated Sales Header */}
