@@ -1049,6 +1049,22 @@ export async function recordSelfiePunch(payload: {
       snapshotUrl = `/uploads/punches/${fileName}`;
     }
 
+    if (payload.punchType === "PUNCH_OUT") {
+      const { checkPunchOutEligibility } = await import("./punchOutGateService");
+      const eligibility = await checkPunchOutEligibility({
+        organizationId: payload.organizationId,
+        locationId: payload.locationId,
+        employeeId: payload.employeeId,
+      });
+      if (!eligibility.allowed) {
+        return {
+          success: false,
+          error: eligibility.reason || "Punch-out blocked due to pending mandatory tasks.",
+          blockingTasks: eligibility.blockingTasks,
+        };
+      }
+    }
+
     // Insert append-only record
     await db.insert(rawBiometricPunches).values({
       organizationId: payload.organizationId,

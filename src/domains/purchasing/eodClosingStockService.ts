@@ -1,0 +1,187 @@
+import { db } from "@/db";
+import { taskInstances, taskAuditLogs } from "@/db/schema";
+import { eq, and, inArray, sql } from "drizzle-orm";
+
+export type ClosingStockEntry = {
+  itemId: string;
+  closingStock: number;
+  parLevel?: number;
+  openPoQty?: number;
+};
+
+export type SuggestedPoItem = {
+  itemId: string;
+  closingStock: number;
+  suggestedOrderQty: number;
+};
+
+/**
+ * Computes suggested PO quantities from EOD closing stock, par level, and open POs.
+ */
+export function computeSuggestedPoFromClosingStock(
+  entries: ClosingStockEntry[]
+): SuggestedPoItem[] {
+  return entries.map((entry) => {
+    const par = entry.parLevel ?? 0;
+    const openPo = entry.openPoQty ?? 0;
+    const suggestedOrderQty = Math.max(0, par - entry.closingStock - openPo);
+    return {
+      itemId: entry.itemId,
+      closingStock: entry.closingStock,
+      suggestedOrderQty,
+    };
+  });
+}
+
+/**
+ * Submits EOD Closing Stock for a location:
+ * 1. Marks the staff member's EOD Closing Stock task as completed (unlocking punch-out).
+ * 2. Auto-feeds the closing stock snapshot into any pending PO Queue tasks for that location.
+ */
+export async function submitEodClosingStock(params: {
+  organizationId: string;
+  locationId: string;
+  userId: string;
+  taskId?: string;
+  entries: ClosingStockEntry[];
+}) {
+  const { organizationId, locationId, userId, taskId, entries } = params;
+  const now = new Date();
+  const suggestedItems = computeSuggestedPoFromClosingStock(entries);
+
+  return await db.transaction(async (tx) => {
+    // 1. Complete the staff EOD Closing Stock task if taskId is provided
+    let completedTaskId: string | null = null;
+    if (taskId) {
+      const [updated] = await tx
+        .update(taskInstances)
+        .set({
+          status: "completed",
+          completedAt: now,
+          completionData: {
+            type: "eod_closing_stock",
+            completedBy: userId,
+            entries,
+            submittedAt: now.toISOString(),
+          },
+        })
+        .where(
+          and(
+            eq(taskInstances.id, taskId),
+            eq(taskInstances.organizationId, organizationId)
+          )
+        )
+        .returning({ id: taskInstances.id });
+
+      if (updated) {
+        completedTaskId = updated.id;
+        await tx.insert(taskAuditLogs).values({
+          organizationId,
+          taskInstanceId: updated.id,
+          action: "COMPLETED",
+          actorUserId: userId,
+          metadata: { type: "eod_closing_stock", itemCount: entries.length },
+        });
+      }
+    }
+
+    // 2. Auto-feed pending PO Queue tasks for this location with the closing stock snapshot
+    const pendingPoTasks = await tx
+      .select({
+        id: taskInstances.id,
+        contextData: taskInstances.contextData,
+      })
+      .from(taskInstances)
+      .where(
+        and(
+          eq(taskInstances.organizationId, organizationId),
+          inArray(taskInstances.status, ["pending", "in_progress"]),
+          sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
+          sql`${taskInstances.contextData}->>'scheduleId' IS NOT NULL`
+        )
+      );
+
+    let fedQueueCount = 0;
+    for (const poTask of pendingPoTasks) {
+      const existingContext = (poTask.contextData as Record<string, unknown>) || {};
+      await tx
+        .update(taskInstances)
+        .set({
+          contextData: {
+            ...existingContext,
+            closingStockEntries: entries,
+            suggestedPoItems: suggestedItems,
+            closingStockSubmittedAt: now.toISOString(),
+            closingStockSubmittedBy: userId,
+          },
+        })
+        .where(eq(taskInstances.id, poTask.id));
+      fedQueueCount++;
+    }
+
+    return {
+      success: true,
+      completedTaskId,
+      fedQueueCount,
+      suggestedItems,
+    };
+  });
+}
+
+/**
+ * Marks the supervisor's daily "Purchase Order Placed" task as completed
+ * once a PO is placed, unlocking the supervisor's punch-out.
+ */
+export async function completeSupervisorPoPlacedTask(params: {
+  organizationId: string;
+  locationId: string;
+  supervisorUserId: string;
+  purchaseOrderId: string;
+  taskId?: string;
+}) {
+  const { organizationId, locationId, supervisorUserId, purchaseOrderId, taskId } = params;
+  const now = new Date();
+
+  const whereClause = taskId
+    ? and(
+        eq(taskInstances.id, taskId),
+        eq(taskInstances.organizationId, organizationId)
+      )
+    : and(
+        eq(taskInstances.organizationId, organizationId),
+        inArray(taskInstances.status, ["pending", "in_progress"]),
+        sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
+        sql`${taskInstances.contextData}->>'taskType' = 'po_placed'`
+      );
+
+  const updated = await db
+    .update(taskInstances)
+    .set({
+      status: "completed",
+      completedAt: now,
+      completionData: {
+        type: "po_placed",
+        completedBy: supervisorUserId,
+        purchaseOrderId,
+        completedAt: now.toISOString(),
+      },
+    })
+    .where(whereClause)
+    .returning({ id: taskInstances.id });
+
+  for (const row of updated) {
+    await db.insert(taskAuditLogs).values({
+      organizationId,
+      taskInstanceId: row.id,
+      action: "COMPLETED",
+      actorUserId: supervisorUserId,
+      metadata: { type: "po_placed", purchaseOrderId },
+    });
+  }
+
+  return {
+    success: true,
+    completedCount: updated.length,
+    completedTaskIds: updated.map((r) => r.id),
+  };
+}
