@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSessionView } from "@/components/AppShell";
-import { LayoutDashboard, Box, Store, Settings, BookOpen, ShoppingCart, BarChart2 } from "lucide-react";
+import { LayoutDashboard, Box, Store, Settings, BookOpen, ShoppingCart, BarChart2, ClipboardCheck } from "lucide-react";
 
 type PurchasingNavLink = {
   name: string;
@@ -17,6 +17,7 @@ type PurchasingNavLink = {
 const NAV_LINKS: PurchasingNavLink[] = [
   { name: "Dashboard", href: `/purchasing/dashboard`, exact: false, icon: LayoutDashboard, perm: "purchasing.dashboard:read" },
   { name: "Purchase Orders", href: `/purchasing/purchase-orders/create`, exact: false, icon: ShoppingCart, perm: "purchasing.create_po:create" },
+  { name: "EOD Stock Close", href: `/purchasing/eod-stock-close`, exact: false, icon: ClipboardCheck },
   { name: "Items", href: `/purchasing/items`, exact: false, icon: Box, perm: "purchasing.items:read" },
   { name: "Vendors", href: `/purchasing/vendors`, exact: false, icon: Store, perm: "purchasing.vendors:read" },
   { name: "Reports", href: `/purchasing/reports`, exact: false, icon: BarChart2, perm: "purchasing.reports:read" },

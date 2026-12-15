@@ -253,8 +253,8 @@ export function ShiftEndAuditQueue({
                 const formattedDate = `${createdDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}, ${createdDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
                 return (
                   <tr key={item.id} style={{ borderBottom: "1px solid var(--border-color)" }}>
-                    <td style={{ padding: "0.55rem 0.75rem" }}>
-                      <div style={{ fontWeight: 700, color: "#ea580c" }}>{item.voucherNumber}</div>
+                    <td style={{ padding: "0.55rem 0.75rem", whiteSpace: "nowrap" }}>
+                      <div style={{ fontWeight: 700, color: "#ea580c", fontFamily: "monospace" }}>{item.voucherNumber}</div>
                       <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>{formattedDate}</div>
                     </td>
                     <td style={{ padding: "0.55rem 0.75rem", fontWeight: 600 }}>

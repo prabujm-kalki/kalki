@@ -1367,8 +1367,8 @@ export default function PurchaseDashboardPage() {
               <div className="kpi-value">
                 {formatCurrency(kpiData.totalMonthlySpend)}
               </div>
-              <div style={{ fontSize: "11px", fontWeight: 600, color: kpiData.spendVsLastMonthPercent >= 0 ? "#16a34a" : "#dc2626", display: "flex", alignItems: "center", gap: "3px" }}>
-                <span style={{ fontSize: "9px" }}>{kpiData.spendVsLastMonthPercent >= 0 ? "▲" : "▼"}</span>
+              <div style={{ fontSize: "11px", fontWeight: 600, color: kpiData.spendVsLastMonthPercent > 0 ? "#16a34a" : kpiData.spendVsLastMonthPercent < 0 ? "#dc2626" : "#64748b", display: "flex", alignItems: "center", gap: "3px" }}>
+                <span style={{ fontSize: "9px" }}>{kpiData.spendVsLastMonthPercent > 0 ? "▲" : kpiData.spendVsLastMonthPercent < 0 ? "▼" : "—"}</span>
                 <span>{Math.abs(kpiData.spendVsLastMonthPercent)}%</span>
                 <span style={{ color: "#94a3b8", fontWeight: 400 }}>vs previous month</span>
               </div>
@@ -1388,8 +1388,8 @@ export default function PurchaseDashboardPage() {
             <div style={{ flex: 1, minWidth: 0 }}>
               <div className="kpi-label">Purchase Orders</div>
               <div className="kpi-value">{kpiData.totalOrdersCount}</div>
-              <div style={{ fontSize: "11px", fontWeight: 600, color: "#16a34a", display: "flex", alignItems: "center", gap: "3px" }}>
-                <span style={{ fontSize: "9px" }}>▲</span>
+              <div style={{ fontSize: "11px", fontWeight: 600, color: kpiData.ordersThisMonthCount > 0 ? "#16a34a" : "#64748b", display: "flex", alignItems: "center", gap: "3px" }}>
+                <span style={{ fontSize: "9px" }}>{kpiData.ordersThisMonthCount > 0 ? "▲" : "—"}</span>
                 <span>{kpiData.ordersThisMonthCount} this month</span>
               </div>
             </div>
@@ -1408,8 +1408,8 @@ export default function PurchaseDashboardPage() {
             <div style={{ flex: 1, minWidth: 0 }}>
               <div className="kpi-label">Goods Received</div>
               <div className="kpi-value">{kpiData.goodsReceivedCount}</div>
-              <div style={{ fontSize: "11px", fontWeight: 600, color: "#16a34a", display: "flex", alignItems: "center", gap: "3px" }}>
-                <span style={{ fontSize: "9px" }}>▲</span>
+              <div style={{ fontSize: "11px", fontWeight: 600, color: kpiData.goodsReceivedCount > 0 ? "#16a34a" : "#64748b", display: "flex", alignItems: "center", gap: "3px" }}>
+                <span style={{ fontSize: "9px" }}>{kpiData.goodsReceivedCount > 0 ? "▲" : "—"}</span>
                 <span>{kpiData.goodsReceivedCount} this month</span>
               </div>
             </div>
@@ -1790,8 +1790,8 @@ export default function PurchaseDashboardPage() {
                               </button>
                             )}
 
-                            {/* WhatsApp Action Button - For approved or sent POs */}
-                            {!po.isRoutineTask && po.rawStatus !== "pending_approval" && po.rawStatus !== "pending_review" && (
+                            {/* WhatsApp Action Button - For approved or sent POs (hide once received/completed/audited) */}
+                            {!po.isRoutineTask && po.rawStatus !== "pending_approval" && po.rawStatus !== "pending_review" && po.rawStatus !== "received" && po.rawStatus !== "completed" && po.rawStatus !== "audited" && (
                               <button
                                 type="button"
                                 onClick={() => handleSendWhatsApp(po)}
@@ -1800,20 +1800,19 @@ export default function PurchaseDashboardPage() {
                                   display: "inline-flex",
                                   alignItems: "center",
                                   gap: "4px",
-                                  backgroundColor: po.isSentToVendor ? "#94a3b8" : "#25D366",
-                                  color: "#ffffff",
-                                  border: "none",
+                                  backgroundColor: po.isSentToVendor ? "#f1f5f9" : "#25D366",
+                                  color: po.isSentToVendor ? "#475569" : "#ffffff",
+                                  border: po.isSentToVendor ? "1px solid #cbd5e1" : "none",
                                   borderRadius: "4px",
                                   padding: "3px 8px",
                                   fontSize: "11px",
                                   fontWeight: 600,
                                   cursor: "pointer",
-                                  opacity: po.isSentToVendor ? 0.85 : 1,
                                   boxShadow: po.isSentToVendor ? "none" : "0 1px 2px rgba(37, 211, 102, 0.25)"
                                 }}
                               >
                                 <MessageCircle size={12} />
-                                <span>{po.isSentToVendor ? "Sent" : "WhatsApp"}</span>
+                                <span>{po.isSentToVendor ? "Resend" : "WhatsApp"}</span>
                               </button>
                             )}
 
@@ -2163,31 +2162,33 @@ export default function PurchaseDashboardPage() {
                 </div>
               ) : (
                 topVendors.map((v) => (
-                  <div key={v.rank} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", fontSize: "12px" }}>
-                    <span style={{
-                      width: "20px",
-                      height: "20px",
-                      borderRadius: "50%",
-                      backgroundColor: "#9a3412",
-                      color: "#ffffff",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontWeight: 700,
-                      fontSize: "11px",
-                      flexShrink: 0
-                    }}>
-                      {v.rank}
-                    </span>
-                    <span style={{ fontWeight: 500, color: "#1e293b", flex: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                      {v.name}
-                    </span>
-                    <div style={{ width: "100px", height: "9px", backgroundColor: "#f1f5f9", borderRadius: "3px", overflow: "hidden", flexShrink: 0 }}>
+                  <div key={v.rank} style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <span style={{
+                        width: "18px",
+                        height: "18px",
+                        borderRadius: "50%",
+                        backgroundColor: "#9a3412",
+                        color: "#ffffff",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontWeight: 700,
+                        fontSize: "10px",
+                        flexShrink: 0
+                      }}>
+                        {v.rank}
+                      </span>
+                      <span title={v.name} style={{ fontWeight: 500, color: "#1e293b", flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {v.name}
+                      </span>
+                      <span style={{ fontWeight: 600, color: "#0f172a", fontFamily: "monospace", flexShrink: 0 }}>
+                        {formatCurrency(v.totalSpent)}
+                      </span>
+                    </div>
+                    <div style={{ width: "100%", height: "5px", backgroundColor: "#f1f5f9", borderRadius: "3px", overflow: "hidden" }}>
                       <div style={{ width: `${v.pct}%`, height: "100%", backgroundColor: "#c2410c", borderRadius: "3px" }} />
                     </div>
-                    <span style={{ fontWeight: 600, color: "#0f172a", fontFamily: "monospace", minWidth: "68px", textAlign: "right" }}>
-                      {formatCurrency(v.totalSpent)}
-                    </span>
                   </div>
                 ))
               )}
@@ -2210,31 +2211,33 @@ export default function PurchaseDashboardPage() {
                 </div>
               ) : (
                 topItems.map((item) => (
-                  <div key={item.rank} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", fontSize: "12px" }}>
-                    <span style={{
-                      width: "20px",
-                      height: "20px",
-                      borderRadius: "50%",
-                      backgroundColor: "#9a3412",
-                      color: "#ffffff",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontWeight: 700,
-                      fontSize: "11px",
-                      flexShrink: 0
-                    }}>
-                      {item.rank}
-                    </span>
-                    <span style={{ fontWeight: 500, color: "#1e293b", flex: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                      {item.name}
-                    </span>
-                    <div style={{ width: "100px", height: "9px", backgroundColor: "#f1f5f9", borderRadius: "3px", overflow: "hidden", flexShrink: 0 }}>
+                  <div key={item.rank} style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <span style={{
+                        width: "18px",
+                        height: "18px",
+                        borderRadius: "50%",
+                        backgroundColor: "#9a3412",
+                        color: "#ffffff",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontWeight: 700,
+                        fontSize: "10px",
+                        flexShrink: 0
+                      }}>
+                        {item.rank}
+                      </span>
+                      <span title={item.name} style={{ fontWeight: 500, color: "#1e293b", flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {item.name}
+                      </span>
+                      <span style={{ fontWeight: 600, color: "#0f172a", fontFamily: "monospace", flexShrink: 0 }}>
+                        {formatCurrency(item.totalValue)}
+                      </span>
+                    </div>
+                    <div style={{ width: "100%", height: "5px", backgroundColor: "#f1f5f9", borderRadius: "3px", overflow: "hidden" }}>
                       <div style={{ width: `${item.pct}%`, height: "100%", backgroundColor: "#c2410c", borderRadius: "3px" }} />
                     </div>
-                    <span style={{ fontWeight: 600, color: "#0f172a", fontFamily: "monospace", minWidth: "68px", textAlign: "right" }}>
-                      {formatCurrency(item.totalValue)}
-                    </span>
                   </div>
                 ))
               )}
@@ -2255,56 +2258,59 @@ export default function PurchaseDashboardPage() {
               </Link>
             </div>
 
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
-              <thead>
-                <tr>
-                  <th className="table-header">Item</th>
-                  <th className="table-header">Current Stock</th>
-                  <th className="table-header">Min Stock</th>
-                  <th className="table-header" style={{ textAlign: "center" }}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lowStockItems.length === 0 ? (
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
+                <thead>
                   <tr>
-                    <td colSpan={4} style={{ textAlign: "center", padding: "16px", color: "#64748b", fontSize: "12px" }}>
-                      All items are above minimum stock levels.
-                    </td>
+                    <th className="table-header" style={{ padding: "6px 6px" }}>Item</th>
+                    <th className="table-header" style={{ padding: "6px 6px", whiteSpace: "nowrap" }}>Stock</th>
+                    <th className="table-header" style={{ padding: "6px 6px", whiteSpace: "nowrap" }}>Min</th>
+                    <th className="table-header" style={{ padding: "6px 6px", textAlign: "right", whiteSpace: "nowrap" }}>Action</th>
                   </tr>
-                ) : (
-                  lowStockItems.map((stock) => (
-                    <tr key={stock.id}>
-                      <td className="table-cell" style={{ fontWeight: 500 }}>{stock.name}</td>
-                      <td className="table-cell" style={{ color: "#dc2626", fontWeight: 600 }}>{stock.currentStock}</td>
-                      <td className="table-cell" style={{ color: "#64748b" }}>{stock.minStock}</td>
-                      <td className="table-cell" style={{ textAlign: "center" }}>
-                        {(session?.isOwner || selected?.permissions?.includes("purchasing.create_po:create")) ? (
-                          <Link
-                            href={`/purchasing/purchase-orders/create${queryTenant ? `?${queryTenant.slice(1)}` : ""}`}
-                            style={{
-                              backgroundColor: "#dc2626",
-                              color: "#ffffff",
-                              border: "none",
-                              borderRadius: "6px",
-                              padding: "4px 12px",
-                              fontSize: "11px",
-                              fontWeight: 600,
-                              textDecoration: "none",
-                              display: "inline-block",
-                              boxShadow: "0 1px 2px rgba(220, 38, 38, 0.25)"
-                            }}
-                          >
-                            Purchase
-                          </Link>
-                        ) : (
-                          <span style={{ fontSize: "11px", color: "#94a3b8" }}>-</span>
-                        )}
+                </thead>
+                <tbody>
+                  {lowStockItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} style={{ textAlign: "center", padding: "16px", color: "#64748b", fontSize: "12px" }}>
+                        All items are above minimum stock levels.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ) : (
+                    lowStockItems.map((stock) => (
+                      <tr key={stock.id}>
+                        <td className="table-cell" style={{ padding: "7px 6px", fontWeight: 500, maxWidth: "120px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={stock.name}>{stock.name}</td>
+                        <td className="table-cell" style={{ padding: "7px 6px", color: "#dc2626", fontWeight: 600, whiteSpace: "nowrap" }}>{stock.currentStock}</td>
+                        <td className="table-cell" style={{ padding: "7px 6px", color: "#64748b", whiteSpace: "nowrap" }}>{stock.minStock}</td>
+                        <td className="table-cell" style={{ padding: "7px 6px", textAlign: "right", whiteSpace: "nowrap" }}>
+                          {(session?.isOwner || selected?.permissions?.includes("purchasing.create_po:create")) ? (
+                            <Link
+                              href={`/purchasing/purchase-orders/create${queryTenant ? `?${queryTenant.slice(1)}` : ""}`}
+                              style={{
+                                backgroundColor: "#dc2626",
+                                color: "#ffffff",
+                                border: "none",
+                                borderRadius: "6px",
+                                padding: "4px 10px",
+                                fontSize: "11px",
+                                fontWeight: 600,
+                                textDecoration: "none",
+                                display: "inline-block",
+                                whiteSpace: "nowrap",
+                                boxShadow: "0 1px 2px rgba(220, 38, 38, 0.25)"
+                              }}
+                            >
+                              Purchase
+                            </Link>
+                          ) : (
+                            <span style={{ fontSize: "11px", color: "#94a3b8" }}>-</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>
