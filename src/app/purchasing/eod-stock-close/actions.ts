@@ -20,15 +20,29 @@ import {
   type ClosingStockEntry,
 } from "@/domains/purchasing/eodClosingStockService";
 
-function isScheduleDueToday(frequencyRule: string, reminderTime: string, nowIst: Date): boolean {
+function getIstDayAndMinutes(): { todayShort: string; currentMinutes: number } {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Kolkata",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(now);
+
+  const weekday = (parts.find((p) => p.type === "weekday")?.value || "sun").toLowerCase().slice(0, 3);
+  const hour = parseInt(parts.find((p) => p.type === "hour")?.value || "0", 10);
+  const minute = parseInt(parts.find((p) => p.type === "minute")?.value || "0", 10);
+  return { todayShort: weekday, currentMinutes: hour * 60 + minute };
+}
+
+function isScheduleDueToday(frequencyRule: string, reminderTime: string, ist: { todayShort: string; currentMinutes: number }): boolean {
   const rule = (frequencyRule || "").toLowerCase().trim();
   const dayNames = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-  const todayShort = dayNames[nowIst.getDay()];
 
   let dayMatches = true;
   if (rule.includes("weekly") || dayNames.some((d) => rule.includes(d))) {
-    // Check if today's short day name appears in the rule
-    dayMatches = rule.includes(todayShort);
+    dayMatches = rule.includes(ist.todayShort);
   }
   if (!dayMatches) return false;
 
@@ -36,8 +50,7 @@ function isScheduleDueToday(frequencyRule: string, reminderTime: string, nowIst:
   const timeMatch = (reminderTime || "").match(/^(\d{1,2}):(\d{2})/);
   if (!timeMatch) return true;
   const triggerMinutes = parseInt(timeMatch[1], 10) * 60 + parseInt(timeMatch[2], 10);
-  const currentMinutes = nowIst.getHours() * 60 + nowIst.getMinutes();
-  return currentMinutes >= triggerMinutes;
+  return ist.currentMinutes >= triggerMinutes;
 }
 
 export async function fetchEodStockCloseData(params: {
@@ -51,9 +64,8 @@ export async function fetchEodStockCloseData(params: {
 
   const { organizationId, locationId } = params;
 
-  // Current time in IST (UTC+5:30)
-  const nowUtc = new Date();
-  const nowIst = new Date(nowUtc.getTime() + 5.5 * 60 * 60 * 1000);
+  // Current time in IST (Asia/Kolkata)
+  const istNow = getIstDayAndMinutes();
 
   const [activeSchedules, orgItems, locEmployees, eodTasks, poTasks] = await Promise.all([
     db
@@ -147,7 +159,7 @@ export async function fetchEodStockCloseData(params: {
     null;
 
   const dueSchedules = activeSchedules.filter((s) =>
-    isScheduleDueToday(s.frequencyRule, s.reminderTime, nowIst)
+    isScheduleDueToday(s.frequencyRule, s.reminderTime, istNow)
   );
 
   let filteredItems = orgItems;
