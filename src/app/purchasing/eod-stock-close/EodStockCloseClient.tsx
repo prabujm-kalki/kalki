@@ -7,7 +7,14 @@ import {
   submitEodStockCloseAction,
 } from "./actions";
 
-type ItemRow = { id: string; name: string; unit: string | null; secondaryUnit?: string | null };
+type ItemRow = {
+  id: string;
+  name: string;
+  unit: string | null;
+  secondaryUnit?: string | null;
+  prepUnit?: string | null;
+  prepUnitConversion?: number | null;
+};
 type ScheduleGroup = {
   scheduleId: string;
   reminderTime: string;
@@ -45,6 +52,7 @@ export function EodStockCloseClient({
     completedAt: string | null;
   } | null>(null);
   const [stockValues, setStockValues] = useState<Record<string, string>>({});
+  const [prepValues, setPrepValues] = useState<Record<string, string>>({});
   const [scheduleDriven, setScheduleDriven] = useState<boolean>(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
@@ -147,10 +155,16 @@ export function EodStockCloseClient({
     setMessage(null);
 
     try {
-      const entries = group.items.map((item) => ({
-        itemId: item.id,
-        closingStock: Number(stockValues[item.id] ?? 0) || 0,
-      }));
+      const entries = group.items.map((item) => {
+        const primary = Number(stockValues[item.id] ?? 0) || 0;
+        const prep = Number(prepValues[item.id] ?? 0) || 0;
+        const conv = item.prepUnitConversion && item.prepUnitConversion > 0 ? item.prepUnitConversion : 1;
+        const total = item.prepUnit ? primary + prep / conv : primary;
+        return {
+          itemId: item.id,
+          closingStock: Number(total.toFixed(3)),
+        };
+      });
 
       const res = await submitEodStockCloseAction({
         organizationId,
@@ -424,23 +438,60 @@ export function EodStockCloseClient({
                                 : item.unit || "-"}
                             </td>
                             <td style={{ padding: "0.5rem 0.85rem" }}>
-                              <input
-                                type="number"
-                                min="0"
-                                step="any"
-                                value={stockValues[item.id] ?? ""}
-                                onChange={(e) =>
-                                  setStockValues((prev) => ({ ...prev, [item.id]: e.target.value }))
-                                }
-                                placeholder="0"
-                                style={{
-                                  width: "120px",
-                                  padding: "0.3rem 0.5rem",
-                                  borderRadius: "6px",
-                                  border: "1px solid #cbd5e1",
-                                  fontSize: "0.85rem",
-                                }}
-                              />
+                              <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  value={stockValues[item.id] ?? ""}
+                                  onChange={(e) =>
+                                    setStockValues((prev) => ({ ...prev, [item.id]: e.target.value }))
+                                  }
+                                  placeholder="0"
+                                  style={{
+                                    width: "85px",
+                                    padding: "0.3rem 0.5rem",
+                                    borderRadius: "6px",
+                                    border: "1px solid #cbd5e1",
+                                    fontSize: "0.85rem",
+                                  }}
+                                />
+                                <span style={{ fontSize: "0.75rem", color: "#64748b" }}>{item.unit || ""}</span>
+                                {item.prepUnit && (
+                                  <>
+                                    <span style={{ fontSize: "0.75rem", color: "#94a3b8" }}>+</span>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      step="any"
+                                      value={prepValues[item.id] ?? ""}
+                                      onChange={(e) =>
+                                        setPrepValues((prev) => ({ ...prev, [item.id]: e.target.value }))
+                                      }
+                                      placeholder="0"
+                                      style={{
+                                        width: "85px",
+                                        padding: "0.3rem 0.5rem",
+                                        borderRadius: "6px",
+                                        border: "1px solid #cbd5e1",
+                                        fontSize: "0.85rem",
+                                      }}
+                                    />
+                                    <span style={{ fontSize: "0.75rem", color: "#64748b" }}>{item.prepUnit}</span>
+                                    {(() => {
+                                      const p = Number(stockValues[item.id] ?? 0) || 0;
+                                      const pr = Number(prepValues[item.id] ?? 0) || 0;
+                                      const conv = item.prepUnitConversion && item.prepUnitConversion > 0 ? item.prepUnitConversion : 1;
+                                      const tot = p + pr / conv;
+                                      return pr > 0 ? (
+                                        <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "#0f172a" }}>
+                                          = {Number(tot.toFixed(3))} {item.unit}
+                                        </span>
+                                      ) : null;
+                                    })()}
+                                  </>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         ))

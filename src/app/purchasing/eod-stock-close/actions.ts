@@ -95,6 +95,7 @@ export async function fetchEodStockCloseData(params: {
         unit: items.unit,
         purchaseUnit: items.purchaseUnit,
         prepUnit: items.prepUnit,
+        prepUnitConversion: items.prepUnitConversion,
       })
       .from(items)
       .where(
@@ -178,6 +179,8 @@ export async function fetchEodStockCloseData(params: {
       name: string;
       unit: string | null;
       secondaryUnit: string | null;
+      prepUnit: string | null;
+      prepUnitConversion: number | null;
     }>;
   };
 
@@ -222,6 +225,8 @@ export async function fetchEodStockCloseData(params: {
             name: item.name,
             unit: item.unit,
             secondaryUnit: altUnit,
+            prepUnit: item.prepUnit || null,
+            prepUnitConversion: item.prepUnitConversion ? Number(item.prepUnitConversion) : null,
           };
         });
 
@@ -276,10 +281,11 @@ export async function assignEodStockClosePerson(params: {
     throw new Error("Unauthorized");
   }
 
-  const { organizationId, locationId, employeeId, userId } = params;
-  if (!userId) {
-    return { success: false as const, error: "Selected employee does not have a linked user account." };
-  }
+  try {
+    const { organizationId, locationId, employeeId, userId } = params;
+    if (!userId) {
+      return { success: false as const, error: "Selected employee does not have a linked user account." };
+    }
   const taskType = params.taskType || "eod_closing_stock";
   const title = taskType === "po_placed" ? "Purchase Order Placed" : "EOD Closing Stock";
   const actionUrl =
@@ -360,7 +366,13 @@ export async function assignEodStockClosePerson(params: {
     },
   });
 
-  return { success: true, taskId };
+  return { success: true as const, taskId };
+  } catch (err) {
+    return {
+      success: false as const,
+      error: err instanceof Error ? err.message : "Failed to assign person",
+    };
+  }
 }
 
 export async function submitEodStockCloseAction(params: {
