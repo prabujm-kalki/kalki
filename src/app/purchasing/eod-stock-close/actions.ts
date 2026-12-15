@@ -319,8 +319,8 @@ export async function assignEodStockClosePerson(params: {
     return { success: true, taskId: existing[0].id };
   }
 
-  // Find an inventory/purchasing task definition
-  const [def] = await db
+  // Find or auto-create an inventory/purchasing task definition
+  let [def] = await db
     .select({ id: taskDefinitions.id })
     .from(taskDefinitions)
     .where(
@@ -331,10 +331,15 @@ export async function assignEodStockClosePerson(params: {
     );
 
   if (!def) {
-    return {
-      success: false as const,
-      error: "No inventory or purchasing task definition found for this organization. Please configure one in Settings > Tasks.",
-    };
+    const defId = crypto.randomUUID();
+    await db.insert(taskDefinitions).values({
+      id: defId,
+      organizationId,
+      module: "purchasing",
+      title: "EOD Stock Close",
+      description: "Auto-created task definition for EOD Stock Close",
+    });
+    def = { id: defId };
   }
 
   const taskId = crypto.randomUUID();
