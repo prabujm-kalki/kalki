@@ -21,7 +21,7 @@ export default async function EodStockClosePage({
   const locationId = sp.locationId || activeScope?.locationId || "";
 
   return (
-    <div style={{ maxWidth: "1200px", margin: "0 auto", padding: "0.5rem 1.25rem" }}>
+    <div style={{ maxWidth: "900px", margin: "0 auto", padding: "0.5rem 0.75rem" }}>
       <div
         style={{
           display: "flex",

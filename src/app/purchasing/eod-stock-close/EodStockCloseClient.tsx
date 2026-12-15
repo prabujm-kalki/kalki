@@ -214,39 +214,39 @@ export function EodStockCloseClient({
         </div>
       )}
 
-      {/* Person Assignment Card */}
+      {/* Person Assignment Card (Mobile-friendly) */}
       <div
         className="card"
         style={{
-          padding: "1rem 1.25rem",
+          padding: "0.85rem 1rem",
           display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "1rem",
+          flexDirection: "column",
+          gap: "0.65rem",
         }}
       >
         <div>
-          <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "#0f172a" }}>
+          <div style={{ fontSize: "0.88rem", fontWeight: 600, color: "#0f172a" }}>
             Assigned Person (Punch-Out Gate)
           </div>
-          <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
+          <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "2px" }}>
             {activeTask?.status === "completed"
               ? "Completed for today — punch-out unlocked."
-              : "The assigned person cannot punch out until EOD Stock Close is submitted."}
+              : "Cannot punch out until EOD Stock Close is submitted."}
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem" }}>
           <select
             value={selectedEmployeeId}
             onChange={(e) => setSelectedEmployeeId(e.target.value)}
             style={{
-              padding: "0.45rem 0.75rem",
-              borderRadius: "6px",
+              flex: "1 1 200px",
+              minHeight: "42px",
+              padding: "0.5rem 0.75rem",
+              borderRadius: "8px",
               border: "1px solid #cbd5e1",
-              fontSize: "0.85rem",
-              minWidth: "200px",
+              fontSize: "15px",
+              backgroundColor: "#ffffff",
             }}
           >
             <option value="">Select Employee...</option>
@@ -261,81 +261,20 @@ export function EodStockCloseClient({
             onClick={handleAssign}
             disabled={assigning || !selectedEmployeeId}
             style={{
-              padding: "0.45rem 0.9rem",
-              borderRadius: "6px",
+              flex: "0 0 auto",
+              minHeight: "42px",
+              padding: "0.5rem 1rem",
+              borderRadius: "8px",
               border: "none",
               backgroundColor: "#0f172a",
               color: "#ffffff",
-              fontSize: "0.82rem",
+              fontSize: "0.85rem",
               fontWeight: 600,
               cursor: assigning || !selectedEmployeeId ? "not-allowed" : "pointer",
               opacity: assigning || !selectedEmployeeId ? 0.6 : 1,
             }}
           >
             {assigning ? "Assigning..." : "Assign Person"}
-          </button>
-        </div>
-      </div>
-
-      {/* Supervisor PO Placed Assignment Card */}
-      <div
-        className="card"
-        style={{
-          padding: "1rem 1.25rem",
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "1rem",
-        }}
-      >
-        <div>
-          <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "#0f172a" }}>
-            Assigned Supervisor (PO Placed Gate)
-          </div>
-          <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
-            {activeSupervisorTask?.status === "completed"
-              ? "PO placed for today — supervisor punch-out unlocked."
-              : "The assigned supervisor cannot punch out until a Purchase Order is placed."}
-          </div>
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          <select
-            value={selectedSupervisorId}
-            onChange={(e) => setSelectedSupervisorId(e.target.value)}
-            style={{
-              padding: "0.45rem 0.75rem",
-              borderRadius: "6px",
-              border: "1px solid #cbd5e1",
-              fontSize: "0.85rem",
-              minWidth: "200px",
-            }}
-          >
-            <option value="">Select Supervisor...</option>
-            {employees.map((emp) => (
-              <option key={emp.id} value={emp.id}>
-                {emp.name}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={handleAssignSupervisor}
-            disabled={assigningSup || !selectedSupervisorId}
-            style={{
-              padding: "0.45rem 0.9rem",
-              borderRadius: "6px",
-              border: "none",
-              backgroundColor: "#0f172a",
-              color: "#ffffff",
-              fontSize: "0.82rem",
-              fontWeight: 600,
-              cursor: assigningSup || !selectedSupervisorId ? "not-allowed" : "pointer",
-              opacity: assigningSup || !selectedSupervisorId ? 0.6 : 1,
-            }}
-          >
-            {assigningSup ? "Assigning..." : "Assign Supervisor"}
           </button>
         </div>
       </div>
@@ -410,94 +349,110 @@ export function EodStockCloseClient({
                     {submittingScheduleId === group.scheduleId ? "Submitting..." : "Submit Stock"}
                   </button>
                 </div>
-                <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
-                    <thead>
-                      <tr style={{ borderBottom: "1px solid #e2e8f0", textAlign: "left", color: "#475569" }}>
-                        <th style={{ padding: "0.5rem 0.85rem" }}>Item</th>
-                        <th style={{ padding: "0.5rem 0.85rem", width: "160px" }}>Unit</th>
-                        <th style={{ padding: "0.5rem 0.85rem", width: "150px" }}>Closing Stock</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {group.items.length === 0 ? (
-                        <tr>
-                          <td colSpan={3} style={{ padding: "1rem", textAlign: "center", color: "#64748b" }}>
-                            No items linked to this schedule.
-                          </td>
-                        </tr>
-                      ) : (
-                        group.items.map((item) => (
-                          <tr key={`${group.scheduleId}-${item.id}`} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                            <td style={{ padding: "0.5rem 0.85rem", fontWeight: 500, color: "#0f172a" }}>
-                              {item.name}
-                            </td>
-                            <td style={{ padding: "0.5rem 0.85rem", color: "#64748b" }}>
-                              {item.secondaryUnit
-                                ? `${item.unit || "-"} / ${item.secondaryUnit}`
-                                : item.unit || "-"}
-                            </td>
-                            <td style={{ padding: "0.5rem 0.85rem" }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="any"
-                                  value={stockValues[item.id] ?? ""}
-                                  onChange={(e) =>
-                                    setStockValues((prev) => ({ ...prev, [item.id]: e.target.value }))
-                                  }
-                                  placeholder="0"
-                                  style={{
-                                    width: "85px",
-                                    padding: "0.3rem 0.5rem",
-                                    borderRadius: "6px",
-                                    border: "1px solid #cbd5e1",
-                                    fontSize: "0.85rem",
-                                  }}
-                                />
-                                <span style={{ fontSize: "0.75rem", color: "#64748b" }}>{item.unit || ""}</span>
-                                {item.prepUnit && (
-                                  <>
-                                    <span style={{ fontSize: "0.75rem", color: "#94a3b8" }}>+</span>
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      step="any"
-                                      value={prepValues[item.id] ?? ""}
-                                      onChange={(e) =>
-                                        setPrepValues((prev) => ({ ...prev, [item.id]: e.target.value }))
-                                      }
-                                      placeholder="0"
-                                      style={{
-                                        width: "85px",
-                                        padding: "0.3rem 0.5rem",
-                                        borderRadius: "6px",
-                                        border: "1px solid #cbd5e1",
-                                        fontSize: "0.85rem",
-                                      }}
-                                    />
-                                    <span style={{ fontSize: "0.75rem", color: "#64748b" }}>{item.prepUnit}</span>
-                                    {(() => {
-                                      const p = Number(stockValues[item.id] ?? 0) || 0;
-                                      const pr = Number(prepValues[item.id] ?? 0) || 0;
-                                      const conv = item.prepUnitConversion && item.prepUnitConversion > 0 ? item.prepUnitConversion : 1;
-                                      const tot = p + pr * conv;
-                                      return pr > 0 ? (
-                                        <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "#0f172a" }}>
-                                          = {Number(tot.toFixed(3))} {item.unit}
-                                        </span>
-                                      ) : null;
-                                    })()}
-                                  </>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
+                <div style={{ display: "flex", flexDirection: "column" }}>
+                  {group.items.length === 0 ? (
+                    <div style={{ padding: "1rem", textAlign: "center", color: "#64748b", fontSize: "0.85rem" }}>
+                      No items linked to this schedule.
+                    </div>
+                  ) : (
+                    group.items.map((item) => (
+                      <div
+                        key={`${group.scheduleId}-${item.id}`}
+                        style={{
+                          padding: "0.75rem 0.85rem",
+                          borderBottom: "1px solid #f1f5f9",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "0.5rem",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
+                          <span style={{ fontWeight: 600, fontSize: "0.9rem", color: "#0f172a" }}>
+                            {item.name}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: "0.72rem",
+                              fontWeight: 600,
+                              color: "#475569",
+                              backgroundColor: "#f1f5f9",
+                              padding: "2px 8px",
+                              borderRadius: "999px",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {item.secondaryUnit
+                              ? `${item.unit || "-"} / ${item.secondaryUnit}`
+                              : item.unit || "-"}
+                          </span>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            step="any"
+                            value={stockValues[item.id] ?? ""}
+                            onChange={(e) =>
+                              setStockValues((prev) => ({ ...prev, [item.id]: e.target.value }))
+                            }
+                            placeholder="0"
+                            style={{
+                              width: "95px",
+                              minHeight: "42px",
+                              padding: "0.4rem 0.6rem",
+                              borderRadius: "8px",
+                              border: "1px solid #cbd5e1",
+                              fontSize: "16px",
+                              fontWeight: 600,
+                            }}
+                          />
+                          <span style={{ fontSize: "0.8rem", color: "#64748b", fontWeight: 500 }}>
+                            {item.unit || ""}
+                          </span>
+                          {item.prepUnit && (
+                            <>
+                              <span style={{ fontSize: "0.85rem", color: "#94a3b8" }}>+</span>
+                              <input
+                                type="number"
+                                inputMode="decimal"
+                                min="0"
+                                step="any"
+                                value={prepValues[item.id] ?? ""}
+                                onChange={(e) =>
+                                  setPrepValues((prev) => ({ ...prev, [item.id]: e.target.value }))
+                                }
+                                placeholder="0"
+                                style={{
+                                  width: "95px",
+                                  minHeight: "42px",
+                                  padding: "0.4rem 0.6rem",
+                                  borderRadius: "8px",
+                                  border: "1px solid #cbd5e1",
+                                  fontSize: "16px",
+                                  fontWeight: 600,
+                                }}
+                              />
+                              <span style={{ fontSize: "0.8rem", color: "#64748b", fontWeight: 500 }}>
+                                {item.prepUnit}
+                              </span>
+                              {(() => {
+                                const p = Number(stockValues[item.id] ?? 0) || 0;
+                                const pr = Number(prepValues[item.id] ?? 0) || 0;
+                                const conv = item.prepUnitConversion && item.prepUnitConversion > 0 ? item.prepUnitConversion : 1;
+                                const tot = p + pr * conv;
+                                return pr > 0 ? (
+                                  <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#0f172a", backgroundColor: "#e2e8f0", padding: "3px 8px", borderRadius: "6px" }}>
+                                    = {Number(tot.toFixed(3))} {item.unit}
+                                  </span>
+                                ) : null;
+                              })()}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
             ))}
