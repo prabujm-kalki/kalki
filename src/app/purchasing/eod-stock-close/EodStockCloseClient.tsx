@@ -7,7 +7,13 @@ import {
   submitEodStockCloseAction,
 } from "./actions";
 
-type ItemRow = { id: string; name: string; unit: string | null; categoryName?: string };
+type ItemRow = { id: string; name: string; unit: string | null; secondaryUnit?: string | null };
+type ScheduleGroup = {
+  scheduleId: string;
+  reminderTime: string;
+  frequencyRule: string;
+  items: ItemRow[];
+};
 type EmployeeRow = { id: string; name: string; userId: string | null };
 
 export function EodStockCloseClient({
@@ -20,7 +26,8 @@ export function EodStockCloseClient({
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [assigning, setAssigning] = useState(false);
-  const [items, setItems] = useState<ItemRow[]>([]);
+  const [scheduleGroups, setScheduleGroups] = useState<ScheduleGroup[]>([]);
+  const [submittingScheduleId, setSubmittingScheduleId] = useState<string | null>(null);
   const [employees, setEmployees] = useState<EmployeeRow[]>([]);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("");
   const [selectedSupervisorId, setSelectedSupervisorId] = useState<string>("");
@@ -38,7 +45,6 @@ export function EodStockCloseClient({
     completedAt: string | null;
   } | null>(null);
   const [stockValues, setStockValues] = useState<Record<string, string>>({});
-  const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [scheduleDriven, setScheduleDriven] = useState<boolean>(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
@@ -46,7 +52,7 @@ export function EodStockCloseClient({
     setLoading(true);
     try {
       const data = await fetchEodStockCloseData({ organizationId, locationId });
-      setItems(data.items);
+      setScheduleGroups(data.scheduleGroups || []);
       setScheduleDriven(Boolean(data.scheduleDriven));
       setEmployees(data.employees);
       setActiveTask(data.activeTask);
@@ -136,15 +142,14 @@ export function EodStockCloseClient({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
+  const handleSubmitSchedule = async (group: ScheduleGroup) => {
+    setSubmittingScheduleId(group.scheduleId);
     setMessage(null);
 
     try {
-      const entries = items.map((item) => ({
+      const entries = group.items.map((item) => ({
         itemId: item.id,
-        closingStock: Number(stockValues[item.id] ?? 0),
+        closingStock: Number(stockValues[item.id] ?? 0) || 0,
       }));
 
       const res = await submitEodStockCloseAction({
@@ -156,7 +161,7 @@ export function EodStockCloseClient({
 
       setMessage({
         type: "success",
-        text: `EOD Stock Close submitted! Punch-out unlocked and ${res.fedQueueCount} PO Queue task(s) updated.`,
+        text: `Submitted ${entries.length} items! Punch-out unlocked and ${res.fedQueueCount} PO Queue task(s) updated.`,
       });
       await loadData();
     } catch (err: unknown) {
@@ -165,7 +170,7 @@ export function EodStockCloseClient({
         text: err instanceof Error ? err.message : "Failed to submit EOD Stock Close",
       });
     } finally {
-      setSubmitting(false);
+      setSubmittingScheduleId(null);
     }
   };
 
@@ -321,8 +326,8 @@ export function EodStockCloseClient({
         </div>
       </div>
 
-      {/* Closing Stock Entry Form */}
-      <form onSubmit={handleSubmit} className="card" style={{ padding: "1.25rem" }}>
+      {/* Schedule-wise Closing Stock Entry */}
+      <div className="card" style={{ padding: "1.25rem" }}>
         <div
           style={{
             display: "flex",
@@ -332,138 +337,91 @@ export function EodStockCloseClient({
           }}
         >
           <h2 style={{ margin: 0, fontSize: "0.95rem", fontWeight: 600, color: "#0f172a" }}>
-            Closing Stock Count ({items.length} items)
+            Closing Stock Count ({scheduleGroups.reduce((sum, g) => sum + g.items.length, 0)} items across {scheduleGroups.length} schedule{scheduleGroups.length === 1 ? "" : "s"})
           </h2>
-          <button
-            type="submit"
-            disabled={submitting || items.length === 0}
-            style={{
-              padding: "0.5rem 1.1rem",
-              borderRadius: "6px",
-              border: "none",
-              backgroundColor: "#2563eb",
-              color: "#ffffff",
-              fontSize: "0.85rem",
-              fontWeight: 600,
-              cursor: submitting || items.length === 0 ? "not-allowed" : "pointer",
-              opacity: submitting || items.length === 0 ? 0.6 : 1,
-            }}
-          >
-            {submitting ? "Submitting..." : "Submit EOD Stock Close"}
-          </button>
         </div>
 
-        {/* Category Filter Pills */}
-        {items.length > 0 && (() => {
-          const categories = Array.from(new Set(items.map((i) => i.categoryName || "Uncategorized"))).sort();
-          return (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginBottom: "1rem" }}>
-              <button
-                type="button"
-                onClick={() => setSelectedCategory("ALL")}
-                style={{
-                  padding: "0.3rem 0.75rem",
-                  borderRadius: "999px",
-                  border: "1px solid",
-                  borderColor: selectedCategory === "ALL" ? "#0f172a" : "#cbd5e1",
-                  backgroundColor: selectedCategory === "ALL" ? "#0f172a" : "#ffffff",
-                  color: selectedCategory === "ALL" ? "#ffffff" : "#475569",
-                  fontSize: "0.78rem",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                All ({items.length})
-              </button>
-              {categories.map((cat) => {
-                const count = items.filter((i) => (i.categoryName || "Uncategorized") === cat).length;
-                const active = selectedCategory === cat;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setSelectedCategory(cat)}
-                    style={{
-                      padding: "0.3rem 0.75rem",
-                      borderRadius: "999px",
-                      border: "1px solid",
-                      borderColor: active ? "#0f172a" : "#cbd5e1",
-                      backgroundColor: active ? "#0f172a" : "#ffffff",
-                      color: active ? "#ffffff" : "#475569",
-                      fontSize: "0.78rem",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                    }}
-                  >
-                    {cat} ({count})
-                  </button>
-                );
-              })}
-            </div>
-          );
-        })()}
-
-        {items.length === 0 ? (
+        {scheduleGroups.length === 0 ? (
           <div style={{ padding: "1.5rem", textAlign: "center", color: "#64748b", fontSize: "0.85rem" }}>
             {scheduleDriven
               ? "No scheduled PO items have triggered yet for today."
-              : "No items found for this location."}
+              : "No active PO schedules configured for this location."}
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-            {Object.entries(
-              items.reduce<Record<string, ItemRow[]>>((acc, item) => {
-                const cat = item.categoryName || "Uncategorized";
-                if (selectedCategory !== "ALL" && cat !== selectedCategory) return acc;
-                if (!acc[cat]) acc[cat] = [];
-                acc[cat].push(item);
-                return acc;
-              }, {})
-            )
-              .sort(([a], [b]) => a.localeCompare(b))
-              .map(([category, catItems]) => (
+            {scheduleGroups.map((group, idx) => (
+              <div
+                key={group.scheduleId}
+                style={{
+                  border: "1px solid #e2e8f0",
+                  borderRadius: "8px",
+                  overflow: "hidden",
+                }}
+              >
                 <div
-                  key={category}
                   style={{
-                    border: "1px solid #e2e8f0",
-                    borderRadius: "8px",
-                    overflow: "hidden",
+                    padding: "0.6rem 0.85rem",
+                    backgroundColor: "#f8fafc",
+                    borderBottom: "1px solid #e2e8f0",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "0.75rem",
                   }}
                 >
-                  <div
-                    style={{
-                      padding: "0.55rem 0.85rem",
-                      backgroundColor: "#f8fafc",
-                      borderBottom: "1px solid #e2e8f0",
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                    }}
-                  >
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                     <span style={{ fontWeight: 700, fontSize: "0.85rem", color: "#0f172a" }}>
-                      {category}
+                      Schedule #{idx + 1}
                     </span>
-                    <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "#64748b" }}>
-                      {catItems.length} {catItems.length === 1 ? "item" : "items"}
+                    <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
+                      {group.frequencyRule} {group.reminderTime ? `@ ${group.reminderTime}` : ""} • {group.items.length} {group.items.length === 1 ? "item" : "items"}
                     </span>
                   </div>
-                  <div style={{ overflowX: "auto" }}>
-                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
-                      <thead>
-                        <tr style={{ borderBottom: "1px solid #e2e8f0", textAlign: "left", color: "#475569" }}>
-                          <th style={{ padding: "0.5rem 0.85rem" }}>Item</th>
-                          <th style={{ padding: "0.5rem 0.85rem", width: "100px" }}>Unit</th>
-                          <th style={{ padding: "0.5rem 0.85rem", width: "150px" }}>Closing Stock</th>
+                  <button
+                    type="button"
+                    onClick={() => handleSubmitSchedule(group)}
+                    disabled={submittingScheduleId === group.scheduleId || group.items.length === 0}
+                    style={{
+                      padding: "0.4rem 0.9rem",
+                      borderRadius: "6px",
+                      border: "none",
+                      backgroundColor: "#2563eb",
+                      color: "#ffffff",
+                      fontSize: "0.8rem",
+                      fontWeight: 600,
+                      cursor: submittingScheduleId === group.scheduleId || group.items.length === 0 ? "not-allowed" : "pointer",
+                      opacity: submittingScheduleId === group.scheduleId || group.items.length === 0 ? 0.6 : 1,
+                    }}
+                  >
+                    {submittingScheduleId === group.scheduleId ? "Submitting..." : "Submit Stock"}
+                  </button>
+                </div>
+                <div style={{ overflowX: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
+                    <thead>
+                      <tr style={{ borderBottom: "1px solid #e2e8f0", textAlign: "left", color: "#475569" }}>
+                        <th style={{ padding: "0.5rem 0.85rem" }}>Item</th>
+                        <th style={{ padding: "0.5rem 0.85rem", width: "160px" }}>Unit</th>
+                        <th style={{ padding: "0.5rem 0.85rem", width: "150px" }}>Closing Stock</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {group.items.length === 0 ? (
+                        <tr>
+                          <td colSpan={3} style={{ padding: "1rem", textAlign: "center", color: "#64748b" }}>
+                            No items linked to this schedule.
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {catItems.map((item) => (
-                          <tr key={item.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                      ) : (
+                        group.items.map((item) => (
+                          <tr key={`${group.scheduleId}-${item.id}`} style={{ borderBottom: "1px solid #f1f5f9" }}>
                             <td style={{ padding: "0.5rem 0.85rem", fontWeight: 500, color: "#0f172a" }}>
                               {item.name}
                             </td>
                             <td style={{ padding: "0.5rem 0.85rem", color: "#64748b" }}>
-                              {item.unit || "-"}
+                              {item.secondaryUnit
+                                ? `${item.unit || "-"} / ${item.secondaryUnit}`
+                                : item.unit || "-"}
                             </td>
                             <td style={{ padding: "0.5rem 0.85rem" }}>
                               <input
@@ -485,15 +443,16 @@ export function EodStockCloseClient({
                               />
                             </td>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
                 </div>
-              ))}
+              </div>
+            ))}
           </div>
         )}
-      </form>
+      </div>
     </div>
   );
 }

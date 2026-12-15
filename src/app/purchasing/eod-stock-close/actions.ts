@@ -93,10 +93,10 @@ export async function fetchEodStockCloseData(params: {
         id: items.id,
         name: items.nameEn,
         unit: items.unit,
-        categoryName: itemCategories.name,
+        purchaseUnit: items.purchaseUnit,
+        prepUnit: items.prepUnit,
       })
       .from(items)
-      .leftJoin(itemCategories, eq(items.categoryId, itemCategories.id))
       .where(
         and(
           eq(items.organizationId, organizationId),
@@ -169,11 +169,27 @@ export async function fetchEodStockCloseData(params: {
     isScheduleDueToday(s.frequencyRule, s.reminderTime, istNow)
   );
 
-  let filteredItems: typeof orgItems = [];
+  type ScheduleGroup = {
+    scheduleId: string;
+    reminderTime: string;
+    frequencyRule: string;
+    items: Array<{
+      id: string;
+      name: string;
+      unit: string | null;
+      secondaryUnit: string | null;
+    }>;
+  };
+
+  const scheduleGroups: ScheduleGroup[] = [];
   if (dueSchedules.length > 0) {
     const dueVendorIds = Array.from(new Set(dueSchedules.map((s) => s.vendorId)));
     const linkedVendorItems = await db
-      .select({ itemId: vendorItems.itemId, itemName: vendorItems.itemName })
+      .select({
+        vendorId: vendorItems.vendorId,
+        itemId: vendorItems.itemId,
+        itemName: vendorItems.itemName,
+      })
       .from(vendorItems)
       .where(
         and(
@@ -181,24 +197,45 @@ export async function fetchEodStockCloseData(params: {
           inArray(vendorItems.vendorId, dueVendorIds)
         )
       );
-    const dueItemIdSet = new Set(linkedVendorItems.map((vi) => vi.itemId).filter(Boolean));
-    const dueItemNameSet = new Set(
-      linkedVendorItems.map((vi) => (vi.itemName || "").trim().toLowerCase()).filter(Boolean)
-    );
-    filteredItems = orgItems.filter(
-      (item) =>
-        dueItemIdSet.has(item.id) ||
-        dueItemNameSet.has((item.name || "").trim().toLowerCase())
-    );
+
+    for (const sched of dueSchedules) {
+      const vItems = linkedVendorItems.filter((vi) => vi.vendorId === sched.vendorId);
+      const idSet = new Set(vItems.map((vi) => vi.itemId).filter(Boolean));
+      const nameSet = new Set(
+        vItems.map((vi) => (vi.itemName || "").trim().toLowerCase()).filter(Boolean)
+      );
+      const matched = orgItems
+        .filter(
+          (item) =>
+            idSet.has(item.id) ||
+            nameSet.has((item.name || "").trim().toLowerCase())
+        )
+        .map((item) => {
+          const altUnit =
+            item.prepUnit && item.prepUnit !== item.unit
+              ? item.prepUnit
+              : item.purchaseUnit && item.purchaseUnit !== item.unit
+              ? item.purchaseUnit
+              : null;
+          return {
+            id: item.id,
+            name: item.name,
+            unit: item.unit,
+            secondaryUnit: altUnit,
+          };
+        });
+
+      scheduleGroups.push({
+        scheduleId: sched.id,
+        reminderTime: sched.reminderTime,
+        frequencyRule: sched.frequencyRule,
+        items: matched,
+      });
+    }
   }
 
   return {
-    items: filteredItems.map((item) => ({
-      id: item.id,
-      name: item.name,
-      unit: item.unit,
-      categoryName: item.categoryName || "Uncategorized",
-    })),
+    scheduleGroups,
     scheduleDriven: activeSchedules.length > 0,
     dueScheduleCount: dueSchedules.length,
     employees: locEmployees,
