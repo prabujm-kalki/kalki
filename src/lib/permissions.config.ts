@@ -38,6 +38,7 @@ export const SYSTEM_PERMISSIONS: PermissionConfig[] = [
   { module: "purchasing", submodule: "schedules", actions: ["read", "create", "update", "delete"] },
   { module: "purchasing", submodule: "receive_grn", actions: ["read", "create", "update"] },
   { module: "purchasing", submodule: "stock_assessment", actions: ["read", "create", "update"] },
+  { module: "purchasing", submodule: "eod_stock_close", actions: ["read", "create", "update"] },
   { module: "purchasing", submodule: "reports", actions: ["read"] },
   { module: "purchasing", submodule: "configuration", actions: ["read", "create", "update"] },
   { module: "purchasing", submodule: "manual", actions: ["read"] },

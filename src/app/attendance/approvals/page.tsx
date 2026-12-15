@@ -10,13 +10,35 @@ import RegularizationApprovalList from "@/components/attendance/RegularizationAp
 import AdvanceApprovalList from "@/components/payroll/AdvanceApprovalList";
 import { redirect } from "next/navigation";
 
-export default async function ApprovalsPage() {
+export default async function ApprovalsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ organizationId?: string; locationId?: string }>;
+}) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user) {
     redirect("/sign-in");
   }
 
   const grants = await getSessionContext(session.user);
+  const params = await searchParams;
+  const scope =
+    grants.scopes.find(
+      (s) => s.organizationId === params.organizationId && s.locationId === params.locationId
+    ) || grants.scopes[0];
+
+  const activeOrgId = params.organizationId || scope?.organizationId;
+  const activeLocId = params.locationId || scope?.locationId;
+  const isBranchScoped = Boolean(activeLocId && activeLocId !== "ALL");
+
+  const employeeScopeConditions = [];
+  if (activeOrgId) {
+    employeeScopeConditions.push(eq(employees.organizationId, activeOrgId));
+  }
+  if (isBranchScoped && activeLocId) {
+    employeeScopeConditions.push(eq(employees.locationId, activeLocId));
+  }
+
   const canManage = grants.isOwner || grants.scopes.some(s => s.permissions.includes("attendance.approvals:manage"));
 
   // Fetch the employee ID for the current user
@@ -39,7 +61,7 @@ export default async function ApprovalsPage() {
     );
   }
 
-  let conditions = eq(leaveRequests.status, "PENDING");
+  let conditions = and(eq(leaveRequests.status, "PENDING"), ...employeeScopeConditions) as any;
   
   if (!canManage) {
     const { getEffectiveUserAuthority } = await import("@/domains/session/delegationAuthority");
@@ -70,7 +92,7 @@ export default async function ApprovalsPage() {
   .where(conditions);
 
   // Fetch Encashment Requests
-  let encashmentConditions = eq(leaveEncashmentRequests.status, "PENDING");
+  let encashmentConditions = and(eq(leaveEncashmentRequests.status, "PENDING"), ...employeeScopeConditions) as any;
   if (!canManage) {
     encashmentConditions = and(encashmentConditions, eq(leaveEncashmentRequests.approverId, currentEmpId!)) as any;
   }
@@ -96,18 +118,19 @@ export default async function ApprovalsPage() {
   })
   .from(employees)
   .innerJoin(people, eq(employees.personId, people.id))
-  .where(eq(employees.isActive, true));
+  .where(and(eq(employees.isActive, true), ...employeeScopeConditions));
 
   // Fetch Actioned History
   let historyConditions = and(
     // Fetch non-pending requests
     or(eq(leaveRequests.status, "APPROVED"), eq(leaveRequests.status, "REJECTED")),
     // Only if actioned by current user
-    eq(leaveRequests.actionedBy, session.user.id)
+    eq(leaveRequests.actionedBy, session.user.id),
+    ...employeeScopeConditions
   );
 
   // Fetch Regularization Requests
-  let regularizationConditions = eq(attendanceRegularizationRequests.status, "PENDING");
+  let regularizationConditions = and(eq(attendanceRegularizationRequests.status, "PENDING"), ...employeeScopeConditions) as any;
   if (!canManage) {
     // Regular manager can only see requests from their direct reports
     regularizationConditions = and(regularizationConditions, eq(employees.reportingEmployeeId, currentEmpId!)) as any;
@@ -146,7 +169,7 @@ export default async function ApprovalsPage() {
   .orderBy(leaveRequests.actionedAt);
 
   // Fetch Advance Requests
-  let advanceConditions = eq(employeeAdvanceRequests.status, "PENDING");
+  let advanceConditions = and(eq(employeeAdvanceRequests.status, "PENDING"), ...employeeScopeConditions) as any;
   if (!canManage) {
     advanceConditions = and(advanceConditions, eq(employees.reportingEmployeeId, currentEmpId!)) as any;
   }

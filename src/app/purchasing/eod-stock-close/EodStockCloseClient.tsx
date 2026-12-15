@@ -7,7 +7,7 @@ import {
   submitEodStockCloseAction,
 } from "./actions";
 
-type ItemRow = { id: string; name: string; unit: string | null };
+type ItemRow = { id: string; name: string; unit: string | null; categoryName?: string };
 type EmployeeRow = { id: string; name: string; userId: string | null };
 
 export function EodStockCloseClient({
@@ -38,6 +38,8 @@ export function EodStockCloseClient({
     completedAt: string | null;
   } | null>(null);
   const [stockValues, setStockValues] = useState<Record<string, string>>({});
+  const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
+  const [scheduleDriven, setScheduleDriven] = useState<boolean>(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const loadData = async () => {
@@ -45,6 +47,7 @@ export function EodStockCloseClient({
     try {
       const data = await fetchEodStockCloseData({ organizationId, locationId });
       setItems(data.items);
+      setScheduleDriven(Boolean(data.scheduleDriven));
       setEmployees(data.employees);
       setActiveTask(data.activeTask);
       setActiveSupervisorTask(data.activeSupervisorTask || null);
@@ -346,55 +349,146 @@ export function EodStockCloseClient({
           </button>
         </div>
 
-        <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
-            <thead>
-              <tr style={{ borderBottom: "1px solid #e2e8f0", textAlign: "left", color: "#475569" }}>
-                <th style={{ padding: "0.6rem 0.5rem" }}>Item</th>
-                <th style={{ padding: "0.6rem 0.5rem" }}>Unit</th>
-                <th style={{ padding: "0.6rem 0.5rem", width: "160px" }}>Closing Stock</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <tr key={item.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                  <td style={{ padding: "0.6rem 0.5rem", fontWeight: 500, color: "#0f172a" }}>
-                    {item.name}
-                  </td>
-                  <td style={{ padding: "0.6rem 0.5rem", color: "#64748b" }}>
-                    {item.unit || "-"}
-                  </td>
-                  <td style={{ padding: "0.6rem 0.5rem" }}>
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={stockValues[item.id] ?? ""}
-                      onChange={(e) =>
-                        setStockValues((prev) => ({ ...prev, [item.id]: e.target.value }))
-                      }
-                      placeholder="0"
-                      style={{
-                        width: "120px",
-                        padding: "0.35rem 0.5rem",
-                        borderRadius: "6px",
-                        border: "1px solid #cbd5e1",
-                        fontSize: "0.85rem",
-                      }}
-                    />
-                  </td>
-                </tr>
+        {/* Category Filter Pills */}
+        {items.length > 0 && (() => {
+          const categories = Array.from(new Set(items.map((i) => i.categoryName || "Uncategorized"))).sort();
+          return (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginBottom: "1rem" }}>
+              <button
+                type="button"
+                onClick={() => setSelectedCategory("ALL")}
+                style={{
+                  padding: "0.3rem 0.75rem",
+                  borderRadius: "999px",
+                  border: "1px solid",
+                  borderColor: selectedCategory === "ALL" ? "#0f172a" : "#cbd5e1",
+                  backgroundColor: selectedCategory === "ALL" ? "#0f172a" : "#ffffff",
+                  color: selectedCategory === "ALL" ? "#ffffff" : "#475569",
+                  fontSize: "0.78rem",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                All ({items.length})
+              </button>
+              {categories.map((cat) => {
+                const count = items.filter((i) => (i.categoryName || "Uncategorized") === cat).length;
+                const active = selectedCategory === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setSelectedCategory(cat)}
+                    style={{
+                      padding: "0.3rem 0.75rem",
+                      borderRadius: "999px",
+                      border: "1px solid",
+                      borderColor: active ? "#0f172a" : "#cbd5e1",
+                      backgroundColor: active ? "#0f172a" : "#ffffff",
+                      color: active ? "#ffffff" : "#475569",
+                      fontSize: "0.78rem",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {cat} ({count})
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
+
+        {items.length === 0 ? (
+          <div style={{ padding: "1.5rem", textAlign: "center", color: "#64748b", fontSize: "0.85rem" }}>
+            {scheduleDriven
+              ? "No scheduled PO items have triggered yet for today."
+              : "No items found for this location."}
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+            {Object.entries(
+              items.reduce<Record<string, ItemRow[]>>((acc, item) => {
+                const cat = item.categoryName || "Uncategorized";
+                if (selectedCategory !== "ALL" && cat !== selectedCategory) return acc;
+                if (!acc[cat]) acc[cat] = [];
+                acc[cat].push(item);
+                return acc;
+              }, {})
+            )
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([category, catItems]) => (
+                <div
+                  key={category}
+                  style={{
+                    border: "1px solid #e2e8f0",
+                    borderRadius: "8px",
+                    overflow: "hidden",
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: "0.55rem 0.85rem",
+                      backgroundColor: "#f8fafc",
+                      borderBottom: "1px solid #e2e8f0",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <span style={{ fontWeight: 700, fontSize: "0.85rem", color: "#0f172a" }}>
+                      {category}
+                    </span>
+                    <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "#64748b" }}>
+                      {catItems.length} {catItems.length === 1 ? "item" : "items"}
+                    </span>
+                  </div>
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
+                      <thead>
+                        <tr style={{ borderBottom: "1px solid #e2e8f0", textAlign: "left", color: "#475569" }}>
+                          <th style={{ padding: "0.5rem 0.85rem" }}>Item</th>
+                          <th style={{ padding: "0.5rem 0.85rem", width: "100px" }}>Unit</th>
+                          <th style={{ padding: "0.5rem 0.85rem", width: "150px" }}>Closing Stock</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {catItems.map((item) => (
+                          <tr key={item.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                            <td style={{ padding: "0.5rem 0.85rem", fontWeight: 500, color: "#0f172a" }}>
+                              {item.name}
+                            </td>
+                            <td style={{ padding: "0.5rem 0.85rem", color: "#64748b" }}>
+                              {item.unit || "-"}
+                            </td>
+                            <td style={{ padding: "0.5rem 0.85rem" }}>
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                value={stockValues[item.id] ?? ""}
+                                onChange={(e) =>
+                                  setStockValues((prev) => ({ ...prev, [item.id]: e.target.value }))
+                                }
+                                placeholder="0"
+                                style={{
+                                  width: "120px",
+                                  padding: "0.3rem 0.5rem",
+                                  borderRadius: "6px",
+                                  border: "1px solid #cbd5e1",
+                                  fontSize: "0.85rem",
+                                }}
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               ))}
-              {items.length === 0 && (
-                <tr>
-                  <td colSpan={3} style={{ padding: "1.5rem", textAlign: "center", color: "#64748b" }}>
-                    No items found for this organization.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+          </div>
+        )}
       </form>
     </div>
   );

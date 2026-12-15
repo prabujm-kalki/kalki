@@ -1,7 +1,16 @@
 "use server";
 
 import { db } from "@/db";
-import { items, employees, people, taskInstances, taskDefinitions } from "@/db/schema";
+import {
+  items,
+  employees,
+  people,
+  taskInstances,
+  taskDefinitions,
+  purchaseSchedules,
+  vendorItems,
+  itemCategories,
+} from "@/db/schema";
 import { eq, and, inArray, sql } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
@@ -10,6 +19,26 @@ import {
   submitEodClosingStock,
   type ClosingStockEntry,
 } from "@/domains/purchasing/eodClosingStockService";
+
+function isScheduleDueToday(frequencyRule: string, reminderTime: string, nowIst: Date): boolean {
+  const rule = (frequencyRule || "").toLowerCase().trim();
+  const dayNames = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+  const todayShort = dayNames[nowIst.getDay()];
+
+  let dayMatches = true;
+  if (rule.includes("weekly") || dayNames.some((d) => rule.includes(d))) {
+    // Check if today's short day name appears in the rule
+    dayMatches = rule.includes(todayShort);
+  }
+  if (!dayMatches) return false;
+
+  // Check trigger time (HH:MM)
+  const timeMatch = (reminderTime || "").match(/^(\d{1,2}):(\d{2})/);
+  if (!timeMatch) return true;
+  const triggerMinutes = parseInt(timeMatch[1], 10) * 60 + parseInt(timeMatch[2], 10);
+  const currentMinutes = nowIst.getHours() * 60 + nowIst.getMinutes();
+  return currentMinutes >= triggerMinutes;
+}
 
 export async function fetchEodStockCloseData(params: {
   organizationId: string;
@@ -22,14 +51,35 @@ export async function fetchEodStockCloseData(params: {
 
   const { organizationId, locationId } = params;
 
-  const [orgItems, locEmployees, eodTasks, poTasks] = await Promise.all([
+  // Current time in IST (UTC+5:30)
+  const nowUtc = new Date();
+  const nowIst = new Date(nowUtc.getTime() + 5.5 * 60 * 60 * 1000);
+
+  const [activeSchedules, orgItems, locEmployees, eodTasks, poTasks] = await Promise.all([
+    db
+      .select({
+        id: purchaseSchedules.id,
+        vendorId: purchaseSchedules.vendorId,
+        frequencyRule: purchaseSchedules.frequencyRule,
+        reminderTime: purchaseSchedules.reminderTime,
+      })
+      .from(purchaseSchedules)
+      .where(
+        and(
+          eq(purchaseSchedules.organizationId, organizationId),
+          eq(purchaseSchedules.locationId, locationId),
+          eq(purchaseSchedules.isActive, true)
+        )
+      ),
     db
       .select({
         id: items.id,
         name: items.nameEn,
         unit: items.unit,
+        categoryName: itemCategories.name,
       })
       .from(items)
+      .leftJoin(itemCategories, eq(items.categoryId, itemCategories.id))
       .where(
         and(
           eq(items.organizationId, organizationId),
@@ -96,8 +146,39 @@ export async function fetchEodStockCloseData(params: {
     poTasks[0] ||
     null;
 
+  const dueSchedules = activeSchedules.filter((s) =>
+    isScheduleDueToday(s.frequencyRule, s.reminderTime, nowIst)
+  );
+
+  let filteredItems = orgItems;
+  if (activeSchedules.length > 0) {
+    if (dueSchedules.length === 0) {
+      filteredItems = [];
+    } else {
+      const dueVendorIds = Array.from(new Set(dueSchedules.map((s) => s.vendorId)));
+      const linkedVendorItems = await db
+        .select({ itemId: vendorItems.itemId })
+        .from(vendorItems)
+        .where(
+          and(
+            eq(vendorItems.organizationId, organizationId),
+            inArray(vendorItems.vendorId, dueVendorIds)
+          )
+        );
+      const dueItemIdSet = new Set(linkedVendorItems.map((vi) => vi.itemId));
+      filteredItems = orgItems.filter((item) => dueItemIdSet.has(item.id));
+    }
+  }
+
   return {
-    items: orgItems,
+    items: filteredItems.map((item) => ({
+      id: item.id,
+      name: item.name,
+      unit: item.unit,
+      categoryName: item.categoryName || "Uncategorized",
+    })),
+    scheduleDriven: activeSchedules.length > 0,
+    dueScheduleCount: dueSchedules.length,
     employees: locEmployees,
     activeTask: activeTask
       ? {
