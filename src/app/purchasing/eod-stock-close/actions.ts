@@ -46,10 +46,15 @@ function isScheduleDueToday(frequencyRule: string, reminderTime: string, ist: { 
   }
   if (!dayMatches) return false;
 
-  // Check trigger time (HH:MM)
-  const timeMatch = (reminderTime || "").match(/^(\d{1,2}):(\d{2})/);
+  // Check trigger time (HH:MM or HH:MM AM/PM)
+  const timeMatch = (reminderTime || "").trim().match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?/i);
   if (!timeMatch) return true;
-  const triggerMinutes = parseInt(timeMatch[1], 10) * 60 + parseInt(timeMatch[2], 10);
+  let hour = parseInt(timeMatch[1], 10);
+  const minute = parseInt(timeMatch[2], 10);
+  const meridiem = timeMatch[3]?.toUpperCase();
+  if (meridiem === "PM" && hour < 12) hour += 12;
+  if (meridiem === "AM" && hour === 12) hour = 0;
+  const triggerMinutes = hour * 60 + minute;
   return ist.currentMinutes >= triggerMinutes;
 }
 
@@ -109,6 +114,7 @@ export async function fetchEodStockCloseData(params: {
       .where(
         and(
           eq(employees.organizationId, organizationId),
+          eq(employees.locationId, locationId),
           eq(employees.isActive, true)
         )
       ),
@@ -230,6 +236,9 @@ export async function assignEodStockClosePerson(params: {
   }
 
   const { organizationId, locationId, employeeId, userId } = params;
+  if (!userId) {
+    throw new Error("Selected employee does not have a linked user account.");
+  }
   const taskType = params.taskType || "eod_closing_stock";
   const title = taskType === "po_placed" ? "Purchase Order Placed" : "EOD Closing Stock";
   const actionUrl =
