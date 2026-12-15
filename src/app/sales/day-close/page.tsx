@@ -8,12 +8,12 @@ export const metadata = {
 
 export default function DayClosePage() {
   return (
-    <div style={{ maxWidth: "1200px", margin: "0 auto", padding: "2rem" }}>
+    <div style={{ maxWidth: "1200px", margin: "0 auto", padding: "0.75rem 1.5rem" }}>
       <KalkiPageHeader
         title="End of Day Close"
         description="Perform blind cash declarations and lock the daily financial summary."
       />
-      <div style={{ marginTop: "2rem" }}>
+      <div style={{ marginTop: "0.75rem" }}>
         <DayCloseClient />
       </div>
     </div>
