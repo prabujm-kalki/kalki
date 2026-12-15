@@ -107,13 +107,11 @@ export default function CreatePOPage() {
     });
     Promise.all([
       apiGet<{ items: any[] }>(`/api/vendor-items?${query.toString()}`),
-      isRoutineMode
-        ? getLatestEodClosingStockForSchedule({
-            organizationId: selected.organizationId,
-            locationId: selected.locationId,
-            scheduleId,
-          }).catch(() => ({} as Record<string, number>))
-        : Promise.resolve({} as Record<string, number>),
+      getLatestEodClosingStockForSchedule({
+        organizationId: selected.organizationId,
+        locationId: selected.locationId,
+        scheduleId,
+      }).catch(() => ({} as Record<string, number>)),
     ]).then(([res, eodStockMap]) => {
       setVendorItems(res.items.map(i => {
         const itemTiers = i.tierPrices || {};
