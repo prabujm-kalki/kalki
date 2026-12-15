@@ -159,7 +159,7 @@ export function EodStockCloseClient({
         const primary = Number(stockValues[item.id] ?? 0) || 0;
         const prep = Number(prepValues[item.id] ?? 0) || 0;
         const conv = item.prepUnitConversion && item.prepUnitConversion > 0 ? item.prepUnitConversion : 1;
-        const total = item.prepUnit ? primary + prep / conv : primary;
+        const total = item.prepUnit ? primary + prep * conv : primary;
         return {
           itemId: item.id,
           closingStock: Number(total.toFixed(3)),
@@ -482,7 +482,7 @@ export function EodStockCloseClient({
                                       const p = Number(stockValues[item.id] ?? 0) || 0;
                                       const pr = Number(prepValues[item.id] ?? 0) || 0;
                                       const conv = item.prepUnitConversion && item.prepUnitConversion > 0 ? item.prepUnitConversion : 1;
-                                      const tot = p + pr / conv;
+                                      const tot = p + pr * conv;
                                       return pr > 0 ? (
                                         <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "#0f172a" }}>
                                           = {Number(tot.toFixed(3))} {item.unit}
