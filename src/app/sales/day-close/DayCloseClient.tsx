@@ -740,14 +740,16 @@ export function DayCloseClient() {
             </div>
 
             {/* Opening Cash Indicator (Strictly auto-fetched, non-editable) */}
-            <div style={{ background: "#f8fafc", padding: "6px 12px", borderRadius: "8px", border: "1px solid #e2e8f0", display: "flex", alignItems: "center", gap: "10px" }}>
-              <div style={{ fontSize: "0.7rem", color: "#64748b", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.02em", whiteSpace: "nowrap" }}>
-                Yesterday's Closing:
+            <div style={{ background: "#f8fafc", padding: "6px 12px", borderRadius: "8px", border: "1px solid #e2e8f0", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "2px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <span style={{ fontSize: "0.7rem", color: "#64748b", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.02em", whiteSpace: "nowrap" }}>
+                  Yesterday's Closing:
+                </span>
+                <span style={{ fontSize: "1.05rem", fontWeight: 700, color: "#1e293b", whiteSpace: "nowrap" }}>
+                  ₹{effectiveOpeningCash.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                </span>
               </div>
-              <span style={{ fontSize: "1.05rem", fontWeight: 700, color: "#1e293b", whiteSpace: "nowrap" }}>
-                ₹{effectiveOpeningCash.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-              </span>
-              <span style={{ fontSize: "0.7rem", padding: "2px 7px", background: "#e0f2fe", color: "#0369a1", borderRadius: "10px", fontWeight: 600, whiteSpace: "nowrap" }}>
+              <span style={{ fontSize: "0.65rem", padding: "1px 6px", background: "#e0f2fe", color: "#0369a1", borderRadius: "10px", fontWeight: 600, whiteSpace: "nowrap" }}>
                 Locked & Carried
               </span>
             </div>
