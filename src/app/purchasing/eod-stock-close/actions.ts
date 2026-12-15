@@ -325,7 +325,7 @@ export async function assignEodStockClosePerson(params: {
     return { success: true, taskId: existing[0].id };
   }
 
-  // Find or auto-create an inventory/purchasing task definition
+  // Find or auto-create a task definition
   let [def] = await db
     .select({ id: taskDefinitions.id })
     .from(taskDefinitions)
@@ -337,6 +337,14 @@ export async function assignEodStockClosePerson(params: {
     );
 
   if (!def) {
+    [def] = await db
+      .select({ id: taskDefinitions.id })
+      .from(taskDefinitions)
+      .where(eq(taskDefinitions.organizationId, organizationId))
+      .limit(1);
+  }
+
+  if (!def) {
     const defId = crypto.randomUUID();
     await db.insert(taskDefinitions).values({
       id: defId,
@@ -344,6 +352,9 @@ export async function assignEodStockClosePerson(params: {
       module: "purchasing",
       title: "EOD Stock Close",
       description: "Auto-created task definition for EOD Stock Close",
+      triggerType: "manual",
+      priority: "high",
+      evidenceRequirementType: "none",
     });
     def = { id: defId };
   }
