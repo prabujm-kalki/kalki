@@ -150,6 +150,22 @@ export async function updateVendor(actor: Actor, input: UpdateVendorInput) {
   )).returning();
 
   if (!vendor) throw new InventoryServiceError("Vendor not found", "NOT_FOUND");
+
+  // Industry-standard cascade: when a vendor is deactivated/deleted, deactivate its active purchase schedules
+  if (parsed.data.isActive === false) {
+    await db
+      .update(purchaseSchedules)
+      .set({ isActive: false, updatedAt: new Date() })
+      .where(
+        and(
+          eq(purchaseSchedules.vendorId, parsed.data.vendorId),
+          eq(purchaseSchedules.organizationId, parsed.data.organizationId),
+          eq(purchaseSchedules.locationId, parsed.data.locationId),
+          eq(purchaseSchedules.isActive, true)
+        )
+      );
+  }
+
   return vendor;
 }
 

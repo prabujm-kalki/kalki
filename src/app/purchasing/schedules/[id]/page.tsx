@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { purchaseSchedules, vendors, businessRoles, taskDefinitions } from "@/db/schema";
-import { eq, and, notInArray } from "drizzle-orm";
+import { eq, and, notInArray, or } from "drizzle-orm";
 import RoutineConfigForm from "../new/RoutineConfigForm";
 import { notFound } from "next/navigation";
 
@@ -17,8 +17,20 @@ export default async function EditSchedulePage({ params }: { params: Promise<{ i
     notFound();
   }
 
-  // Fetch reference data for the configuration form
-  const allVendors = await db.select().from(vendors).where(eq(vendors.organizationId, schedule.organizationId));
+  // Fetch reference data for the configuration form (scoped to schedule's location & active vendors, plus current vendor if inactive)
+  const rawVendors = await db
+    .select()
+    .from(vendors)
+    .where(
+      and(
+        eq(vendors.organizationId, schedule.organizationId),
+        eq(vendors.locationId, schedule.locationId),
+        or(eq(vendors.isActive, true), eq(vendors.id, schedule.vendorId))
+      )
+    );
+  const allVendors = rawVendors.map((v) =>
+    v.isActive ? v : { ...v, name: `${v.name} (Inactive)` }
+  );
   const allRoles = await db.select().from(businessRoles).where(eq(businessRoles.organizationId, schedule.organizationId));
   const allDefs = await db.select({ 
     id: taskDefinitions.id, 

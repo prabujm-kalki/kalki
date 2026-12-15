@@ -23,7 +23,7 @@ export async function generateRoutinePurchaseTasks() {
     .leftJoin(vendors, eq(purchaseSchedules.vendorId, vendors.id))
     .leftJoin(locations, eq(purchaseSchedules.locationId, locations.id))
     .leftJoin(taskDefinitions, eq(purchaseSchedules.taskDefinitionId, taskDefinitions.id))
-    .where(eq(purchaseSchedules.isActive, true));
+    .where(and(eq(purchaseSchedules.isActive, true), eq(vendors.isActive, true)));
 
   const now = new Date();
   
