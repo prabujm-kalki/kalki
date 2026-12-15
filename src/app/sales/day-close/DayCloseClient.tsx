@@ -722,36 +722,34 @@ export function DayCloseClient() {
   }
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.35fr) minmax(360px, 1fr)", gap: "1.5rem", alignItems: "start" }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.35fr) minmax(350px, 1fr)", gap: "1rem", alignItems: "start" }}>
       {/* Left Column: Input Form */}
-      <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
         {/* Date and Location Header Card */}
-        <div className="kalki-card" style={{ padding: "1.5rem" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem" }}>
-            <div>
-              <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, color: "var(--kalki-text-secondary)", marginBottom: "0.3rem" }}>Business Date to Close</label>
+        <div className="kalki-card" style={{ padding: "0.85rem 1.1rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
+              <label style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--kalki-text-secondary)", whiteSpace: "nowrap" }}>Business Date:</label>
               <input 
                 type="date" 
                 className="kalki-input" 
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                style={{ height: "36px", padding: "6px 12px", width: "auto" }}
+                style={{ height: "32px", padding: "4px 10px", width: "auto", fontSize: "0.85rem" }}
               />
             </div>
 
             {/* Opening Cash Indicator (Strictly auto-fetched, non-editable) */}
-            <div style={{ background: "#f8fafc", padding: "10px 18px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
-              <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.03em" }}>
-                Yesterday's Closing Cash (Opening Float)
+            <div style={{ background: "#f8fafc", padding: "6px 12px", borderRadius: "8px", border: "1px solid #e2e8f0", display: "flex", alignItems: "center", gap: "10px" }}>
+              <div style={{ fontSize: "0.7rem", color: "#64748b", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.02em", whiteSpace: "nowrap" }}>
+                Yesterday's Closing:
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "2px" }}>
-                <span style={{ fontSize: "1.25rem", fontWeight: 700, color: "#1e293b" }}>
-                  ₹{effectiveOpeningCash.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                </span>
-                <span style={{ fontSize: "0.75rem", padding: "2px 8px", background: "#e0f2fe", color: "#0369a1", borderRadius: "12px", fontWeight: 600 }}>
-                  Locked & Carried
-                </span>
-              </div>
+              <span style={{ fontSize: "1.05rem", fontWeight: 700, color: "#1e293b", whiteSpace: "nowrap" }}>
+                ₹{effectiveOpeningCash.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+              </span>
+              <span style={{ fontSize: "0.7rem", padding: "2px 7px", background: "#e0f2fe", color: "#0369a1", borderRadius: "10px", fontWeight: 600, whiteSpace: "nowrap" }}>
+                Locked & Carried
+              </span>
             </div>
           </div>
 
@@ -806,16 +804,13 @@ export function DayCloseClient() {
         </div>
 
         {/* Section 1: Physical Cash Denominations */}
-        <div className="kalki-card" style={{ padding: "1.5rem" }}>
-          <h3 style={{ margin: "0 0 1rem 0", display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "1.05rem" }}>
-            <Banknote size={20} color="var(--kalki-primary)" />
+        <div className="kalki-card" style={{ padding: "0.95rem 1.15rem" }}>
+          <h3 style={{ margin: "0 0 0.5rem 0", display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.98rem" }}>
+            <Banknote size={18} color="var(--kalki-primary)" />
             Step 1: Physical Cash Denominations (Cash in Hand)
           </h3>
-          <p style={{ fontSize: "0.85rem", color: "var(--kalki-text-secondary)", marginBottom: "1.2rem" }}>
-            Count the physical notes and coins in the cash drawer at end of day.
-          </p>
           
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "10px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "7px" }}>
             {STANDARD_DENOMINATIONS.map((den) => (
               <div key={den} style={{ display: "flex", alignItems: "center", gap: "6px", background: "#f8fafc", padding: "8px 10px", borderRadius: "6px", border: "1px solid #e2e8f0", minWidth: 0 }}>
                 <span style={{ fontWeight: 600, width: "38px", textAlign: "right", fontSize: "0.85rem", flexShrink: 0 }}>₹{den}</span>
@@ -950,14 +945,14 @@ export function DayCloseClient() {
       </div>
 
       {/* Right Column: Live Master Equation Cockpit */}
-      <div className="kalki-card" style={{ padding: "1.5rem", position: "sticky", top: "2rem" }}>
-        <h3 style={{ margin: "0 0 1rem 0", display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "1.05rem" }}>
-          <Calculator size={20} color="var(--kalki-primary)" />
+      <div className="kalki-card" style={{ padding: "0.95rem 1.15rem", position: "sticky", top: "1rem" }}>
+        <h3 style={{ margin: "0 0 0.7rem 0", display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.98rem" }}>
+          <Calculator size={18} color="var(--kalki-primary)" />
           Live Reconciliation Cockpit
         </h3>
 
         {/* Master Formula Breakdown */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "10px", padding: "14px", background: "var(--kalki-bg)", borderRadius: "8px", border: "1px solid var(--kalki-border)", marginBottom: "1.2rem" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "7px", padding: "10px 12px", background: "var(--kalki-bg)", borderRadius: "8px", border: "1px solid var(--kalki-border)", marginBottom: "0.85rem" }}>
           <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "#475569", textTransform: "uppercase" }}>Calculation Breakdown</div>
           
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", fontSize: "0.85rem" }}>
