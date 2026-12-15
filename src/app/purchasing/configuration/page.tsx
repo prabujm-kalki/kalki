@@ -10,6 +10,7 @@ import { ItemClassificationManager } from "@/components/purchasing/ItemClassific
 import { ItemTypesManager } from "@/components/purchasing/ItemTypesManager";
 import { PurchaseRoutingConfigPanel } from "@/components/purchasing/PurchaseRoutingConfigPanel";
 import { RecentExecutionAuditLog } from "@/components/purchasing/RecentExecutionAuditLog";
+import { EodGateAssignmentPanel } from "@/components/purchasing/EodGateAssignmentPanel";
 
 export default async function ConfigurationPage({ searchParams }: { searchParams: Promise<{ organizationId?: string; locationId?: string }> }) {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -126,7 +127,8 @@ export default async function ConfigurationPage({ searchParams }: { searchParams
         </div>
         
         <div style={{ padding: "1.5rem" }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+          <EodGateAssignmentPanel organizationId={organizationId} locationId={locationId} />
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '2rem', marginBottom: '1.5rem' }}>
             <div>
               <h3 style={{ fontSize: '1.1rem', margin: '0 0 0.25rem 0' }}>Routine Automations</h3>
               <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
