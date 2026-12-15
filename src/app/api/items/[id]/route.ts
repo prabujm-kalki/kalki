@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, inArray } from 'drizzle-orm';
 import { db } from '@/db';
 import { items, vendorItems } from '@/db/schema';
 import { requireAuthenticatedUser } from '@/lib/authorization';
@@ -146,9 +146,11 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       // 2. Identify vendor links to remove (that are no longer selected)
       const toRemove = existingVendorItems.filter(v => !targetVendorIds.has(v.vendorId));
       for (const vi of toRemove) {
-        // Attempt soft-delete or delete if unreferenced, otherwise deactivate
+        // Use a savepoint (nested transaction) so a FK constraint failure doesn't abort the outer Postgres transaction
         try {
-          await tx.delete(vendorItems).where(eq(vendorItems.id, vi.id));
+          await tx.transaction(async (sp) => {
+            await sp.delete(vendorItems).where(eq(vendorItems.id, vi.id));
+          });
         } catch {
           await tx.update(vendorItems)
             .set({ isActive: false, updatedAt: new Date() })
@@ -157,14 +159,19 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       }
 
       // 3. Update existing retained vendor items with latest name, unit, and item isActive status
-      await tx.update(vendorItems)
-        .set({
-          itemName: parsed.nameEn,
-          unitOfMeasure: parsed.unit,
-          isActive: parsed.isActive,
-          updatedAt: new Date(),
-        })
-        .where(eq(vendorItems.itemId, itemId));
+      if (validVendorIds.length > 0) {
+        await tx.update(vendorItems)
+          .set({
+            itemName: parsed.nameEn,
+            unitOfMeasure: parsed.unit,
+            isActive: parsed.isActive,
+            updatedAt: new Date(),
+          })
+          .where(and(
+            eq(vendorItems.itemId, itemId),
+            inArray(vendorItems.vendorId, validVendorIds)
+          ));
+      }
 
       // 4. Insert only new vendor links that didn't exist before
       const newVendorIds = validVendorIds.filter(vid => !existingVendorIds.has(vid));
