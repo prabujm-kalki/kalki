@@ -8,10 +8,17 @@ export const metadata = {
   title: "EOD Stock Close | Kalki BOS",
 };
 
-export default async function EodStockClosePage() {
+export default async function EodStockClosePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ organizationId?: string; locationId?: string }>;
+}) {
+  const sp = await searchParams;
   const session = await auth.api.getSession({ headers: await headers() });
   const context = session?.user ? await getSessionContext(session.user) : null;
   const activeScope = context?.scopes?.[0];
+  const organizationId = sp.organizationId || activeScope?.organizationId || "";
+  const locationId = sp.locationId || activeScope?.locationId || "";
 
   return (
     <div style={{ maxWidth: "1200px", margin: "0 auto", padding: "0.5rem 1.25rem" }}>
@@ -31,10 +38,10 @@ export default async function EodStockClosePage() {
         </span>
       </div>
 
-      {activeScope ? (
+      {organizationId && locationId ? (
         <EodStockCloseClient
-          organizationId={activeScope.organizationId}
-          locationId={activeScope.locationId}
+          organizationId={organizationId}
+          locationId={locationId}
         />
       ) : (
         <div className="card" style={{ padding: "1.5rem", color: "#64748b" }}>
