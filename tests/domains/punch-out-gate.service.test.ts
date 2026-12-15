@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { evaluatePunchOutGate } from "@/domains/attendance/punchOutGateService";
+import {
+  evaluatePunchOutGate,
+  evaluatePunchInGate,
+} from "@/domains/attendance/punchOutGateService";
 
 describe("Phase 2: Task-Gated Punch-Out", () => {
   it("blocks staff punch-out when EOD Closing Stock task is pending", () => {
@@ -72,5 +75,24 @@ describe("Phase 2: Task-Gated Punch-Out", () => {
 
     expect(result.allowed).toBe(true);
     expect(result.blockingTasks).toHaveLength(0);
+  });
+
+  it("blocks next-day punch-in when yesterday punch-out is missing and no regularization exists", () => {
+    const result = evaluatePunchInGate({
+      hasYesterdayPunchIn: true,
+      hasYesterdayPunchOut: false,
+      hasRegularizationRequest: false,
+    });
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toContain("regularization");
+  });
+
+  it("allows next-day punch-in once regularization request is submitted", () => {
+    const result = evaluatePunchInGate({
+      hasYesterdayPunchIn: true,
+      hasYesterdayPunchOut: false,
+      hasRegularizationRequest: true,
+    });
+    expect(result.allowed).toBe(true);
   });
 });

@@ -79,6 +79,21 @@ export async function POST(request: Request) {
       whatsappContentFormat = org?.whatsappContentFormat || "TEXT_AND_PDF_LINK";
     }
 
+    // Mark supervisor's daily "Purchase Order Placed" task as completed
+    try {
+      const { completeSupervisorPoPlacedTask } = await import(
+        "@/domains/purchasing/eodClosingStockService"
+      );
+      await completeSupervisorPoPlacedTask({
+        organizationId: po.organizationId,
+        locationId: po.locationId,
+        supervisorUserId: body.userId || po.createdBy || "",
+        purchaseOrderId: po.id,
+      });
+    } catch (taskErr) {
+      console.warn("Failed to complete supervisor PO Placed task:", taskErr);
+    }
+
     return NextResponse.json({
       purchaseOrder: po,
       whatsappPoTemplate,

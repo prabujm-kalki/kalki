@@ -1049,6 +1049,23 @@ export async function recordSelfiePunch(payload: {
       snapshotUrl = `/uploads/punches/${fileName}`;
     }
 
+    if (payload.punchType === "PUNCH_IN") {
+      const { checkPunchInEligibility } = await import("./punchOutGateService");
+      const inEligibility = await checkPunchInEligibility({
+        organizationId: payload.organizationId,
+        locationId: payload.locationId,
+        employeeId: payload.employeeId,
+      });
+      if (!inEligibility.allowed) {
+        return {
+          success: false,
+          error:
+            inEligibility.reason ||
+            "Punch-in blocked: Yesterday's punch-out is missing. Please submit a regularization request first.",
+        };
+      }
+    }
+
     if (payload.punchType === "PUNCH_OUT") {
       const { checkPunchOutEligibility } = await import("./punchOutGateService");
       const eligibility = await checkPunchOutEligibility({

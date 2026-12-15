@@ -1,6 +1,11 @@
 import { db } from "@/db";
-import { employees, taskInstances } from "@/db/schema";
-import { eq, and, inArray, sql } from "drizzle-orm";
+import {
+  employees,
+  taskInstances,
+  rawBiometricPunches,
+  attendanceRegularizationRequests,
+} from "@/db/schema";
+import { eq, and, inArray, sql, gte, lt } from "drizzle-orm";
 
 export type BlockingTaskSummary = {
   id: string;
@@ -131,4 +136,102 @@ export async function checkPunchOutEligibility(params: {
       contextData: (t.contextData as Record<string, unknown>) || null,
     }))
   );
+}
+
+export type PunchInEligibilityResult = {
+  allowed: boolean;
+  reason?: string;
+};
+
+/**
+ * Pure evaluator: blocks PUNCH_IN if yesterday had a PUNCH_IN without a PUNCH_OUT
+ * and no regularization request has been submitted for yesterday.
+ */
+export function evaluatePunchInGate(params: {
+  hasYesterdayPunchIn: boolean;
+  hasYesterdayPunchOut: boolean;
+  hasRegularizationRequest: boolean;
+}): PunchInEligibilityResult {
+  if (
+    params.hasYesterdayPunchIn &&
+    !params.hasYesterdayPunchOut &&
+    !params.hasRegularizationRequest
+  ) {
+    return {
+      allowed: false,
+      reason:
+        "Punch-in blocked: Yesterday's punch-out is missing. Please submit a regularization request first.",
+    };
+  }
+  return { allowed: true };
+}
+
+/**
+ * Checks whether an employee is eligible to punch in today by verifying
+ * that yesterday's punch-out was not missed (or has a regularization request).
+ */
+export async function checkPunchInEligibility(params: {
+  organizationId: string;
+  locationId: string;
+  employeeId: string;
+}): Promise<PunchInEligibilityResult> {
+  const { organizationId, locationId, employeeId } = params;
+
+  const now = new Date();
+  const istNow = new Date(
+    now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" })
+  );
+  const startOfTodayIst = new Date(
+    istNow.getFullYear(),
+    istNow.getMonth(),
+    istNow.getDate()
+  );
+  const startOfYesterdayIst = new Date(
+    startOfTodayIst.getTime() - 24 * 60 * 60 * 1000
+  );
+  const yesterdayStr = `${startOfYesterdayIst.getFullYear()}-${String(
+    startOfYesterdayIst.getMonth() + 1
+  ).padStart(2, "0")}-${String(startOfYesterdayIst.getDate()).padStart(2, "0")}`;
+
+  const yesterdayPunches = await db
+    .select({ punchType: rawBiometricPunches.punchType })
+    .from(rawBiometricPunches)
+    .where(
+      and(
+        eq(rawBiometricPunches.organizationId, organizationId),
+        eq(rawBiometricPunches.locationId, locationId),
+        eq(rawBiometricPunches.employeeId, employeeId),
+        gte(rawBiometricPunches.punchTimestamp, startOfYesterdayIst),
+        lt(rawBiometricPunches.punchTimestamp, startOfTodayIst)
+      )
+    );
+
+  const hasYesterdayPunchIn = yesterdayPunches.some(
+    (p) => p.punchType === "PUNCH_IN"
+  );
+  const hasYesterdayPunchOut = yesterdayPunches.some(
+    (p) => p.punchType === "PUNCH_OUT"
+  );
+
+  if (!hasYesterdayPunchIn || hasYesterdayPunchOut) {
+    return { allowed: true };
+  }
+
+  const regRequests = await db
+    .select({ id: attendanceRegularizationRequests.id })
+    .from(attendanceRegularizationRequests)
+    .where(
+      and(
+        eq(attendanceRegularizationRequests.organizationId, organizationId),
+        eq(attendanceRegularizationRequests.locationId, locationId),
+        eq(attendanceRegularizationRequests.employeeId, employeeId),
+        eq(attendanceRegularizationRequests.date, yesterdayStr)
+      )
+    );
+
+  return evaluatePunchInGate({
+    hasYesterdayPunchIn,
+    hasYesterdayPunchOut,
+    hasRegularizationRequest: regRequests.length > 0,
+  });
 }
