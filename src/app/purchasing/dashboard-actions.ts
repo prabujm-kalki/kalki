@@ -684,15 +684,20 @@ export async function fetchPurchaseDashboardData(params?: {
        const taskLocId = ctx.locationId || (locationId && locationId !== "ALL" ? locationId : undefined);
        const tenantQuery = `&organizationId=${organizationId}${taskLocId ? `&locationId=${taskLocId}` : ""}`;
        let actionUrl = ctx.actionUrl;
-       if (!actionUrl) {
+       if (ctx.closingStockSubmittedAt) {
+         actionUrl = `/purchasing/purchase-orders/create?vendorId=${ctx.vendorId}&taskId=${t.id}${tenantQuery}`;
+       } else if (!actionUrl) {
          actionUrl = `/purchasing/eod-stock-close?vendorId=${ctx.vendorId}&taskId=${t.id}${tenantQuery}`;
-       } else if (!actionUrl.includes("organizationId=")) {
-         actionUrl = `${actionUrl}${tenantQuery}`;
+       } else {
+         actionUrl = actionUrl.replace("/purchasing/stock-assessment", "/purchasing/eod-stock-close");
+         if (!actionUrl.includes("organizationId=")) {
+           actionUrl = `${actionUrl}${tenantQuery}`;
+         }
        }
        const scheduleTime = ctx.title?.split("_")?.[2] || "";
 
        let routineStatus: RecentPurchaseItem["status"] = "CYCLE STARTED";
-       if (t.status === "audit_pending") {
+       if (t.status === "audit_pending" || (t.status === "pending" && ctx.closingStockSubmittedAt)) {
          routineStatus = "ASSESSMENT PENDING";
        } else if (t.status === "completed") {
          routineStatus = ctx.escalated ? "AUDITED" : "COMPLETED";

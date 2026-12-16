@@ -113,6 +113,7 @@ export async function submitEodClosingStock(params: {
             suggestedPoItems: suggestedItems,
             closingStockSubmittedAt: now.toISOString(),
             closingStockSubmittedBy: userId,
+            actionUrl: `/purchasing/purchase-orders/create?vendorId=${existingContext.vendorId || ""}&taskId=${poTask.id}`,
           },
         })
         .where(eq(taskInstances.id, poTask.id));
