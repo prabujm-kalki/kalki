@@ -90,8 +90,18 @@ export function RoutineAutomationsReportTable({ rows, tenantParams, initialSelec
                 );
               }
 
-              // Assess action URL
-              let assessUrl = ctx.actionUrl || `/purchasing/stock-assessment?vendorId=${ctx.vendorId}&taskId=${rt.id}`;
+              const isPoTask =
+                ctx.taskType === "po_placed" ||
+                ctx.title === "Purchase Order Placed";
+
+              // Assess / Action URL (avoid self-linking to /purchasing/reports which auto-opens the audit modal)
+              const rawActionUrl = typeof ctx.actionUrl === "string" ? ctx.actionUrl : "";
+              let assessUrl =
+                rawActionUrl && !rawActionUrl.startsWith("/purchasing/reports")
+                  ? rawActionUrl
+                  : isPoTask
+                  ? `/purchasing/orders?taskId=${rt.id}`
+                  : `/purchasing/stock-assessment?vendorId=${ctx.vendorId}&taskId=${rt.id}`;
               if (!assessUrl.includes("organizationId=") && tenantParams) {
                 assessUrl = `${assessUrl}${tenantParams}`;
               }
@@ -140,7 +150,7 @@ export function RoutineAutomationsReportTable({ rows, tenantParams, initialSelec
                     })}
                   </td>
                   <td style={{ padding: "12px 16px", color: "#475569", fontWeight: 600 }}>
-                    {rt.roleName || "Head Chef / Kitchen"}
+                    {rt.roleName || ctx.roleName || "—"}
                   </td>
                   <td style={{ padding: "12px 16px", color: "#64748b" }}>
                     {rt.dueAt
@@ -186,7 +196,7 @@ export function RoutineAutomationsReportTable({ rows, tenantParams, initialSelec
                           }}
                         >
                           <Zap size={11} />
-                          <span>Assess Stock</span>
+                          <span>{isPoTask ? "Place PO" : "Assess Stock"}</span>
                         </Link>
                       )}
                       <button
