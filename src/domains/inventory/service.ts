@@ -571,6 +571,7 @@ const createPOSchema = scopeSchema.extend({
   vendorId: z.string().uuid(),
   paymentMethod: z.string().default('credit'),
   scheduleId: z.string().uuid().optional(),
+  taskId: z.string().uuid().optional(),
   lines: z.array(z.object({
     itemId: z.string().uuid(),
     orderedQuantity: z.number().nonnegative(),
