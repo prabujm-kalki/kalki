@@ -20,6 +20,20 @@ export type PunchOutEligibilityResult = {
   blockingTasks: BlockingTaskSummary[];
 };
 
+export type GateRuleCode =
+  | "PREVIOUS_DAY_REGULARIZATION"
+  | "eod_closing_stock"
+  | "po_placed"
+  | "cashier_eod_sale"
+  | "supervisor_cash_flow";
+
+const TASK_TYPE_LABELS: Record<string, string> = {
+  eod_closing_stock: "EOD Closing Stock",
+  po_placed: "Purchase Order Placed",
+  cashier_eod_sale: "Cashier EOD Sale Close",
+  supervisor_cash_flow: "Daily Cash Flow",
+};
+
 /**
  * Pure evaluator: given a list of pending/in-progress tasks for an employee,
  * determines if punch-out is allowed.
@@ -29,8 +43,12 @@ export function evaluatePunchOutGate(
     id: string;
     status: string;
     contextData: Record<string, unknown> | null;
-  }>
+  }>,
+  options?: {
+    disabledTaskTypes?: string[];
+  }
 ): PunchOutEligibilityResult {
+  const disabled = new Set(options?.disabledTaskTypes || []);
   const blockingTasks: BlockingTaskSummary[] = [];
 
   for (const task of tasks) {
@@ -44,13 +62,12 @@ export function evaluatePunchOutGate(
     }
 
     const taskType = String(ctx.taskType || "mandatory_task");
+    if (disabled.has(taskType)) {
+      continue;
+    }
+
     const title = String(
-      ctx.title ||
-        (taskType === "eod_closing_stock"
-          ? "EOD Closing Stock"
-          : taskType === "po_placed"
-          ? "Purchase Order Placed"
-          : "Mandatory Daily Task")
+      ctx.title || TASK_TYPE_LABELS[taskType] || "Mandatory Daily Task"
     );
 
     blockingTasks.push({
@@ -144,23 +161,35 @@ export type PunchInEligibilityResult = {
 };
 
 /**
- * Pure evaluator: blocks PUNCH_IN if yesterday had a PUNCH_IN without a PUNCH_OUT
- * and no regularization request has been submitted for yesterday.
+ * Pure evaluator: blocks PUNCH_IN if yesterday had a PUNCH_IN without a PUNCH_OUT,
+ * or an unclosed BREAK_IN without a BREAK_OUT, and no regularization request has
+ * been submitted for yesterday.
  */
 export function evaluatePunchInGate(params: {
   hasYesterdayPunchIn: boolean;
   hasYesterdayPunchOut: boolean;
+  hasUnclosedYesterdayBreak?: boolean;
   hasRegularizationRequest: boolean;
 }): PunchInEligibilityResult {
-  if (
-    params.hasYesterdayPunchIn &&
-    !params.hasYesterdayPunchOut &&
-    !params.hasRegularizationRequest
-  ) {
+  const missingPunchOut = params.hasYesterdayPunchIn && !params.hasYesterdayPunchOut;
+  const missingBreakOut = Boolean(params.hasUnclosedYesterdayBreak);
+
+  if ((missingPunchOut || missingBreakOut) && !params.hasRegularizationRequest) {
+    let reason: string;
+    if (missingPunchOut && missingBreakOut) {
+      reason =
+        "Punch-in blocked: Yesterday's punch-out and break-out are missing. Please submit a regularization request first.";
+    } else if (missingBreakOut) {
+      reason =
+        "Punch-in blocked: Yesterday's break-out is missing. Please submit a regularization request first.";
+    } else {
+      reason =
+        "Punch-in blocked: Yesterday's punch-out is missing. Please submit a regularization request first.";
+    }
+
     return {
       allowed: false,
-      reason:
-        "Punch-in blocked: Yesterday's punch-out is missing. Please submit a regularization request first.",
+      reason,
     };
   }
   return { allowed: true };
@@ -212,8 +241,15 @@ export async function checkPunchInEligibility(params: {
   const hasYesterdayPunchOut = yesterdayPunches.some(
     (p) => p.punchType === "PUNCH_OUT"
   );
+  const breakInCount = yesterdayPunches.filter(
+    (p) => p.punchType === "BREAK_IN"
+  ).length;
+  const breakOutCount = yesterdayPunches.filter(
+    (p) => p.punchType === "BREAK_OUT"
+  ).length;
+  const hasUnclosedYesterdayBreak = breakInCount > breakOutCount;
 
-  if (!hasYesterdayPunchIn || hasYesterdayPunchOut) {
+  if ((!hasYesterdayPunchIn || hasYesterdayPunchOut) && !hasUnclosedYesterdayBreak) {
     return { allowed: true };
   }
 
@@ -232,6 +268,7 @@ export async function checkPunchInEligibility(params: {
   return evaluatePunchInGate({
     hasYesterdayPunchIn,
     hasYesterdayPunchOut,
+    hasUnclosedYesterdayBreak,
     hasRegularizationRequest: regRequests.length > 0,
   });
 }
