@@ -675,7 +675,7 @@ export async function fetchPurchaseDashboardData(params?: {
       .filter((t) => {
         const comp = (t.completionData as any) || {};
         // If the task has already generated a PO, the PO record itself will represent it in the feed
-        if (comp.poId) return false;
+        if (comp.poId || comp.purchaseOrderId) return false;
         return true;
       })
       .map((t) => {

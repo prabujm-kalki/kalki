@@ -91,6 +91,7 @@ export async function POST(request: Request) {
             completedAt: new Date(),
             completionData: {
               type: "po_placed",
+              poId: po.id,
               purchaseOrderId: po.id,
               completedBy: actor.id,
             },
