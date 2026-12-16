@@ -1303,6 +1303,11 @@ export default function SelfiePunchKiosk() {
             margin: 0 !important;
             padding: 0 !important;
           }
+          .aruco-print-only canvas {
+            width: 85vmin !important;
+            height: 85vmin !important;
+            image-rendering: pixelated !important;
+          }
         }
       `}} />
     </div>
