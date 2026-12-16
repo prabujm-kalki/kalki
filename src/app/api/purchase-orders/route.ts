@@ -79,6 +79,33 @@ export async function POST(request: Request) {
       whatsappContentFormat = org?.whatsappContentFormat || "TEXT_AND_PDF_LINK";
     }
 
+    // Mark the specific PO Queue / Assessment task as completed if taskId was passed
+    if (body.taskId) {
+      try {
+        const { taskInstances } = await import("@/db/schema");
+        const { and } = await import("drizzle-orm");
+        await db
+          .update(taskInstances)
+          .set({
+            status: "completed",
+            completedAt: new Date(),
+            completionData: {
+              type: "po_placed",
+              purchaseOrderId: po.id,
+              completedBy: actor.id,
+            },
+          })
+          .where(
+            and(
+              eq(taskInstances.id, body.taskId),
+              eq(taskInstances.organizationId, po.organizationId)
+            )
+          );
+      } catch (taskErr) {
+        console.warn("Failed to complete PO queue task:", taskErr);
+      }
+    }
+
     // Mark supervisor's daily "Purchase Order Placed" task as completed
     try {
       const { completeSupervisorPoPlacedTask } = await import(

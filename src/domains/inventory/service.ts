@@ -674,6 +674,8 @@ export async function createPurchaseOrder(actor: Actor, input: CreatePOInput) {
         }
       }
 
+      const autoApprove = Boolean((actor as { isOwner?: boolean }).isOwner) || !reviewRoleId;
+
       [po] = await tx.insert(purchaseOrders).values({
         organizationId,
         locationId,
@@ -681,7 +683,7 @@ export async function createPurchaseOrder(actor: Actor, input: CreatePOInput) {
         poNumber,
         totalAmount: totalAmount.toString(),
         paymentMethod,
-        status: 'pending_approval', // Manual POs should also go for approval immediately
+        status: autoApprove ? 'approved' : 'pending_approval',
         publicToken: crypto.randomUUID(),
         processOwnerRoleId,
         reviewRoleId,

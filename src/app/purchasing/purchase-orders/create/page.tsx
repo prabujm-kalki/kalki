@@ -28,6 +28,7 @@ export default function CreatePOPage() {
   
   const scheduleId = searchParams.get('scheduleId');
   const queryVendorId = searchParams.get('vendorId');
+  const taskId = searchParams.get('taskId');
   const isRoutineMode = !!scheduleId;
   
   const [vendors, setVendors] = useState<any[]>([]);
@@ -113,7 +114,7 @@ export default function CreatePOPage() {
         scheduleId,
       }).catch(() => ({} as Record<string, number>)),
     ]).then(([res, eodStockMap]) => {
-      setVendorItems(res.items.map(i => {
+      const mapped = res.items.map(i => {
         const itemTiers = i.tierPrices || {};
         const eodVal = eodStockMap[i.itemId];
         return { 
@@ -128,7 +129,13 @@ export default function CreatePOPage() {
           tier3Price: itemTiers.tier3 !== undefined ? itemTiers.tier3 : "",
           tier4Price: itemTiers.tier4 !== undefined ? itemTiers.tier4 : "",
         };
-      }));
+      });
+      mapped.forEach((item, idx) => {
+        if (item.availableStock !== '') {
+          recalcRoutineQty(mapped, idx);
+        }
+      });
+      setVendorItems(mapped);
     }).catch(console.error);
   }, [selected, selectedVendorId]);
 
@@ -222,6 +229,9 @@ export default function CreatePOPage() {
       
       if (scheduleId) {
         payload.scheduleId = scheduleId;
+      }
+      if (taskId) {
+        payload.taskId = taskId;
       }
 
       const createdRes: any = await apiSend('/api/purchase-orders', 'POST', payload);
