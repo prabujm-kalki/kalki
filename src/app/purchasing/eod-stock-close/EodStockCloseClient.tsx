@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   fetchEodStockCloseData,
   assignEodStockClosePerson,
@@ -30,6 +31,9 @@ export function EodStockCloseClient({
   organizationId: string;
   locationId: string;
 }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlTaskId = searchParams.get("taskId");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [assigning, setAssigning] = useState(false);
@@ -169,9 +173,20 @@ export function EodStockCloseClient({
       const res = await submitEodStockCloseAction({
         organizationId,
         locationId,
-        taskId: activeTask?.id,
+        taskId: activeTask?.id || urlTaskId || undefined,
         entries,
       });
+
+      const isSamePerson = Boolean(
+        activeTask?.assignedUserId &&
+        activeSupervisorTask?.assignedUserId &&
+        activeTask.assignedUserId === activeSupervisorTask.assignedUserId
+      );
+
+      if (isSamePerson) {
+        router.push(`/purchasing/purchase-orders/create?organizationId=${organizationId}&locationId=${locationId}`);
+        return;
+      }
 
       setMessage({
         type: "success",

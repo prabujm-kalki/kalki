@@ -637,7 +637,7 @@ export async function fetchGlobalPendingTasks(params?: {
         continue;
       }
 
-      const isPurchasingRoutine = Boolean(ctx.scheduleId || ctx.vendorId || ctx.actionUrl?.includes("stock-assessment"));
+      const isPurchasingRoutine = Boolean(ctx.scheduleId || ctx.vendorId || ctx.actionUrl?.includes("stock-assessment") || ctx.actionUrl?.includes("eod-stock-close"));
       
       // If this is an operational purchasing routine task (e.g. Daily Stock Assessment),
       // allow:

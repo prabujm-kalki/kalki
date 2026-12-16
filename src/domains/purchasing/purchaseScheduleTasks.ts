@@ -171,7 +171,7 @@ export async function generateRoutinePurchaseTasks() {
           locationName: schedule.locationName,
           scheduledDate: scheduledDateStr,
           title: `${schedule.vendorName}_${schedule.frequencyRule.charAt(0) + schedule.frequencyRule.slice(1).toLowerCase()}_${schedule.reminderTime}`,
-          actionUrl: `/purchasing/stock-assessment?vendorId=${schedule.vendorId}&taskId=${taskId}`
+          actionUrl: `/purchasing/eod-stock-close?vendorId=${schedule.vendorId}&taskId=${taskId}`
         }
       });
       tasksCreated++;

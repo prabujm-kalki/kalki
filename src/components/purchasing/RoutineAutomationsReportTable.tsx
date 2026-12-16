@@ -101,7 +101,7 @@ export function RoutineAutomationsReportTable({ rows, tenantParams, initialSelec
                   ? rawActionUrl
                   : isPoTask
                   ? `/purchasing/orders?taskId=${rt.id}`
-                  : `/purchasing/stock-assessment?vendorId=${ctx.vendorId}&taskId=${rt.id}`;
+                  : `/purchasing/eod-stock-close?vendorId=${ctx.vendorId}&taskId=${rt.id}`;
               if (!assessUrl.includes("organizationId=") && tenantParams) {
                 assessUrl = `${assessUrl}${tenantParams}`;
               }
