@@ -689,7 +689,7 @@ export async function fetchGlobalPendingTasks(params?: {
         priority: isEscalated || instance.priority === "high" || instance.priority === "HIGH" ? "HIGH" : "NORMAL",
         isEscalated,
         actionUrl: ctx.actionUrl ? `${ctx.actionUrl}${tenantQs}` : `/tasks${tenantQs ? `?${tenantQs.slice(1)}` : ""}`,
-        actionLabel: ctx.actionLabel || (isPurchasingRoutine ? "Assess Stock" : "Open Task"),
+        actionLabel: ctx.actionLabel || (isPurchasingRoutine ? "Get Closing Stock" : "Open Task"),
         createdAt: instance.createdAt ? new Date(instance.createdAt).toISOString() : undefined,
         locationId: targetLocId,
         locationName: taskLoc?.name || null,

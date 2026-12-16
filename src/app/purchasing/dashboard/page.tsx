@@ -1760,7 +1760,7 @@ export default function PurchaseDashboardPage() {
                                 title="Open scheduled stock assessment to create PO"
                               >
                                 <Zap size={12} />
-                                <span>Assess Stock</span>
+                                <span>Get Closing Stock</span>
                               </Link>
                             )}
 
@@ -1938,7 +1938,7 @@ export default function PurchaseDashboardPage() {
                         }}
                       >
                         <Zap size={13} />
-                        <span>Assess Stock</span>
+                        <span>Get Closing Stock</span>
                       </Link>
                     )}
 

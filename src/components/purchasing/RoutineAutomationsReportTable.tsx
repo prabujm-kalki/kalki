@@ -196,7 +196,7 @@ export function RoutineAutomationsReportTable({ rows, tenantParams, initialSelec
                           }}
                         >
                           <Zap size={11} />
-                          <span>{isPoTask ? "Place PO" : "Assess Stock"}</span>
+                          <span>{isPoTask ? "Place PO" : "Get Closing Stock"}</span>
                         </Link>
                       )}
                       <button
