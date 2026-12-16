@@ -1235,7 +1235,7 @@ export default function SelfiePunchKiosk() {
               Print or display this ArUco marker behind the kiosk stand to guarantee physical presence verification.
             </p>
 
-            <div style={{
+            <div className="aruco-print-only" style={{
               display: "inline-block",
               padding: "1rem",
               background: "#ffffff",
@@ -1280,9 +1280,30 @@ export default function SelfiePunchKiosk() {
         </div>
       )}
 
-      {/* Animation spinner style */}
+      {/* Animation spinner & print styles */}
       <style dangerouslySetInnerHTML={{ __html: `
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        @media print {
+          body * {
+            visibility: hidden !important;
+          }
+          .aruco-print-only,
+          .aruco-print-only * {
+            visibility: visible !important;
+          }
+          .aruco-print-only {
+            position: fixed !important;
+            inset: 0 !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            background: #ffffff !important;
+            border: none !important;
+            box-shadow: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
+          }
+        }
       `}} />
     </div>
   );
