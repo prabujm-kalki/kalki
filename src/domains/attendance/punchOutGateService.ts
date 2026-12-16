@@ -27,6 +27,33 @@ export type GateRuleCode =
   | "cashier_eod_sale"
   | "supervisor_cash_flow";
 
+export type AttendanceGateRulesConfig = Record<GateRuleCode, boolean>;
+
+export const DEFAULT_GATE_RULES_CONFIG: AttendanceGateRulesConfig = {
+  PREVIOUS_DAY_REGULARIZATION: true,
+  eod_closing_stock: true,
+  po_placed: true,
+  cashier_eod_sale: true,
+  supervisor_cash_flow: true,
+};
+
+export async function getAttendanceGateConfig(
+  organizationId: string
+): Promise<AttendanceGateRulesConfig> {
+  try {
+    const rows = await db.execute(sql`
+      SELECT config FROM attendance_gate_configs
+      WHERE organization_id = ${organizationId}::uuid
+      LIMIT 1
+    `);
+    const saved =
+      (rows.rows?.[0]?.config as Partial<AttendanceGateRulesConfig>) || {};
+    return { ...DEFAULT_GATE_RULES_CONFIG, ...saved };
+  } catch {
+    return { ...DEFAULT_GATE_RULES_CONFIG };
+  }
+}
+
 const TASK_TYPE_LABELS: Record<string, string> = {
   eod_closing_stock: "EOD Closing Stock",
   po_placed: "Purchase Order Placed",
@@ -146,12 +173,18 @@ export async function checkPunchOutEligibility(params: {
     return false;
   });
 
+  const gateConfig = await getAttendanceGateConfig(organizationId);
+  const disabledTaskTypes = (
+    ["eod_closing_stock", "po_placed", "cashier_eod_sale", "supervisor_cash_flow"] as const
+  ).filter((code) => !gateConfig[code]);
+
   return evaluatePunchOutGate(
     employeeTasks.map((t) => ({
       id: t.id,
       status: t.status,
       contextData: (t.contextData as Record<string, unknown>) || null,
-    }))
+    })),
+    { disabledTaskTypes }
   );
 }
 
@@ -205,6 +238,11 @@ export async function checkPunchInEligibility(params: {
   employeeId: string;
 }): Promise<PunchInEligibilityResult> {
   const { organizationId, locationId, employeeId } = params;
+
+  const gateConfig = await getAttendanceGateConfig(organizationId);
+  if (!gateConfig.PREVIOUS_DAY_REGULARIZATION) {
+    return { allowed: true };
+  }
 
   const now = new Date();
   const istNow = new Date(

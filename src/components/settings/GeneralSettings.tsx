@@ -35,6 +35,27 @@ export function GeneralSettings() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{type: 'success' | 'error', text: string} | null>(null);
 
+  // Pre-Punch Gate Rules Configuration
+  const [gateRules, setGateRules] = useState<Record<string, boolean>>({
+    PREVIOUS_DAY_REGULARIZATION: true,
+    eod_closing_stock: true,
+    cashier_eod_sale: true,
+    po_placed: true,
+    supervisor_cash_flow: true,
+  });
+
+  useEffect(() => {
+    if (!selected) return;
+    fetch(`/api/settings/attendance-gates?organizationId=${selected.organizationId}`, { cache: 'no-store' })
+      .then(res => res.json())
+      .then(data => {
+        if (data.config) {
+          setGateRules(prev => ({ ...prev, ...data.config }));
+        }
+      })
+      .catch(err => console.error("Failed to load gate rules:", err));
+  }, [selected]);
+
   useEffect(() => {
     if (!selected) return;
     setLoading(true);
@@ -87,6 +108,14 @@ export function GeneralSettings() {
             appSecret: waAppSecret.trim(),
           }
         })
+      });
+      await fetch(`/api/settings/attendance-gates`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          organizationId: selected.organizationId,
+          config: gateRules,
+        }),
       });
       if (res.ok) {
         setMessage({ type: 'success', text: "Settings saved successfully!" });
@@ -1660,6 +1689,75 @@ export function GeneralSettings() {
       </div>
 
       {/* Interactive Two-Way WhatsApp Message Details & Reply Modal */}
+      <KalkiSection
+        title="Attendance Pre-Punch Gate Rules"
+        description="Configure mandatory checks that block employees from punching in or out until completed."
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+          {[
+            {
+              key: "PREVIOUS_DAY_REGULARIZATION",
+              label: "Previous Day Punch-Out & Break-Out Regularization",
+              scope: "Before Punch In · All Employees",
+            },
+            {
+              key: "eod_closing_stock",
+              label: "EOD Closing Stock",
+              scope: "Before Punch Out · Kitchen / Assigned Staff",
+            },
+            {
+              key: "cashier_eod_sale",
+              label: "Cashier EOD Sale Close",
+              scope: "Before Punch Out · Cashier",
+            },
+            {
+              key: "po_placed",
+              label: "Daily Purchase Orders Placed (Veg / Mutton / Groceries)",
+              scope: "Before Punch Out · Supervisor",
+            },
+            {
+              key: "supervisor_cash_flow",
+              label: "Daily Cash Flow Completed",
+              scope: "Before Punch Out · Supervisor",
+            },
+          ].map((rule) => (
+            <label
+              key={rule.key}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "0.75rem 1rem",
+                borderRadius: "0.5rem",
+                border: "1px solid #e2e8f0",
+                backgroundColor: "#ffffff",
+                cursor: "pointer",
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 600, fontSize: "0.875rem", color: "#0f172a" }}>
+                  {rule.label}
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "0.15rem" }}>
+                  {rule.scope}
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(gateRules[rule.key])}
+                onChange={(e) =>
+                  setGateRules((prev) => ({
+                    ...prev,
+                    [rule.key]: e.target.checked,
+                  }))
+                }
+                style={{ width: "1.1rem", height: "1.1rem", accentColor: "#2563eb", cursor: "pointer" }}
+              />
+            </label>
+          ))}
+        </div>
+      </KalkiSection>
+
       {selectedLog && (
         <div
           style={{
