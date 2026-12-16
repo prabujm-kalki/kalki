@@ -24,10 +24,11 @@ export interface RoutineAutomationReportRow {
 interface RoutineAutomationsReportTableProps {
   rows: RoutineAutomationReportRow[];
   tenantParams: string;
+  initialSelectedTaskId?: string | null;
 }
 
-export function RoutineAutomationsReportTable({ rows, tenantParams }: RoutineAutomationsReportTableProps) {
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+export function RoutineAutomationsReportTable({ rows, tenantParams, initialSelectedTaskId = null }: RoutineAutomationsReportTableProps) {
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(initialSelectedTaskId);
 
   return (
     <>

@@ -36,7 +36,8 @@ export default async function PurchaseReportsPage({
   const primaryScope = context.scopes[0];
 
   const resolvedParams = await searchParams;
-  const filterType = typeof resolvedParams.type === "string" ? resolvedParams.type : "all";
+  const taskIdFilter = typeof resolvedParams.taskId === "string" ? resolvedParams.taskId : "";
+  const filterType = typeof resolvedParams.type === "string" ? resolvedParams.type : (taskIdFilter ? "routine_automations" : "all");
   const statusFilter = typeof resolvedParams.status === "string" ? resolvedParams.status : "";
   const vendorFilter = typeof resolvedParams.vendor === "string" ? resolvedParams.vendor : "";
   const dateFrom = typeof resolvedParams.from === "string" ? resolvedParams.from : "";
@@ -218,6 +219,9 @@ export default async function PurchaseReportsPage({
     const routineConditions: any[] = [
       isNotNull(sql`${taskInstances.contextData}->>'scheduleId'`)
     ];
+    if (taskIdFilter) {
+      routineConditions.push(eq(taskInstances.id, taskIdFilter));
+    }
     if (organizationId) {
       routineConditions.push(eq(taskInstances.organizationId, organizationId));
     }
@@ -991,7 +995,7 @@ export default async function PurchaseReportsPage({
             </table>
           ) : isRoutinesView ? (
             /* Routine Automations & Assessment Cycles Table */
-            <RoutineAutomationsReportTable rows={routineTasksData} tenantParams={tenantParams} />
+            <RoutineAutomationsReportTable rows={routineTasksData} tenantParams={tenantParams} initialSelectedTaskId={taskIdFilter || null} />
           ) : (
             /* Purchase Orders Table */
             <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "13px" }}>
