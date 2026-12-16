@@ -216,11 +216,11 @@ export default async function PurchaseReportsPage({
   let totalRoutineRuns = 0;
 
   if (isRoutinesView) {
-    const routineConditions: any[] = [
-      isNotNull(sql`${taskInstances.contextData}->>'scheduleId'`)
-    ];
+    const routineConditions: any[] = [];
     if (taskIdFilter) {
       routineConditions.push(eq(taskInstances.id, taskIdFilter));
+    } else {
+      routineConditions.push(isNotNull(sql`${taskInstances.contextData}->>'scheduleId'`));
     }
     if (organizationId) {
       routineConditions.push(eq(taskInstances.organizationId, organizationId));

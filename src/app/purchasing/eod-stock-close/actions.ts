@@ -290,7 +290,7 @@ export async function assignEodStockClosePerson(params: {
   const title = taskType === "po_placed" ? "Purchase Order Placed" : "EOD Closing Stock";
   const actionUrl =
     taskType === "po_placed"
-      ? "/purchasing/purchase-orders"
+      ? "/purchasing/purchase-orders/create"
       : "/purchasing/eod-stock-close";
 
   // Check if a pending/in_progress task already exists for this location & type
