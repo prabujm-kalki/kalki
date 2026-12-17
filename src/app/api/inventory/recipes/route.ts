@@ -46,47 +46,52 @@ export async function GET(req: NextRequest) {
   });
   if (!allowed) return NextResponse.json({ error: "Access denied" }, { status: 403 });
 
-  const recipes = await db
-    .select({
-      id: itemRecipes.id,
-      sellableItemId: itemRecipes.sellableItemId,
-      sellableItemName: items.nameEn,
-      name: itemRecipes.name,
-      yieldQuantity: itemRecipes.yieldQuantity,
-      isActive: itemRecipes.isActive,
-    })
-    .from(itemRecipes)
-    .innerJoin(items, eq(itemRecipes.sellableItemId, items.id))
-    .where(
-      and(
-        eq(itemRecipes.organizationId, organizationId),
-        eq(itemRecipes.locationId, locationId),
-        eq(itemRecipes.isActive, true),
-      ),
+  try {
+    const recipes = await db
+      .select({
+        id: itemRecipes.id,
+        sellableItemId: itemRecipes.sellableItemId,
+        sellableItemName: items.nameEn,
+        name: itemRecipes.name,
+        yieldQuantity: itemRecipes.yieldQuantity,
+        isActive: itemRecipes.isActive,
+      })
+      .from(itemRecipes)
+      .innerJoin(items, eq(itemRecipes.sellableItemId, items.id))
+      .where(
+        and(
+          eq(itemRecipes.organizationId, organizationId),
+          eq(itemRecipes.locationId, locationId),
+          eq(itemRecipes.isActive, true),
+        ),
+      );
+
+    const result = await Promise.all(
+      recipes.map(async (r) => {
+        const lines = await db
+          .select({
+            id: itemRecipeLines.id,
+            ingredientItemId: itemRecipeLines.ingredientItemId,
+            ingredientName: items.nameEn,
+            vendorItemId: itemRecipeLines.vendorItemId,
+            quantity: itemRecipeLines.quantity,
+            unit: itemRecipeLines.unit,
+            wastagePercent: itemRecipeLines.wastagePercent,
+            notes: itemRecipeLines.notes,
+          })
+          .from(itemRecipeLines)
+          .innerJoin(items, eq(itemRecipeLines.ingredientItemId, items.id))
+          .where(eq(itemRecipeLines.recipeId, r.id));
+
+        return { ...r, lines };
+      }),
     );
 
-  const result = await Promise.all(
-    recipes.map(async (r) => {
-      const lines = await db
-        .select({
-          id: itemRecipeLines.id,
-          ingredientItemId: itemRecipeLines.ingredientItemId,
-          ingredientName: items.nameEn,
-          vendorItemId: itemRecipeLines.vendorItemId,
-          quantity: itemRecipeLines.quantity,
-          unit: itemRecipeLines.unit,
-          wastagePercent: itemRecipeLines.wastagePercent,
-          notes: itemRecipeLines.notes,
-        })
-        .from(itemRecipeLines)
-        .innerJoin(items, eq(itemRecipeLines.ingredientItemId, items.id))
-        .where(eq(itemRecipeLines.recipeId, r.id));
-
-      return { ...r, lines };
-    }),
-  );
-
-  return NextResponse.json({ recipes: result });
+    return NextResponse.json({ recipes: result });
+  } catch (err) {
+    console.error("GET /api/inventory/recipes error:", err);
+    return NextResponse.json({ recipes: [], warning: "Recipes table not initialized yet" });
+  }
 }
 
 export async function POST(req: NextRequest) {

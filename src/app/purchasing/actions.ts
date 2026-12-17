@@ -396,7 +396,21 @@ export async function executeQuickPurchase(
       }
 
       if (vItem) {
-        // Read current balance
+        // Only post to inventory_ledger if the linked master item is trackable and not an EXPENSE
+        let shouldTrackInventory = true;
+        if (vItem.itemId) {
+          const [masterItem] = await tx
+            .select({ isInventoryTracked: items.isInventoryTracked, itemType: items.itemType })
+            .from(items)
+            .where(eq(items.id, vItem.itemId))
+            .limit(1);
+          if (masterItem && (!masterItem.isInventoryTracked || masterItem.itemType === "EXPENSE")) {
+            shouldTrackInventory = false;
+          }
+        }
+
+        if (shouldTrackInventory) {
+          // Read current balance
         const [latestLedger] = await tx
           .select({ balanceAfter: inventoryLedger.balanceAfter })
           .from(inventoryLedger)
@@ -441,6 +455,7 @@ export async function executeQuickPurchase(
             notes: `Quick Purchase: ${voucherNumber} - ${input.vendorName}`,
             recordedBy: fallbackEmp.id,
           });
+        }
         }
       }
     }

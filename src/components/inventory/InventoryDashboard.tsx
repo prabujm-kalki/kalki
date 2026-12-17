@@ -153,7 +153,7 @@ export function InventoryDashboard() {
           </a>
         </div>
 
-        <div className="grid" style={{ marginTop: "1rem" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "1rem", marginTop: "1rem" }}>
           <div className="card" style={{ padding: "1rem", cursor: "pointer" }} onClick={() => { setActiveTab("LEDGER"); setStatusFilter("ALL"); }}>
             <div className="muted" style={{ fontSize: "0.85rem" }}>Total Tracked SKUs</div>
             <div style={{ fontSize: "1.5rem", fontWeight: "bold", marginTop: "0.25rem" }}>{totalSkus}</div>
@@ -199,7 +199,7 @@ export function InventoryDashboard() {
           
           {submitError && <StatusMessage tone="error">{submitError}</StatusMessage>}
           
-          <div className="grid" style={{ marginTop: "1rem" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "1rem", marginTop: "1rem" }}>
             <label>
               Event Type *
               <select name="eventType" required disabled={submitting}>
@@ -239,8 +239,8 @@ export function InventoryDashboard() {
 
       {activeTab === "LEDGER" && (
         <section className="panel">
-          <div className="grid" style={{ marginBottom: "1rem", alignItems: "end" }}>
-            <label>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(220px, 1fr) minmax(180px, 240px)", gap: "1rem", marginBottom: "1rem", alignItems: "end" }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
               Search Item or Vendor
               <input
                 type="search"
@@ -249,7 +249,7 @@ export function InventoryDashboard() {
                 placeholder="Search by name or vendor…"
               />
             </label>
-            <label>
+            <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
               Stock Status
               <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "ALL" | "HEALTHY" | "LOW")}>
                 <option value="ALL">All ({totalSkus})</option>

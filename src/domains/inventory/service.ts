@@ -306,6 +306,21 @@ export async function recordInventoryMovement(actor: Actor, input: RecordMovemen
   
   await requireScopeAccess(actor, parsed.data, inventoryPermissions.create);
 
+  // Guard: only trackable, non-expense items can be posted to inventory_ledger
+  const [viMeta] = await db
+    .select({
+      isInventoryTracked: items.isInventoryTracked,
+      itemType: items.itemType,
+    })
+    .from(vendorItems)
+    .leftJoin(items, eq(vendorItems.itemId, items.id))
+    .where(eq(vendorItems.id, parsed.data.vendorItemId))
+    .limit(1);
+
+  if (viMeta && (viMeta.isInventoryTracked === false || viMeta.itemType === "EXPENSE")) {
+    throw new InventoryServiceError("Non-trackable or expense items cannot be recorded in inventory", "INVALID_INPUT");
+  }
+
   // We use a transaction to lock the latest ledger row and append a new one securely
   const ledgerEntry = await db.transaction(async (tx) => {
     // 1. Get the current balance
@@ -539,7 +554,9 @@ export async function getInventoryDashboard(actor: Actor, scope: z.infer<typeof 
     eq(vendorItems.organizationId, scope.organizationId),
     eq(vendorItems.locationId, scope.locationId),
     eq(vendorItems.isActive, true),
-    sql`(${items.isActive} IS NULL OR ${items.isActive} = true)`
+    sql`(${items.isActive} IS NULL OR ${items.isActive} = true)`,
+    sql`(${items.isInventoryTracked} IS NULL OR ${items.isInventoryTracked} = true)`,
+    sql`(${items.itemType} IS NULL OR ${items.itemType} != 'EXPENSE')`
   ));
 
   const balancesResult = await db.execute<{ vendorItemId: string, balanceAfter: string }>(sql`
@@ -765,4 +782,141 @@ export async function removeVendorItem(actor: Actor, scope: z.infer<typeof scope
       eq(vendorItems.organizationId, scope.organizationId),
       eq(vendorItems.locationId, scope.locationId)
     ));
+}
+
+const receivePOSchema = scopeSchema.extend({
+  purchaseOrderId: z.string().uuid(),
+  recordedByEmployeeId: z.string().uuid(),
+  paymentMode: z.enum(["CREDIT", "PETTY_CASH", "CASH_IN_HAND", "MAIN_ACCOUNT"]).default("CREDIT"),
+  lines: z
+    .array(
+      z.object({
+        purchaseOrderLineId: z.string().uuid(),
+        receivedQuantity: z.number().min(0),
+      }),
+    )
+    .min(1),
+  notes: z.string().optional(),
+});
+
+export type ReceivePOInput = z.infer<typeof receivePOSchema>;
+
+/**
+ * Receives a Purchase Order (GRN): updates PO status to RECEIVED and posts
+ * "RECEIPT" entries to inventoryLedger for trackable, non-expense items.
+ */
+export async function receivePurchaseOrder(actor: Actor, input: ReceivePOInput) {
+  requireActor(actor);
+  const parsed = receivePOSchema.safeParse(input);
+  if (!parsed.success) throw new InventoryServiceError("Invalid GRN input", "INVALID_INPUT");
+
+  await requireScopeAccess(actor, parsed.data, inventoryPermissions.create);
+
+  return db.transaction(async (tx) => {
+    const [po] = await tx
+      .select()
+      .from(purchaseOrders)
+      .where(
+        and(
+          eq(purchaseOrders.id, parsed.data.purchaseOrderId),
+          eq(purchaseOrders.organizationId, parsed.data.organizationId),
+          eq(purchaseOrders.locationId, parsed.data.locationId),
+        ),
+      )
+      .limit(1);
+
+    if (!po) throw new InventoryServiceError("Purchase order not found", "NOT_FOUND");
+
+    const poLines = await tx
+      .select()
+      .from(purchaseOrderLines)
+      .where(eq(purchaseOrderLines.purchaseOrderId, po.id));
+
+    const lineMap = new Map(poLines.map((l) => [l.id, l]));
+    let receiptsPosted = 0;
+    let totalReceivedAmount = 0;
+
+    for (const reqLine of parsed.data.lines) {
+      if (reqLine.receivedQuantity <= 0) continue;
+      const poLine = lineMap.get(reqLine.purchaseOrderLineId);
+      if (!poLine) continue;
+
+      totalReceivedAmount += reqLine.receivedQuantity * Number(poLine.unitPrice ?? 0);
+
+      const [viMeta] = await tx
+        .select({
+          isInventoryTracked: items.isInventoryTracked,
+          itemType: items.itemType,
+        })
+        .from(vendorItems)
+        .leftJoin(items, eq(vendorItems.itemId, items.id))
+        .where(eq(vendorItems.id, poLine.vendorItemId))
+        .limit(1);
+
+      if (viMeta && (viMeta.isInventoryTracked === false || viMeta.itemType === "EXPENSE")) {
+        continue;
+      }
+
+      const [latest] = await tx
+        .select({ balanceAfter: inventoryLedger.balanceAfter })
+        .from(inventoryLedger)
+        .where(
+          and(
+            eq(inventoryLedger.organizationId, parsed.data.organizationId),
+            eq(inventoryLedger.locationId, parsed.data.locationId),
+            eq(inventoryLedger.vendorItemId, poLine.vendorItemId),
+          ),
+        )
+        .orderBy(desc(inventoryLedger.recordedAt))
+        .limit(1)
+        .for("update");
+
+      const currentBalance = latest ? parseFloat(latest.balanceAfter) : 0;
+      const newBalance = currentBalance + reqLine.receivedQuantity;
+
+      await tx.insert(inventoryLedger).values({
+        organizationId: parsed.data.organizationId,
+        locationId: parsed.data.locationId,
+        vendorItemId: poLine.vendorItemId,
+        eventType: "RECEIPT",
+        quantityChange: reqLine.receivedQuantity.toString(),
+        balanceAfter: newBalance.toFixed(4),
+        referenceId: po.id,
+        notes: parsed.data.notes ?? `PO Receipt (GRN): ${po.poNumber}`,
+        recordedBy: parsed.data.recordedByEmployeeId,
+      });
+      receiptsPosted++;
+    }
+
+    await tx
+      .update(purchaseOrders)
+      .set({ status: "RECEIVED", updatedAt: new Date() })
+      .where(eq(purchaseOrders.id, po.id));
+
+    if (totalReceivedAmount > 0) {
+      try {
+        await processAccountingEvent({
+          organizationId: parsed.data.organizationId,
+          locationId: parsed.data.locationId,
+          eventType: "PO_GRN_RECEIPT",
+          amount: totalReceivedAmount,
+          referenceId: po.id,
+          metadata: {
+            poNumber: po.poNumber,
+            paymentMode: parsed.data.paymentMode,
+          },
+        } as Parameters<typeof processAccountingEvent>[0]);
+      } catch (acctErr) {
+        console.error("Accounting event warning for PO GRN", po.id, acctErr);
+      }
+    }
+
+    return {
+      purchaseOrderId: po.id,
+      status: "RECEIVED",
+      receiptsPosted,
+      paymentMode: parsed.data.paymentMode,
+      totalReceivedAmount: Number(totalReceivedAmount.toFixed(2)),
+    };
+  });
 }

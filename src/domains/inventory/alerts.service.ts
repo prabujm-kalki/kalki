@@ -1,6 +1,6 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { inventoryLedger, vendorItems, vendors } from "@/db/schema";
+import { inventoryLedger, items, vendorItems, vendors } from "@/db/schema";
 
 export type LowStockInput = {
   vendorItemId: string;
@@ -59,11 +59,15 @@ export async function getLowStockAlerts(organizationId: string, locationId: stri
     })
     .from(vendorItems)
     .innerJoin(vendors, eq(vendorItems.vendorId, vendors.id))
+    .leftJoin(items, eq(vendorItems.itemId, items.id))
     .where(
       and(
         eq(vendorItems.organizationId, organizationId),
         eq(vendorItems.locationId, locationId),
         eq(vendorItems.isActive, true),
+        sql`(${items.isActive} IS NULL OR ${items.isActive} = true)`,
+        sql`(${items.isInventoryTracked} IS NULL OR ${items.isInventoryTracked} = true)`,
+        sql`(${items.itemType} IS NULL OR ${items.itemType} != 'EXPENSE')`,
       ),
     );
 

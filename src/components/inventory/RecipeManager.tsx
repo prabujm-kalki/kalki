@@ -11,6 +11,8 @@ type ItemOption = {
   nameEn: string;
   unit: string;
   currentPrice?: string;
+  itemType?: string;
+  isInventoryTracked?: boolean;
 };
 
 type RecipeLineView = {
@@ -87,9 +89,19 @@ export function RecipeManager() {
 
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
 
+  const sellableItems = useMemo(() => {
+    return items.filter((i) => i.itemType !== "EXPENSE" && i.itemType !== "RAW_MATERIAL");
+  }, [items]);
+
   const filteredRawMaterials = useMemo(() => {
     const q = rawSearch.trim().toLowerCase();
-    return items.filter((i) => i.id !== sellableItemId && (!q || i.nameEn.toLowerCase().includes(q)));
+    return items.filter(
+      (i) =>
+        i.id !== sellableItemId &&
+        i.itemType !== "EXPENSE" &&
+        i.isInventoryTracked !== false &&
+        (!q || i.nameEn.toLowerCase().includes(q)),
+    );
   }, [items, rawSearch, sellableItemId]);
 
   const filteredRecipes = useMemo(() => {
@@ -219,23 +231,23 @@ export function RecipeManager() {
         {successMsg && <StatusMessage tone="success">{successMsg}</StatusMessage>}
 
         <form onSubmit={(e) => void handleSave(e)} className="stack" style={{ marginTop: "1rem" }}>
-          <div className="grid">
-            <label>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "1rem" }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
               Sellable Menu Item *
               <select value={sellableItemId} onChange={(e) => setSellableItemId(e.target.value)} required>
                 <option value="">Select menu item…</option>
-                {items.map((item) => (
+                {(sellableItems.length > 0 ? sellableItems : items.filter((i) => i.itemType !== "EXPENSE")).map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.nameEn} {item.currentPrice ? `(₹${item.currentPrice})` : ""}
                   </option>
                 ))}
               </select>
             </label>
-            <label>
+            <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
               Recipe Name *
               <input value={recipeName} onChange={(e) => setRecipeName(e.target.value)} required />
             </label>
-            <label>
+            <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
               Yield (Portions) *
               <input
                 type="number"
@@ -246,7 +258,7 @@ export function RecipeManager() {
                 required
               />
             </label>
-            <label>
+            <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
               Clone Existing Recipe
               <select
                 value=""
