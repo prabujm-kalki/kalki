@@ -53,18 +53,21 @@ export function RecipeManager() {
       locationId: selected.locationId,
     });
 
-    Promise.all([
+    Promise.allSettled([
       apiGet<{ recipes: RecipeView[] }>(`/api/inventory/recipes?${query.toString()}`),
       apiGet<{ items: ItemOption[] }>(`/api/items?${query.toString()}`),
     ])
       .then(([recipeRes, itemsRes]) => {
         if (cancelled) return;
-        setRecipes(recipeRes.recipes ?? []);
-        setItems(itemsRes.items ?? []);
-        setError(null);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load recipes");
+        if (itemsRes.status === "fulfilled") {
+          setItems(itemsRes.value.items ?? []);
+        }
+        if (recipeRes.status === "fulfilled") {
+          setRecipes(recipeRes.value.recipes ?? []);
+          setError(null);
+        } else {
+          setError(recipeRes.reason instanceof Error ? recipeRes.reason.message : "Failed to load recipes");
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

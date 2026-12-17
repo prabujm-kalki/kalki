@@ -124,7 +124,11 @@ export function InventoryDashboard() {
             <h2>Current Stock Ledger</h2>
             <p>{selected.organizationName} · {selected.locationName}</p>
           </div>
-          <a href="/inventory/recipes" className="btn-secondary" style={{ textDecoration: "none" }}>
+          <a
+            href={`/inventory/recipes?organizationId=${selected.organizationId}&locationId=${selected.locationId}`}
+            className="secondary-button"
+            style={{ textDecoration: "none", padding: "0.5rem 1rem" }}
+          >
             Manage Recipes / BOM
           </a>
         </div>
@@ -228,10 +232,12 @@ export function InventoryDashboard() {
         </div>
       )}
 
-      {alerts.length > 0 && (
-        <section className="panel" style={{ borderLeft: "4px solid var(--error)" }}>
-          <h3>Low-Stock &amp; Reorder Alerts ({alerts.length})</h3>
-          <p className="muted">Items at or below minimum stock with suggested PO quantities.</p>
+      <section className="panel" style={{ borderLeft: alerts.length > 0 ? "4px solid var(--error)" : "4px solid var(--success)" }}>
+        <h3>Low-Stock &amp; Reorder Alerts ({alerts.length})</h3>
+        <p className="muted">Items at or below minimum stock with suggested PO quantities.</p>
+        {alerts.length === 0 ? (
+          <p className="muted" style={{ marginTop: "0.5rem" }}>All tracked items are currently above minimum stock.</p>
+        ) : (
           <div style={{ overflowX: "auto", marginTop: "0.75rem" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
               <thead>
@@ -259,13 +265,15 @@ export function InventoryDashboard() {
               </tbody>
             </table>
           </div>
-        </section>
-      )}
+        )}
+      </section>
 
-      {variance.length > 0 && (
-        <section className="panel">
-          <h3>Theoretical vs. Actual Usage Variance (Last 7 Days)</h3>
-          <p className="muted">Compares POS/Recipe theoretical deductions against physical consumption &amp; waste.</p>
+      <section className="panel">
+        <h3>Theoretical vs. Actual Usage Variance (Last 7 Days)</h3>
+        <p className="muted">Compares POS/Recipe theoretical deductions against physical consumption &amp; waste.</p>
+        {variance.length === 0 ? (
+          <p className="muted" style={{ marginTop: "0.5rem" }}>No sales deductions or consumption movements recorded in the last 7 days.</p>
+        ) : (
           <div style={{ overflowX: "auto", marginTop: "0.75rem" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
               <thead>
@@ -290,8 +298,8 @@ export function InventoryDashboard() {
               </tbody>
             </table>
           </div>
-        </section>
-      )}
+        )}
+      </section>
     </div>
   );
 }
