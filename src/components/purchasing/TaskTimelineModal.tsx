@@ -61,6 +61,7 @@ export function TaskTimelineModal({ taskId, onClose }: TaskTimelineModalProps) {
       setError(err.message);
     } finally {
       setIsSubmitting(false);
+      setLoading(false);
     }
   };
 
