@@ -133,6 +133,9 @@ export default function CreatePOPage() {
       mapped.forEach((item, idx) => {
         if (item.availableStock !== '') {
           recalcRoutineQty(mapped, idx);
+          if (item.calculatedQty !== '' && Number(item.calculatedQty) > 0) {
+            item.orderedQuantity = Number(item.calculatedQty);
+          }
         }
       });
       setVendorItems(mapped);

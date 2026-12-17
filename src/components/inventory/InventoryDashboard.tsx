@@ -152,50 +152,106 @@ export function InventoryDashboard() {
         }}
       />
       <section className="panel">
-        <div className="panel-header">
+        <div className="panel-header" style={{ alignItems: "center" }}>
           <div>
-            <p className="muted">Inventory Management</p>
-            <h2>Inventory Control Center</h2>
-            <p>{selected.organizationName} · {selected.locationName}</p>
+            <h2 style={{ margin: 0 }}>Dashboard Overview</h2>
+            <p className="muted" style={{ marginTop: "0.25rem" }}>
+              Real-time kitchen inventory, food cost analytics, and stock alerts.
+            </p>
           </div>
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.5rem",
+              padding: "0.4rem 0.9rem",
+              borderRadius: "999px",
+              background: "#ecfdf5",
+              border: "1px solid #a7f3d0",
+              color: "#065f46",
+              fontSize: "0.85rem",
+              fontWeight: 600,
+            }}
+          >
+            <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#10b981" }} />
+            Live Sync · {selected.organizationName} - {selected.locationName}
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1rem", marginTop: "1.25rem" }}>
+          <div
+            onClick={() => { setActiveTab("LEDGER"); setStatusFilter("ALL"); }}
+            style={{
+              padding: "1.25rem",
+              borderRadius: "12px",
+              border: "1px solid var(--border, #e5e7eb)",
+              background: "#fff",
+              cursor: "pointer",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span className="muted" style={{ fontSize: "0.75rem", fontWeight: 700, letterSpacing: "0.05em" }}>TOTAL TRACKED SKUS</span>
+              <span style={{ padding: "0.35rem 0.55rem", borderRadius: "8px", background: "#ecfdf5", color: "#059669", fontWeight: 700 }}>📦</span>
+            </div>
+            <div style={{ fontSize: "1.75rem", fontWeight: 800, marginTop: "0.5rem" }}>{totalSkus}</div>
+            <div style={{ fontSize: "0.8rem", color: "#059669", marginTop: "0.35rem" }}>↗ {healthyCount} healthy SKUs</div>
+          </div>
+
+          <div
+            onClick={() => { setActiveTab("ALERTS"); }}
+            style={{
+              padding: "1.25rem",
+              borderRadius: "12px",
+              border: "1px solid var(--border, #e5e7eb)",
+              background: "#fff",
+              cursor: "pointer",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span className="muted" style={{ fontSize: "0.75rem", fontWeight: 700, letterSpacing: "0.05em" }}>ITEMS BELOW PAR</span>
+              <span style={{ padding: "0.35rem 0.55rem", borderRadius: "8px", background: "#fffbeb", color: "#d97706", fontWeight: 700 }}>⚠</span>
+            </div>
+            <div style={{ fontSize: "1.75rem", fontWeight: 800, marginTop: "0.5rem", color: alerts.length > 0 ? "#d97706" : "inherit" }}>{alerts.length}</div>
+            <div className="muted" style={{ fontSize: "0.8rem", marginTop: "0.35rem" }}>Click to view reorder alerts →</div>
+          </div>
+
+          <div
+            onClick={() => { setActiveTab("VARIANCE"); }}
+            style={{
+              padding: "1.25rem",
+              borderRadius: "12px",
+              border: "1px solid var(--border, #e5e7eb)",
+              background: "#fff",
+              cursor: "pointer",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span className="muted" style={{ fontSize: "0.75rem", fontWeight: 700, letterSpacing: "0.05em" }}>7-DAY VARIANCE ITEMS</span>
+              <span style={{ padding: "0.35rem 0.55rem", borderRadius: "8px", background: "#fef2f2", color: "#dc2626", fontWeight: 700 }}>🔥</span>
+            </div>
+            <div style={{ fontSize: "1.75rem", fontWeight: 800, marginTop: "0.5rem" }}>{variance.length}</div>
+            <div style={{ fontSize: "0.8rem", color: "#dc2626", marginTop: "0.35rem" }}>Theoretical vs. actual usage</div>
+          </div>
+
           <a
             href={`/inventory/recipes?organizationId=${selected.organizationId}&locationId=${selected.locationId}`}
-            className="secondary-button"
-            style={{ textDecoration: "none", padding: "0.5rem 1rem" }}
+            style={{
+              padding: "1.25rem",
+              borderRadius: "12px",
+              border: "1px solid var(--border, #e5e7eb)",
+              background: "#fff",
+              textDecoration: "none",
+              color: "inherit",
+              display: "block",
+            }}
           >
-            Manage Recipes / BOM
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span className="muted" style={{ fontSize: "0.75rem", fontWeight: 700, letterSpacing: "0.05em" }}>RECIPE / BOM</span>
+              <span style={{ padding: "0.35rem 0.55rem", borderRadius: "8px", background: "#eff6ff", color: "#2563eb", fontWeight: 700 }}>%</span>
+            </div>
+            <div style={{ fontSize: "1.25rem", fontWeight: 800, marginTop: "0.65rem" }}>Costing &amp; BOM</div>
+            <div style={{ fontSize: "0.8rem", color: "#2563eb", marginTop: "0.45rem" }}>Configure menu recipes →</div>
           </a>
-        </div>
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "1rem", marginTop: "1rem" }}>
-          <div className="card" style={{ padding: "1rem", cursor: "pointer" }} onClick={() => { setActiveTab("LEDGER"); setStatusFilter("ALL"); }}>
-            <div className="muted" style={{ fontSize: "0.85rem" }}>Total Tracked SKUs</div>
-            <div style={{ fontSize: "1.5rem", fontWeight: "bold", marginTop: "0.25rem" }}>{totalSkus}</div>
-          </div>
-          <div className="card" style={{ padding: "1rem", cursor: "pointer" }} onClick={() => { setActiveTab("LEDGER"); setStatusFilter("HEALTHY"); }}>
-            <div className="muted" style={{ fontSize: "0.85rem" }}>Healthy Stock</div>
-            <div style={{ fontSize: "1.5rem", fontWeight: "bold", color: "var(--success)", marginTop: "0.25rem" }}>{healthyCount}</div>
-          </div>
-          <div className="card" style={{ padding: "1rem", cursor: "pointer" }} onClick={() => setActiveTab("ALERTS")}>
-            <div className="muted" style={{ fontSize: "0.85rem" }}>Low / Reorder Alerts</div>
-            <div style={{ fontSize: "1.5rem", fontWeight: "bold", color: alerts.length > 0 ? "var(--error)" : "var(--success)", marginTop: "0.25rem" }}>{alerts.length}</div>
-          </div>
-          <div className="card" style={{ padding: "1rem", cursor: "pointer" }} onClick={() => setActiveTab("VARIANCE")}>
-            <div className="muted" style={{ fontSize: "0.85rem" }}>7-Day Variance Items</div>
-            <div style={{ fontSize: "1.5rem", fontWeight: "bold", marginTop: "0.25rem" }}>{variance.length}</div>
-          </div>
-        </div>
-
-        <div style={{ display: "flex", gap: "0.5rem", marginTop: "1.25rem", borderBottom: "1px solid var(--border)", paddingBottom: "0.75rem", flexWrap: "wrap" }}>
-          <button type="button" className={activeTab === "LEDGER" ? "" : "secondary-button"} onClick={() => setActiveTab("LEDGER")}>
-            Stock Ledger ({totalSkus})
-          </button>
-          <button type="button" className={activeTab === "ALERTS" ? "" : "secondary-button"} onClick={() => setActiveTab("ALERTS")}>
-            Low-Stock Alerts ({alerts.length})
-          </button>
-          <button type="button" className={activeTab === "VARIANCE" ? "" : "secondary-button"} onClick={() => setActiveTab("VARIANCE")}>
-            Variance &amp; COGS ({variance.length})
-          </button>
         </div>
       </section>
 

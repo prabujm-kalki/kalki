@@ -39,6 +39,7 @@ export function EodStockCloseClient({
   const [assigning, setAssigning] = useState(false);
   const [scheduleGroups, setScheduleGroups] = useState<ScheduleGroup[]>([]);
   const [submittingScheduleId, setSubmittingScheduleId] = useState<string | null>(null);
+  const [submittedScheduleIds, setSubmittedScheduleIds] = useState<string[]>([]);
   const [employees, setEmployees] = useState<EmployeeRow[]>([]);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("");
   const [selectedSupervisorId, setSelectedSupervisorId] = useState<string>("");
@@ -188,6 +189,9 @@ export function EodStockCloseClient({
         return;
       }
 
+      setSubmittedScheduleIds((prev) =>
+        prev.includes(group.scheduleId) ? prev : [...prev, group.scheduleId]
+      );
       setMessage({
         type: "success",
         text: `Submitted ${entries.length} items! Punch-out unlocked and ${res.fedQueueCount} PO Queue task(s) updated.`,
@@ -252,13 +256,25 @@ export function EodStockCloseClient({
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-            {scheduleGroups.map((group, idx) => (
+            {scheduleGroups.map((group, idx) => {
+              const isTaskCompleted =
+                activeTask?.status === "completed" || Boolean(activeTask?.completedAt);
+              const isGroupSubmitted =
+                isTaskCompleted || submittedScheduleIds.includes(group.scheduleId);
+              const isButtonDisabled =
+                isGroupSubmitted ||
+                submittingScheduleId === group.scheduleId ||
+                group.items.length === 0;
+
+              return (
               <div
                 key={group.scheduleId}
                 style={{
                   border: "1px solid #e2e8f0",
                   borderRadius: "8px",
                   overflow: "hidden",
+                  opacity: isGroupSubmitted ? 0.65 : 1,
+                  backgroundColor: isGroupSubmitted ? "#f8fafc" : "#ffffff",
                 }}
               >
                 <div
@@ -283,20 +299,24 @@ export function EodStockCloseClient({
                   <button
                     type="button"
                     onClick={() => handleSubmitSchedule(group)}
-                    disabled={submittingScheduleId === group.scheduleId || group.items.length === 0}
+                    disabled={isButtonDisabled}
                     style={{
                       padding: "0.4rem 0.9rem",
                       borderRadius: "6px",
                       border: "none",
-                      backgroundColor: "#2563eb",
+                      backgroundColor: isGroupSubmitted ? "#94a3b8" : "#2563eb",
                       color: "#ffffff",
                       fontSize: "0.8rem",
                       fontWeight: 600,
-                      cursor: submittingScheduleId === group.scheduleId || group.items.length === 0 ? "not-allowed" : "pointer",
-                      opacity: submittingScheduleId === group.scheduleId || group.items.length === 0 ? 0.6 : 1,
+                      cursor: isButtonDisabled ? "not-allowed" : "pointer",
+                      opacity: isButtonDisabled ? 0.7 : 1,
                     }}
                   >
-                    {submittingScheduleId === group.scheduleId ? "Submitting..." : "Submit Stock"}
+                    {isGroupSubmitted
+                      ? "Submitted"
+                      : submittingScheduleId === group.scheduleId
+                        ? "Submitting..."
+                        : "Submit Stock"}
                   </button>
                 </div>
                 <div style={{ display: "flex", flexDirection: "column" }}>
@@ -342,6 +362,7 @@ export function EodStockCloseClient({
                             inputMode="decimal"
                             min="0"
                             step="any"
+                            disabled={isGroupSubmitted}
                             value={stockValues[item.id] ?? ""}
                             onChange={(e) =>
                               setStockValues((prev) => ({ ...prev, [item.id]: e.target.value }))
@@ -355,6 +376,9 @@ export function EodStockCloseClient({
                               border: "1px solid #cbd5e1",
                               fontSize: "16px",
                               fontWeight: 600,
+                              backgroundColor: isGroupSubmitted ? "#f1f5f9" : "#ffffff",
+                              color: isGroupSubmitted ? "#64748b" : "#0f172a",
+                              cursor: isGroupSubmitted ? "not-allowed" : "text",
                             }}
                           />
                           <span style={{ fontSize: "0.8rem", color: "#64748b", fontWeight: 500 }}>
@@ -368,6 +392,7 @@ export function EodStockCloseClient({
                                 inputMode="decimal"
                                 min="0"
                                 step="any"
+                                disabled={isGroupSubmitted}
                                 value={prepValues[item.id] ?? ""}
                                 onChange={(e) =>
                                   setPrepValues((prev) => ({ ...prev, [item.id]: e.target.value }))
@@ -381,6 +406,9 @@ export function EodStockCloseClient({
                                   border: "1px solid #cbd5e1",
                                   fontSize: "16px",
                                   fontWeight: 600,
+                                  backgroundColor: isGroupSubmitted ? "#f1f5f9" : "#ffffff",
+                                  color: isGroupSubmitted ? "#64748b" : "#0f172a",
+                                  cursor: isGroupSubmitted ? "not-allowed" : "text",
                                 }}
                               />
                               <span style={{ fontSize: "0.8rem", color: "#64748b", fontWeight: 500 }}>
@@ -405,7 +433,8 @@ export function EodStockCloseClient({
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
