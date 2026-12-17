@@ -7,9 +7,15 @@ import { redirect } from "next/navigation";
 import { PaymentAuditQueue } from "@/components/finance/PaymentAuditQueue";
 import { loadAuthorizationGrants } from "@/lib/authorization";
 
-export default async function PaymentAuditPage() {
+export default async function PaymentAuditPage(props: {
+  searchParams?: Promise<{ organizationId?: string; locationId?: string }>;
+}) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user) redirect("/login");
+
+  const searchParams = props.searchParams ? await props.searchParams : {};
+  const organizationId = searchParams?.organizationId;
+  const locationId = searchParams?.locationId;
 
   const grants = await loadAuthorizationGrants(session.user.id);
   
@@ -18,6 +24,21 @@ export default async function PaymentAuditPage() {
     const locRoles = await db.select({ roleId: locationRoleAssignments.roleId }).from(locationRoleAssignments).where(eq(locationRoleAssignments.userId, session.user.id));
     const orgRoles = await db.select({ roleId: organizationRoleAssignments.roleId }).from(organizationRoleAssignments).where(eq(organizationRoleAssignments.userId, session.user.id));
     userRoleIds = [...new Set([...locRoles.map(r => r.roleId), ...orgRoles.map(r => r.roleId)])];
+  }
+
+  const conditions: any[] = [
+    inArray(purchaseOrders.status, ["received", "audited"]),
+    grants.isOwner ? isNotNull(purchaseOrders.id) : 
+    (userRoleIds.length > 0 
+      ? or(isNull(purchaseOrders.billReviewRoleId), inArray(purchaseOrders.billReviewRoleId, userRoleIds))
+      : isNull(purchaseOrders.billReviewRoleId))
+  ];
+
+  if (organizationId) {
+    conditions.push(eq(purchaseOrders.organizationId, organizationId));
+  }
+  if (locationId && locationId !== "ALL") {
+    conditions.push(eq(purchaseOrders.locationId, locationId));
   }
 
   const rawPos = await db
@@ -34,15 +55,7 @@ export default async function PaymentAuditPage() {
     })
     .from(purchaseOrders)
     .leftJoin(vendors, eq(purchaseOrders.vendorId, vendors.id))
-    .where(
-      and(
-        inArray(purchaseOrders.status, ["received", "audited"]),
-        grants.isOwner ? isNotNull(purchaseOrders.id) : 
-        (userRoleIds.length > 0 
-          ? or(isNull(purchaseOrders.billReviewRoleId), inArray(purchaseOrders.billReviewRoleId, userRoleIds))
-          : isNull(purchaseOrders.billReviewRoleId))
-      )
-    )
+    .where(and(...conditions))
     .orderBy(purchaseOrders.createdAt);
 
   return (

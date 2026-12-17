@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useSessionView } from "@/components/AppShell";
+import { DataTable, type DataTableColumn } from "@/components/DataTable";
 import { StatusMessage } from "@/components/StatusMessage";
 import { apiGet, apiSend } from "@/lib/api";
 import { InventoryNav } from "./InventoryNav";
@@ -51,6 +52,12 @@ export function InventoryDashboard() {
   const [activeTab, setActiveTab] = useState<"LEDGER" | "ALERTS" | "VARIANCE">("LEDGER");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "HEALTHY" | "LOW">("ALL");
+  const [vendorFilter, setVendorFilter] = useState<string>("ALL");
+  const [unitFilter, setUnitFilter] = useState<string>("ALL");
+  const [alertSearch, setAlertSearch] = useState("");
+  const [alertSeverityFilter, setAlertSeverityFilter] = useState<string>("ALL");
+  const [varianceSearch, setVarianceSearch] = useState("");
+  const [varianceDirFilter, setVarianceDirFilter] = useState<string>("ALL");
   const [error, setError] = useState<{ requestKey: string; message: string } | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -125,16 +132,112 @@ export function InventoryDashboard() {
   ).length;
   const healthyCount = totalSkus - lowStockCount;
 
+  const vendorOptions = useMemo(() => {
+    const unique = Array.from(new Set(items.list.map((i) => i.vendorName).filter(Boolean))).sort();
+    return [{ label: "All Vendors", value: "ALL" }, ...unique.map((v) => ({ label: v, value: v }))];
+  }, [items.list]);
+
+  const unitOptions = useMemo(() => {
+    const unique = Array.from(new Set(items.list.map((i) => i.unitOfMeasure).filter(Boolean))).sort();
+    return [{ label: "All Units", value: "ALL" }, ...unique.map((u) => ({ label: u, value: u }))];
+  }, [items.list]);
+
   const filteredItems = items.list.filter((item) => {
+    const q = searchQuery.trim().toLowerCase();
     const matchesSearch =
-      !searchQuery.trim() ||
-      item.itemName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.vendorName.toLowerCase().includes(searchQuery.toLowerCase());
+      !q ||
+      item.itemName.toLowerCase().includes(q) ||
+      item.vendorName.toLowerCase().includes(q) ||
+      item.unitOfMeasure.toLowerCase().includes(q);
     const isLow = item.minimumStock !== null && item.currentBalance <= parseFloat(item.minimumStock);
     const matchesStatus =
       statusFilter === "ALL" || (statusFilter === "LOW" && isLow) || (statusFilter === "HEALTHY" && !isLow);
-    return matchesSearch && matchesStatus;
+    const matchesVendor = vendorFilter === "ALL" || item.vendorName === vendorFilter;
+    const matchesUnit = unitFilter === "ALL" || item.unitOfMeasure === unitFilter;
+    return matchesSearch && matchesStatus && matchesVendor && matchesUnit;
   });
+
+  const filteredAlerts = alerts.filter((a) => {
+    const q = alertSearch.trim().toLowerCase();
+    const matchesSearch = !q || a.itemName.toLowerCase().includes(q) || a.vendorName.toLowerCase().includes(q);
+    const matchesSeverity = alertSeverityFilter === "ALL" || a.severity === alertSeverityFilter;
+    return matchesSearch && matchesSeverity;
+  });
+
+  const filteredVariance = variance.filter((v) => {
+    const q = varianceSearch.trim().toLowerCase();
+    const matchesSearch = !q || v.itemName.toLowerCase().includes(q);
+    const matchesDir =
+      varianceDirFilter === "ALL" ||
+      (varianceDirFilter === "OVER" && v.varianceQty > 0) ||
+      (varianceDirFilter === "UNDER" && v.varianceQty <= 0);
+    return matchesSearch && matchesDir;
+  });
+
+  const ledgerColumns: DataTableColumn<InventoryItemView>[] = [
+    {
+      key: "itemName",
+      header: "Item Name",
+      sortValue: (item) => item.itemName,
+      render: (item) => <strong>{item.itemName}</strong>,
+    },
+    {
+      key: "vendorName",
+      header: "Vendor",
+      sortValue: (item) => item.vendorName,
+      render: (item) => <span className="muted">{item.vendorName}</span>,
+    },
+    {
+      key: "currentBalance",
+      header: "Current Balance",
+      sortValue: (item) => item.currentBalance,
+      render: (item) => (
+        <span>
+          <strong>{item.currentBalance}</strong> {item.unitOfMeasure}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      sortValue: (item) => (item.minimumStock !== null && item.currentBalance <= parseFloat(item.minimumStock) ? 0 : 1),
+      render: (item) => {
+        const isLowStock = item.minimumStock !== null && item.currentBalance <= parseFloat(item.minimumStock);
+        return (
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              padding: "0.2rem 0.6rem",
+              borderRadius: "999px",
+              fontSize: "0.75rem",
+              fontWeight: 600,
+              background: isLowStock ? "#fef2f2" : "#ecfdf5",
+              color: isLowStock ? "#b91c1c" : "#047857",
+              border: isLowStock ? "1px solid #fecaca" : "1px solid #a7f3d0",
+            }}
+          >
+            {isLowStock ? "Low Stock" : "Healthy"}
+          </span>
+        );
+      },
+    },
+    {
+      key: "action",
+      header: "Action",
+      align: "right",
+      render: (item) => (
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={() => setSelectedItem(item)}
+          style={{ padding: "0.3rem 0.8rem", fontSize: "0.82rem" }}
+        >
+          Update
+        </button>
+      ),
+    },
+  ];
 
   return (
     <div className="stack">
@@ -308,145 +411,159 @@ export function InventoryDashboard() {
       )}
 
       {activeTab === "LEDGER" && (
-        <section className="panel">
-          <div style={{ display: "grid", gridTemplateColumns: "minmax(220px, 1fr) minmax(180px, 240px)", gap: "1rem", marginBottom: "1rem", alignItems: "end" }}>
-            <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-              Search Item or Vendor
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by name or vendor…"
-              />
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-              Stock Status
-              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "ALL" | "HEALTHY" | "LOW")}>
-                <option value="ALL">All ({totalSkus})</option>
-                <option value="HEALTHY">Healthy ({healthyCount})</option>
-                <option value="LOW">Low Stock ({lowStockCount})</option>
-              </select>
-            </label>
-          </div>
-
-          {filteredItems.length === 0 ? (
-            <StatusMessage tone="empty">No inventory items match your filter.</StatusMessage>
-          ) : (
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", textAlign: "left", borderCollapse: "collapse" }}>
-                <thead>
-                  <tr style={{ borderBottom: "2px solid var(--border)" }}>
-                    <th style={{ padding: "1rem" }}>Item Name</th>
-                    <th style={{ padding: "1rem" }}>Vendor</th>
-                    <th style={{ padding: "1rem" }}>Current Balance</th>
-                    <th style={{ padding: "1rem" }}>Status</th>
-                    <th style={{ padding: "1rem" }}>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredItems.map((item) => {
-                    const isLowStock = item.minimumStock !== null && item.currentBalance <= parseFloat(item.minimumStock);
-                    return (
-                      <tr key={item.id} style={{ borderBottom: "1px solid var(--border)" }}>
-                        <td style={{ padding: "1rem" }}><strong>{item.itemName}</strong></td>
-                        <td style={{ padding: "1rem" }} className="muted">{item.vendorName}</td>
-                        <td style={{ padding: "1rem" }}>
-                          <strong>{item.currentBalance}</strong> {item.unitOfMeasure}
-                        </td>
-                        <td style={{ padding: "1rem" }}>
-                          {isLowStock ? <span style={{ color: "var(--error)", fontWeight: "bold" }}>Low Stock</span> : <span style={{ color: "var(--success)" }}>Healthy</span>}
-                        </td>
-                        <td style={{ padding: "1rem" }}>
-                          <button
-                            type="button"
-                            className="secondary-button"
-                            onClick={() => setSelectedItem(item)}
-                            style={{ padding: "0.25rem 0.75rem", fontSize: "0.9rem" }}
-                          >
-                            Update
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+        <section className="panel" style={{ padding: 0, border: "none", background: "transparent", boxShadow: "none" }}>
+          <DataTable
+            data={filteredItems}
+            columns={ledgerColumns}
+            rowKey={(item) => item.id}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchPlaceholder="Search by item name, vendor, or unit…"
+            filters={[
+              {
+                key: "status",
+                label: "Stock Status",
+                value: statusFilter,
+                onChange: (val) => setStatusFilter(val as "ALL" | "HEALTHY" | "LOW"),
+                options: [
+                  { label: `All (${totalSkus})`, value: "ALL" },
+                  { label: `Healthy (${healthyCount})`, value: "HEALTHY" },
+                  { label: `Low Stock (${lowStockCount})`, value: "LOW" },
+                ],
+              },
+              {
+                key: "vendor",
+                label: "Vendor",
+                value: vendorFilter,
+                onChange: setVendorFilter,
+                options: vendorOptions,
+              },
+              {
+                key: "unit",
+                label: "Unit",
+                value: unitFilter,
+                onChange: setUnitFilter,
+                options: unitOptions,
+              },
+            ]}
+            onResetFilters={() => {
+              setSearchQuery("");
+              setStatusFilter("ALL");
+              setVendorFilter("ALL");
+              setUnitFilter("ALL");
+            }}
+            defaultPageSize={10}
+            pageSizeOptions={[10, 25, 50]}
+            emptyMessage="No inventory items match your search or filters."
+          />
         </section>
       )}
 
       {activeTab === "ALERTS" && (
         <section className="panel" style={{ borderLeft: alerts.length > 0 ? "4px solid var(--error)" : "4px solid var(--success)" }}>
-        <h3>Low-Stock &amp; Reorder Alerts ({alerts.length})</h3>
-        <p className="muted">Items at or below minimum stock with suggested PO quantities.</p>
-        {alerts.length === 0 ? (
-          <p className="muted" style={{ marginTop: "0.5rem" }}>All tracked items are currently above minimum stock.</p>
-        ) : (
-          <div style={{ overflowX: "auto", marginTop: "0.75rem" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
-              <thead>
-                <tr style={{ borderBottom: "2px solid var(--border)" }}>
-                  <th style={{ padding: "0.75rem" }}>Item</th>
-                  <th style={{ padding: "0.75rem" }}>Vendor</th>
-                  <th style={{ padding: "0.75rem" }}>Balance / Min</th>
-                  <th style={{ padding: "0.75rem" }}>Suggested PO</th>
-                  <th style={{ padding: "0.75rem" }}>Severity</th>
-                </tr>
-              </thead>
-              <tbody>
-                {alerts.map((a) => (
-                  <tr key={a.vendorItemId} style={{ borderBottom: "1px solid var(--border)" }}>
-                    <td style={{ padding: "0.75rem" }}><strong>{a.itemName}</strong></td>
-                    <td style={{ padding: "0.75rem" }} className="muted">{a.vendorName}</td>
-                    <td style={{ padding: "0.75rem" }}>{a.currentBalance} / {a.minimumStock} {a.unitOfMeasure}</td>
-                    <td style={{ padding: "0.75rem" }}>
-                      <strong>{a.suggestedOrderQty} {a.unitOfMeasure}</strong>
-                      {a.estimatedCost !== null ? ` (~₹${a.estimatedCost})` : ""}
-                    </td>
-                    <td style={{ padding: "0.75rem", color: "var(--error)", fontWeight: "bold" }}>{a.severity}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+          <h3>Low-Stock &amp; Reorder Alerts ({alerts.length})</h3>
+          <p className="muted" style={{ marginBottom: "1rem" }}>Items at or below minimum stock with suggested PO quantities.</p>
+          <DataTable
+            data={filteredAlerts}
+            rowKey={(a) => a.vendorItemId}
+            searchQuery={alertSearch}
+            onSearchChange={setAlertSearch}
+            searchPlaceholder="Search alert item or vendor…"
+            filters={[
+              {
+                key: "severity",
+                label: "Severity",
+                value: alertSeverityFilter,
+                onChange: setAlertSeverityFilter,
+                options: [
+                  { label: "All Severities", value: "ALL" },
+                  { label: "Out of Stock", value: "OUT_OF_STOCK" },
+                  { label: "Low Stock", value: "LOW_STOCK" },
+                ],
+              },
+            ]}
+            onResetFilters={() => {
+              setAlertSearch("");
+              setAlertSeverityFilter("ALL");
+            }}
+            defaultPageSize={10}
+            pageSizeOptions={[10, 25, 50]}
+            emptyMessage="All tracked items are currently above minimum stock."
+            columns={[
+              { key: "itemName", header: "Item", sortValue: (a) => a.itemName, render: (a) => <strong>{a.itemName}</strong> },
+              { key: "vendorName", header: "Vendor", sortValue: (a) => a.vendorName, render: (a) => <span className="muted">{a.vendorName}</span> },
+              { key: "balance", header: "Balance / Min", sortValue: (a) => a.currentBalance, render: (a) => `${a.currentBalance} / ${a.minimumStock} ${a.unitOfMeasure}` },
+              {
+                key: "suggestedPo",
+                header: "Suggested PO",
+                sortValue: (a) => a.suggestedOrderQty,
+                render: (a) => (
+                  <>
+                    <strong>{a.suggestedOrderQty} {a.unitOfMeasure}</strong>
+                    {a.estimatedCost !== null ? ` (~₹${a.estimatedCost})` : ""}
+                  </>
+                ),
+              },
+              {
+                key: "severity",
+                header: "Severity",
+                sortValue: (a) => a.severity,
+                render: (a) => (
+                  <span style={{ color: "var(--error)", fontWeight: 700, fontSize: "0.8rem" }}>{a.severity}</span>
+                ),
+              },
+            ]}
+          />
+        </section>
       )}
 
       {activeTab === "VARIANCE" && (
         <section className="panel">
-        <h3>Theoretical vs. Actual Usage Variance (Last 7 Days)</h3>
-        <p className="muted">Compares POS/Recipe theoretical deductions against physical consumption &amp; waste.</p>
-        {variance.length === 0 ? (
-          <p className="muted" style={{ marginTop: "0.5rem" }}>No sales deductions or consumption movements recorded in the last 7 days.</p>
-        ) : (
-          <div style={{ overflowX: "auto", marginTop: "0.75rem" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
-              <thead>
-                <tr style={{ borderBottom: "2px solid var(--border)" }}>
-                  <th style={{ padding: "0.75rem" }}>Item</th>
-                  <th style={{ padding: "0.75rem" }}>Theoretical (POS)</th>
-                  <th style={{ padding: "0.75rem" }}>Actual (Ledger)</th>
-                  <th style={{ padding: "0.75rem" }}>Variance</th>
-                </tr>
-              </thead>
-              <tbody>
-                {variance.map((v) => (
-                  <tr key={v.vendorItemId} style={{ borderBottom: "1px solid var(--border)" }}>
-                    <td style={{ padding: "0.75rem" }}><strong>{v.itemName}</strong></td>
-                    <td style={{ padding: "0.75rem" }}>{v.theoreticalUsage} {v.unitOfMeasure}</td>
-                    <td style={{ padding: "0.75rem" }}>{v.actualUsage} {v.unitOfMeasure}</td>
-                    <td style={{ padding: "0.75rem", color: v.varianceQty > 0 ? "var(--error)" : "var(--success)", fontWeight: "bold" }}>
-                      {v.varianceQty > 0 ? `+${v.varianceQty}` : v.varianceQty} {v.unitOfMeasure}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+          <h3>Theoretical vs. Actual Usage Variance (Last 7 Days)</h3>
+          <p className="muted" style={{ marginBottom: "1rem" }}>Compares POS/Recipe theoretical deductions against physical consumption &amp; waste.</p>
+          <DataTable
+            data={filteredVariance}
+            rowKey={(v) => v.vendorItemId}
+            searchQuery={varianceSearch}
+            onSearchChange={setVarianceSearch}
+            searchPlaceholder="Search item name…"
+            filters={[
+              {
+                key: "direction",
+                label: "Variance",
+                value: varianceDirFilter,
+                onChange: setVarianceDirFilter,
+                options: [
+                  { label: "All", value: "ALL" },
+                  { label: "Over-used (+)", value: "OVER" },
+                  { label: "Under-used / Match (≤ 0)", value: "UNDER" },
+                ],
+              },
+            ]}
+            onResetFilters={() => {
+              setVarianceSearch("");
+              setVarianceDirFilter("ALL");
+            }}
+            defaultPageSize={10}
+            pageSizeOptions={[10, 25, 50]}
+            emptyMessage="No sales deductions or consumption movements recorded in the last 7 days."
+            columns={[
+              { key: "itemName", header: "Item", sortValue: (v) => v.itemName, render: (v) => <strong>{v.itemName}</strong> },
+              { key: "theoretical", header: "Theoretical (POS)", sortValue: (v) => v.theoreticalUsage, render: (v) => `${v.theoreticalUsage} ${v.unitOfMeasure}` },
+              { key: "actual", header: "Actual (Ledger)", sortValue: (v) => v.actualUsage, render: (v) => `${v.actualUsage} ${v.unitOfMeasure}` },
+              {
+                key: "variance",
+                header: "Variance",
+                sortValue: (v) => v.varianceQty,
+                render: (v) => (
+                  <span style={{ color: v.varianceQty > 0 ? "var(--error)" : "var(--success)", fontWeight: 700 }}>
+                    {v.varianceQty > 0 ? `+${v.varianceQty}` : v.varianceQty} {v.unitOfMeasure}
+                  </span>
+                ),
+              },
+            ]}
+          />
+        </section>
       )}
     </div>
   );

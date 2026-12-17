@@ -12,7 +12,7 @@ export function PaymentAuditQueue({ initialPos }: { initialPos: any[] }) {
   
   // States for Auditor override
   const [verifiedBillAmount, setverifiedBillAmount] = useState<string>("");
-  const [cashierPaymentMethod, setCashierPaymentMethod] = useState<string>("cash");
+  const [cashierPaymentMethod, setCashierPaymentMethod] = useState<string>("petty_cash");
   const [auditNotes, setauditNotes] = useState<string>("");
   const [billFile, setBillFile] = useState<File | null>(null);
   const [showSellingTiers, setShowSellingTiers] = useState<boolean>(false);
@@ -352,10 +352,9 @@ export function PaymentAuditQueue({ initialPos }: { initialPos: any[] }) {
                           onChange={(e) => setCashierPaymentMethod(e.target.value)}
                           style={{ width: '100%', padding: '0.5rem', border: '1px solid #cbd5e1', borderRadius: '0.25rem', fontSize: '1rem', fontWeight: 'bold' }}
                         >
-                          <option value="cash">Cash</option>
-                          <option value="upi">UPI</option>
-                          <option value="bank_transfer">Bank Transfer</option>
-                          <option value="cheque">Cheque</option>
+                          <option value="petty_cash">Petty Cash</option>
+                          <option value="cash_in_hand">Cash in Hand</option>
+                          <option value="main_account">Main Account (Bank / UPI)</option>
                           <option value="credit">Credit / To Be Paid Later</option>
                         </select>
                       </div>
