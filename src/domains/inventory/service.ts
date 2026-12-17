@@ -309,6 +309,7 @@ export async function recordInventoryMovement(actor: Actor, input: RecordMovemen
   // Guard: only trackable, non-expense items can be posted to inventory_ledger
   const [viMeta] = await db
     .select({
+      isTrackable: items.isTrackable,
       isInventoryTracked: items.isInventoryTracked,
       itemType: items.itemType,
     })
@@ -317,7 +318,7 @@ export async function recordInventoryMovement(actor: Actor, input: RecordMovemen
     .where(eq(vendorItems.id, parsed.data.vendorItemId))
     .limit(1);
 
-  if (viMeta && (viMeta.isInventoryTracked === false || viMeta.itemType === "EXPENSE")) {
+  if (viMeta && (viMeta.isTrackable === false || viMeta.isInventoryTracked === false || viMeta.itemType === "EXPENSE")) {
     throw new InventoryServiceError("Non-trackable or expense items cannot be recorded in inventory", "INVALID_INPUT");
   }
 
@@ -555,6 +556,7 @@ export async function getInventoryDashboard(actor: Actor, scope: z.infer<typeof 
     eq(vendorItems.locationId, scope.locationId),
     eq(vendorItems.isActive, true),
     sql`(${items.isActive} IS NULL OR ${items.isActive} = true)`,
+    sql`(${items.isTrackable} IS NULL OR ${items.isTrackable} = true)`,
     sql`(${items.isInventoryTracked} IS NULL OR ${items.isInventoryTracked} = true)`,
     sql`(${items.itemType} IS NULL OR ${items.itemType} != 'EXPENSE')`
   ));

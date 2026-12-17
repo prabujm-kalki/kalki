@@ -53,20 +53,48 @@ export default function ItemsPage() {
       setLoading(false);
       return;
     }
+
+    const cacheKey = `kalki_items_cache_${selected.organizationId}_${selected.locationId}`;
+    let hasCached = false;
+    try {
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached) as ItemView[];
+        if (Array.isArray(parsed)) {
+          setItemsList(parsed);
+          setLoading(false);
+          hasCached = true;
+        }
+      }
+    } catch {
+      // Ignore storage/parse errors
+    }
+
+    if (!hasCached) {
+      setLoading(true);
+    }
+
     const params = new URLSearchParams({
       organizationId: selected.organizationId,
       locationId: selected.locationId,
+      compact: 'true',
     });
     apiGet<{ items: ItemView[] }>(`/api/items?${params.toString()}`)
       .then(res => {
-        setItemsList(res.items || []);
+        const freshItems = res.items || [];
+        setItemsList(freshItems);
         setLoading(false);
+        try {
+          sessionStorage.setItem(cacheKey, JSON.stringify(freshItems));
+        } catch {
+          // Ignore storage quota errors
+        }
       })
       .catch(err => {
         console.error(err);
         setLoading(false);
       });
-  }, [selected]);
+  }, [selected?.organizationId, selected?.locationId]);
 
   // Extract unique category names for filter dropdown
   const categoryOptions = useMemo(() => {

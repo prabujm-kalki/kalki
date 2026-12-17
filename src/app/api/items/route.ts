@@ -53,6 +53,7 @@ export async function GET(req: NextRequest) {
     const organizationId = searchParams.get('organizationId');
     const locationId = searchParams.get('locationId');
     const itemType = searchParams.get('itemType'); // 'RAW_MATERIAL', 'EXPENSE', 'MENU_ITEM', 'ALL'
+    const compact = searchParams.get('compact') === 'true';
     if (!organizationId || !locationId) {
       return NextResponse.json({ error: 'Missing organizationId or locationId' }, { status: 400 });
     }
@@ -67,7 +68,27 @@ export async function GET(req: NextRequest) {
       conditions.push(eq(items.itemType, itemType));
     }
 
-    const fetchedItems = await db.select({
+    const fetchedItems = compact
+      ? await db.select({
+          id: items.id,
+          nameEn: items.nameEn,
+          currentPrice: items.currentPrice,
+          unit: items.unit,
+          prepUnit: items.prepUnit,
+          prepUnitConversion: items.prepUnitConversion,
+          roundToWhole: items.roundToWhole,
+          isActive: items.isActive,
+          itemType: items.itemType,
+          categoryId: items.categoryId,
+          categoryName: itemCategories.name,
+          subcategoryName: itemSubcategories.name,
+        })
+          .from(items)
+          .leftJoin(itemCategories, eq(items.categoryId, itemCategories.id))
+          .leftJoin(itemSubcategories, eq(items.subcategoryId, itemSubcategories.id))
+          .where(and(...conditions))
+          .orderBy(desc(items.createdAt))
+      : await db.select({
       id: items.id,
       organizationId: items.organizationId,
       locationId: items.locationId,

@@ -214,7 +214,7 @@ export async function fetchEmployeePersonalPulse(params?: {
 
     const taskConditions = [
       eq(taskInstances.organizationId, organizationId),
-      eq(taskInstances.status, "pending")
+      inArray(taskInstances.status, ["pending", "in_progress", "completed"])
     ];
 
     if (userRoleIds.length > 0) {
@@ -261,7 +261,11 @@ export async function fetchEmployeePersonalPulse(params?: {
         id: instance.id,
         title: ctx.title || definition.title,
         priority: priorityMap[definition.priority] || "NORMAL",
-        status: (isOverdue ? "OVERDUE" : (instance.status as any)) || "PENDING",
+        status: (instance.status === "completed"
+          ? "COMPLETED"
+          : isOverdue
+            ? "OVERDUE"
+            : (instance.status?.toUpperCase() as any)) || "PENDING",
         dueAt: instance.dueAt ? instance.dueAt.toISOString() : null,
         dueText,
         actionUrl: ctx.actionUrl || (definition.contextTemplate as any)?.actionUrl || `/tasks`,

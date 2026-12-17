@@ -121,6 +121,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
           saturdaySurge: parsed.saturdaySurge?.toString() || '0',
           isActive: parsed.isActive,
           isTrackable: parsed.isTrackable,
+          isInventoryTracked: parsed.isTrackable,
           itemType: parsed.itemType || 'RAW_MATERIAL',
           categoryId: parsed.categoryId || null,
           subcategoryId: parsed.subcategoryId || null,
