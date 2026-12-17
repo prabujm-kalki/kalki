@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useSessionView } from "@/components/AppShell";
 import { StatusMessage } from "@/components/StatusMessage";
 import { apiGet, apiSend } from "@/lib/api";
+import { InventoryNav } from "./InventoryNav";
 
 type InventoryItemView = {
   id: string;
@@ -137,6 +138,19 @@ export function InventoryDashboard() {
 
   return (
     <div className="stack">
+      <InventoryNav
+        active={activeTab}
+        onSelect={(sec) => {
+          if (sec === "LEDGER" || sec === "ALERTS" || sec === "VARIANCE") {
+            setActiveTab(sec);
+          }
+        }}
+        counts={{
+          ledger: totalSkus,
+          alerts: alerts.length,
+          variance: variance.length,
+        }}
+      />
       <section className="panel">
         <div className="panel-header">
           <div>

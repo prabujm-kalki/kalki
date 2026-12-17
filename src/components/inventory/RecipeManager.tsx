@@ -5,6 +5,7 @@ import { useSessionView } from "@/components/AppShell";
 import { StatusMessage } from "@/components/StatusMessage";
 import { apiGet, apiSend } from "@/lib/api";
 import { convertQuantity } from "@/domains/inventory/uom";
+import { InventoryNav } from "./InventoryNav";
 
 type ItemOption = {
   id: string;
@@ -211,6 +212,7 @@ export function RecipeManager() {
 
   return (
     <div className="stack">
+      <InventoryNav active="RECIPES" />
       <section className="panel">
         <div className="panel-header">
           <div>
