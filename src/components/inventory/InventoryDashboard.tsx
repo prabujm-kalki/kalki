@@ -47,6 +47,9 @@ export function InventoryDashboard() {
   const [employees, setEmployees] = useState<{ requestKey: string; list: EmployeeView[] } | null>(null);
   const [alerts, setAlerts] = useState<LowStockAlertView[]>([]);
   const [variance, setVariance] = useState<VarianceRowView[]>([]);
+  const [activeTab, setActiveTab] = useState<"LEDGER" | "ALERTS" | "VARIANCE">("LEDGER");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "HEALTHY" | "LOW">("ALL");
   const [error, setError] = useState<{ requestKey: string; message: string } | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -115,13 +118,30 @@ export function InventoryDashboard() {
   if (error?.requestKey === requestKey) return <StatusMessage tone="error">{error.message}</StatusMessage>;
   if (!items || items.requestKey !== requestKey || !employees) return <StatusMessage tone="loading">Loading inventory ledger…</StatusMessage>;
 
+  const totalSkus = items.list.length;
+  const lowStockCount = items.list.filter(
+    (item) => item.minimumStock !== null && item.currentBalance <= parseFloat(item.minimumStock),
+  ).length;
+  const healthyCount = totalSkus - lowStockCount;
+
+  const filteredItems = items.list.filter((item) => {
+    const matchesSearch =
+      !searchQuery.trim() ||
+      item.itemName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      item.vendorName.toLowerCase().includes(searchQuery.toLowerCase());
+    const isLow = item.minimumStock !== null && item.currentBalance <= parseFloat(item.minimumStock);
+    const matchesStatus =
+      statusFilter === "ALL" || (statusFilter === "LOW" && isLow) || (statusFilter === "HEALTHY" && !isLow);
+    return matchesSearch && matchesStatus;
+  });
+
   return (
     <div className="stack">
       <section className="panel">
         <div className="panel-header">
           <div>
             <p className="muted">Inventory Management</p>
-            <h2>Current Stock Ledger</h2>
+            <h2>Inventory Control Center</h2>
             <p>{selected.organizationName} · {selected.locationName}</p>
           </div>
           <a
@@ -132,7 +152,37 @@ export function InventoryDashboard() {
             Manage Recipes / BOM
           </a>
         </div>
-        <p className="muted">View current stock balances and record physical movements (receipts, consumption, waste).</p>
+
+        <div className="grid" style={{ marginTop: "1rem" }}>
+          <div className="card" style={{ padding: "1rem", cursor: "pointer" }} onClick={() => { setActiveTab("LEDGER"); setStatusFilter("ALL"); }}>
+            <div className="muted" style={{ fontSize: "0.85rem" }}>Total Tracked SKUs</div>
+            <div style={{ fontSize: "1.5rem", fontWeight: "bold", marginTop: "0.25rem" }}>{totalSkus}</div>
+          </div>
+          <div className="card" style={{ padding: "1rem", cursor: "pointer" }} onClick={() => { setActiveTab("LEDGER"); setStatusFilter("HEALTHY"); }}>
+            <div className="muted" style={{ fontSize: "0.85rem" }}>Healthy Stock</div>
+            <div style={{ fontSize: "1.5rem", fontWeight: "bold", color: "var(--success)", marginTop: "0.25rem" }}>{healthyCount}</div>
+          </div>
+          <div className="card" style={{ padding: "1rem", cursor: "pointer" }} onClick={() => setActiveTab("ALERTS")}>
+            <div className="muted" style={{ fontSize: "0.85rem" }}>Low / Reorder Alerts</div>
+            <div style={{ fontSize: "1.5rem", fontWeight: "bold", color: alerts.length > 0 ? "var(--error)" : "var(--success)", marginTop: "0.25rem" }}>{alerts.length}</div>
+          </div>
+          <div className="card" style={{ padding: "1rem", cursor: "pointer" }} onClick={() => setActiveTab("VARIANCE")}>
+            <div className="muted" style={{ fontSize: "0.85rem" }}>7-Day Variance Items</div>
+            <div style={{ fontSize: "1.5rem", fontWeight: "bold", marginTop: "0.25rem" }}>{variance.length}</div>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", gap: "0.5rem", marginTop: "1.25rem", borderBottom: "1px solid var(--border)", paddingBottom: "0.75rem", flexWrap: "wrap" }}>
+          <button type="button" className={activeTab === "LEDGER" ? "" : "secondary-button"} onClick={() => setActiveTab("LEDGER")}>
+            Stock Ledger ({totalSkus})
+          </button>
+          <button type="button" className={activeTab === "ALERTS" ? "" : "secondary-button"} onClick={() => setActiveTab("ALERTS")}>
+            Low-Stock Alerts ({alerts.length})
+          </button>
+          <button type="button" className={activeTab === "VARIANCE" ? "" : "secondary-button"} onClick={() => setActiveTab("VARIANCE")}>
+            Variance &amp; COGS ({variance.length})
+          </button>
+        </div>
       </section>
 
       {selectedItem && (
@@ -187,52 +237,77 @@ export function InventoryDashboard() {
         </form>
       )}
 
-      {items.list.length === 0 ? (
-        <StatusMessage tone="empty">No predefined vendor items found for this location.</StatusMessage>
-      ) : (
-        <div style={{ overflowX: "auto" }}>
-          <table className="panel" style={{ width: "100%", textAlign: "left", borderCollapse: "collapse", padding: 0 }}>
-            <thead>
-              <tr style={{ borderBottom: "2px solid var(--border)" }}>
-                <th style={{ padding: "1rem" }}>Item Name</th>
-                <th style={{ padding: "1rem" }}>Vendor</th>
-                <th style={{ padding: "1rem" }}>Current Balance</th>
-                <th style={{ padding: "1rem" }}>Status</th>
-                <th style={{ padding: "1rem" }}>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.list.map((item) => {
-                const isLowStock = item.minimumStock !== null && item.currentBalance <= parseFloat(item.minimumStock);
-                return (
-                  <tr key={item.id} style={{ borderBottom: "1px solid var(--border)" }}>
-                    <td style={{ padding: "1rem" }}><strong>{item.itemName}</strong></td>
-                    <td style={{ padding: "1rem" }} className="muted">{item.vendorName}</td>
-                    <td style={{ padding: "1rem" }}>
-                      <strong>{item.currentBalance}</strong> {item.unitOfMeasure}
-                    </td>
-                    <td style={{ padding: "1rem" }}>
-                      {isLowStock ? <span style={{ color: "var(--error)", fontWeight: "bold" }}>Low Stock</span> : <span style={{ color: "var(--success)" }}>Healthy</span>}
-                    </td>
-                    <td style={{ padding: "1rem" }}>
-                      <button 
-                        type="button" 
-                        className="secondary-button" 
-                        onClick={() => setSelectedItem(item)}
-                        style={{ padding: "0.25rem 0.75rem", fontSize: "0.9rem" }}
-                      >
-                        Update
-                      </button>
-                    </td>
+      {activeTab === "LEDGER" && (
+        <section className="panel">
+          <div className="grid" style={{ marginBottom: "1rem", alignItems: "end" }}>
+            <label>
+              Search Item or Vendor
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search by name or vendor…"
+              />
+            </label>
+            <label>
+              Stock Status
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "ALL" | "HEALTHY" | "LOW")}>
+                <option value="ALL">All ({totalSkus})</option>
+                <option value="HEALTHY">Healthy ({healthyCount})</option>
+                <option value="LOW">Low Stock ({lowStockCount})</option>
+              </select>
+            </label>
+          </div>
+
+          {filteredItems.length === 0 ? (
+            <StatusMessage tone="empty">No inventory items match your filter.</StatusMessage>
+          ) : (
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", textAlign: "left", borderCollapse: "collapse" }}>
+                <thead>
+                  <tr style={{ borderBottom: "2px solid var(--border)" }}>
+                    <th style={{ padding: "1rem" }}>Item Name</th>
+                    <th style={{ padding: "1rem" }}>Vendor</th>
+                    <th style={{ padding: "1rem" }}>Current Balance</th>
+                    <th style={{ padding: "1rem" }}>Status</th>
+                    <th style={{ padding: "1rem" }}>Action</th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                </thead>
+                <tbody>
+                  {filteredItems.map((item) => {
+                    const isLowStock = item.minimumStock !== null && item.currentBalance <= parseFloat(item.minimumStock);
+                    return (
+                      <tr key={item.id} style={{ borderBottom: "1px solid var(--border)" }}>
+                        <td style={{ padding: "1rem" }}><strong>{item.itemName}</strong></td>
+                        <td style={{ padding: "1rem" }} className="muted">{item.vendorName}</td>
+                        <td style={{ padding: "1rem" }}>
+                          <strong>{item.currentBalance}</strong> {item.unitOfMeasure}
+                        </td>
+                        <td style={{ padding: "1rem" }}>
+                          {isLowStock ? <span style={{ color: "var(--error)", fontWeight: "bold" }}>Low Stock</span> : <span style={{ color: "var(--success)" }}>Healthy</span>}
+                        </td>
+                        <td style={{ padding: "1rem" }}>
+                          <button
+                            type="button"
+                            className="secondary-button"
+                            onClick={() => setSelectedItem(item)}
+                            style={{ padding: "0.25rem 0.75rem", fontSize: "0.9rem" }}
+                          >
+                            Update
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       )}
 
-      <section className="panel" style={{ borderLeft: alerts.length > 0 ? "4px solid var(--error)" : "4px solid var(--success)" }}>
+      {activeTab === "ALERTS" && (
+        <section className="panel" style={{ borderLeft: alerts.length > 0 ? "4px solid var(--error)" : "4px solid var(--success)" }}>
         <h3>Low-Stock &amp; Reorder Alerts ({alerts.length})</h3>
         <p className="muted">Items at or below minimum stock with suggested PO quantities.</p>
         {alerts.length === 0 ? (
@@ -267,8 +342,10 @@ export function InventoryDashboard() {
           </div>
         )}
       </section>
+      )}
 
-      <section className="panel">
+      {activeTab === "VARIANCE" && (
+        <section className="panel">
         <h3>Theoretical vs. Actual Usage Variance (Last 7 Days)</h3>
         <p className="muted">Compares POS/Recipe theoretical deductions against physical consumption &amp; waste.</p>
         {variance.length === 0 ? (
@@ -300,6 +377,7 @@ export function InventoryDashboard() {
           </div>
         )}
       </section>
+      )}
     </div>
   );
 }
