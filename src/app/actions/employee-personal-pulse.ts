@@ -234,7 +234,7 @@ export async function fetchEmployeePersonalPulse(params?: {
         definition: taskDefinitions,
       })
       .from(taskInstances)
-      .innerJoin(taskDefinitions, eq(taskInstances.definitionId, taskDefinitions.id))
+      .leftJoin(taskDefinitions, eq(taskInstances.definitionId, taskDefinitions.id))
       .where(and(...taskConditions))
       .orderBy(desc(taskInstances.createdAt))
       .limit(10);
@@ -259,8 +259,8 @@ export async function fetchEmployeePersonalPulse(params?: {
 
       return {
         id: instance.id,
-        title: ctx.title || definition.title,
-        priority: priorityMap[definition.priority] || "NORMAL",
+        title: ctx.title || definition?.title || "Task",
+        priority: (definition?.priority ? priorityMap[definition.priority] : undefined) || "NORMAL",
         status: (instance.status === "completed"
           ? "COMPLETED"
           : isOverdue
@@ -268,8 +268,8 @@ export async function fetchEmployeePersonalPulse(params?: {
             : (instance.status?.toUpperCase() as any)) || "PENDING",
         dueAt: instance.dueAt ? instance.dueAt.toISOString() : null,
         dueText,
-        actionUrl: ctx.actionUrl || (definition.contextTemplate as any)?.actionUrl || `/tasks`,
-        actionLabel: ctx.actionLabel || (definition.contextTemplate as any)?.actionLabel || "View Task",
+        actionUrl: ctx.actionUrl || (definition?.contextTemplate as any)?.actionUrl || `/tasks`,
+        actionLabel: ctx.actionLabel || (definition?.contextTemplate as any)?.actionLabel || "View Task",
       };
     });
 
