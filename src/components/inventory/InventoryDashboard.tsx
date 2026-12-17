@@ -20,10 +20,33 @@ type EmployeeView = {
   person: { displayName: string };
 };
 
+type LowStockAlertView = {
+  vendorItemId: string;
+  itemName: string;
+  vendorName: string;
+  unitOfMeasure: string;
+  currentBalance: number;
+  minimumStock: number;
+  suggestedOrderQty: number;
+  estimatedCost: number | null;
+  severity: "OUT_OF_STOCK" | "LOW_STOCK";
+};
+
+type VarianceRowView = {
+  vendorItemId: string;
+  itemName: string;
+  unitOfMeasure: string;
+  theoreticalUsage: number;
+  actualUsage: number;
+  varianceQty: number;
+};
+
 export function InventoryDashboard() {
   const { selected } = useSessionView();
   const [items, setItems] = useState<{ requestKey: string; list: InventoryItemView[] } | null>(null);
   const [employees, setEmployees] = useState<{ requestKey: string; list: EmployeeView[] } | null>(null);
+  const [alerts, setAlerts] = useState<LowStockAlertView[]>([]);
+  const [variance, setVariance] = useState<VarianceRowView[]>([]);
   const [error, setError] = useState<{ requestKey: string; message: string } | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -43,12 +66,16 @@ export function InventoryDashboard() {
     
     Promise.all([
       apiGet<{ items: InventoryItemView[] }>(`/api/inventory-ledger?${query.toString()}`),
-      apiGet<{ employees: EmployeeView[] }>(`/api/employees?${query.toString()}`)
-    ]).then(([ledgerPayload, employeesPayload]) => {
+      apiGet<{ employees: EmployeeView[] }>(`/api/employees?${query.toString()}`),
+      apiGet<{ alerts: LowStockAlertView[] }>(`/api/inventory/alerts?${query.toString()}`).catch(() => ({ alerts: [] })),
+      apiGet<{ report: VarianceRowView[] }>(`/api/inventory/variance?${query.toString()}`).catch(() => ({ report: [] })),
+    ]).then(([ledgerPayload, employeesPayload, alertsPayload, variancePayload]) => {
       if (cancelled) return;
       setError(null);
       setItems({ requestKey, list: ledgerPayload.items });
       setEmployees({ requestKey, list: employeesPayload.employees });
+      setAlerts(alertsPayload.alerts ?? []);
+      setVariance(variancePayload.report ?? []);
     }).catch((caught) => {
       if (!cancelled) setError({ requestKey, message: caught instanceof Error ? caught.message : "Unable to load inventory" });
     });
@@ -97,6 +124,9 @@ export function InventoryDashboard() {
             <h2>Current Stock Ledger</h2>
             <p>{selected.organizationName} · {selected.locationName}</p>
           </div>
+          <a href="/inventory/recipes" className="btn-secondary" style={{ textDecoration: "none" }}>
+            Manage Recipes / BOM
+          </a>
         </div>
         <p className="muted">View current stock balances and record physical movements (receipts, consumption, waste).</p>
       </section>
@@ -196,6 +226,71 @@ export function InventoryDashboard() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {alerts.length > 0 && (
+        <section className="panel" style={{ borderLeft: "4px solid var(--error)" }}>
+          <h3>Low-Stock &amp; Reorder Alerts ({alerts.length})</h3>
+          <p className="muted">Items at or below minimum stock with suggested PO quantities.</p>
+          <div style={{ overflowX: "auto", marginTop: "0.75rem" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+              <thead>
+                <tr style={{ borderBottom: "2px solid var(--border)" }}>
+                  <th style={{ padding: "0.75rem" }}>Item</th>
+                  <th style={{ padding: "0.75rem" }}>Vendor</th>
+                  <th style={{ padding: "0.75rem" }}>Balance / Min</th>
+                  <th style={{ padding: "0.75rem" }}>Suggested PO</th>
+                  <th style={{ padding: "0.75rem" }}>Severity</th>
+                </tr>
+              </thead>
+              <tbody>
+                {alerts.map((a) => (
+                  <tr key={a.vendorItemId} style={{ borderBottom: "1px solid var(--border)" }}>
+                    <td style={{ padding: "0.75rem" }}><strong>{a.itemName}</strong></td>
+                    <td style={{ padding: "0.75rem" }} className="muted">{a.vendorName}</td>
+                    <td style={{ padding: "0.75rem" }}>{a.currentBalance} / {a.minimumStock} {a.unitOfMeasure}</td>
+                    <td style={{ padding: "0.75rem" }}>
+                      <strong>{a.suggestedOrderQty} {a.unitOfMeasure}</strong>
+                      {a.estimatedCost !== null ? ` (~₹${a.estimatedCost})` : ""}
+                    </td>
+                    <td style={{ padding: "0.75rem", color: "var(--error)", fontWeight: "bold" }}>{a.severity}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {variance.length > 0 && (
+        <section className="panel">
+          <h3>Theoretical vs. Actual Usage Variance (Last 7 Days)</h3>
+          <p className="muted">Compares POS/Recipe theoretical deductions against physical consumption &amp; waste.</p>
+          <div style={{ overflowX: "auto", marginTop: "0.75rem" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+              <thead>
+                <tr style={{ borderBottom: "2px solid var(--border)" }}>
+                  <th style={{ padding: "0.75rem" }}>Item</th>
+                  <th style={{ padding: "0.75rem" }}>Theoretical (POS)</th>
+                  <th style={{ padding: "0.75rem" }}>Actual (Ledger)</th>
+                  <th style={{ padding: "0.75rem" }}>Variance</th>
+                </tr>
+              </thead>
+              <tbody>
+                {variance.map((v) => (
+                  <tr key={v.vendorItemId} style={{ borderBottom: "1px solid var(--border)" }}>
+                    <td style={{ padding: "0.75rem" }}><strong>{v.itemName}</strong></td>
+                    <td style={{ padding: "0.75rem" }}>{v.theoreticalUsage} {v.unitOfMeasure}</td>
+                    <td style={{ padding: "0.75rem" }}>{v.actualUsage} {v.unitOfMeasure}</td>
+                    <td style={{ padding: "0.75rem", color: v.varianceQty > 0 ? "var(--error)" : "var(--success)", fontWeight: "bold" }}>
+                      {v.varianceQty > 0 ? `+${v.varianceQty}` : v.varianceQty} {v.unitOfMeasure}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
     </div>
   );

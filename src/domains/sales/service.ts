@@ -1,4 +1,5 @@
 import { db } from "@/db";
+import { deductInventoryForSaleLines } from "@/domains/inventory/recipe-deduction.service";
 import {
   salesImportBatches,
   salesTransactions,
@@ -186,6 +187,22 @@ export async function processTMBillExcelUpload(
             lineTotal: String(i.lineTotal),
           }))
         );
+
+        try {
+          await deductInventoryForSaleLines({
+            organizationId,
+            locationId,
+            referenceId: bill.id,
+            notesPrefix: "TMBill Excel Import",
+            lines: bill.items.map((i: any) => ({
+              itemId: i.itemId ?? null,
+              itemName: i.itemName,
+              quantity: Number(i.quantity) || 0,
+            })),
+          });
+        } catch (deductErr) {
+          console.error("Inventory deduction warning for bill", bill.id, deductErr);
+        }
       }
     }
 

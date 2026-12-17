@@ -1653,6 +1653,8 @@ export const inventoryEventTypes = [
   "TRANSFER_OUT",
   "TRANSFER_IN",
   "ADJUSTMENT",
+  "SALE_DEDUCTION",
+  "SALE_REVERSAL",
 ] as const;
 
 export const inventoryLedger = pgTable(
@@ -1689,6 +1691,59 @@ export const inventoryLedger = pgTable(
       table.locationId,
     ),
     index("inventory_ledger_item_idx").on(table.vendorItemId),
+  ],
+);
+
+export const itemRecipes = pgTable(
+  "item_recipes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    locationId: uuid("location_id").notNull(),
+    sellableItemId: uuid("sellable_item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    name: text("name").notNull().default("Standard Recipe"),
+    yieldQuantity: numeric("yield_quantity").notNull().default("1"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.organizationId, table.locationId],
+      foreignColumns: [locations.organizationId, locations.id],
+      name: "item_recipes_organization_location_fk",
+    }),
+    index("item_recipes_sellable_item_idx").on(table.sellableItemId),
+  ],
+);
+
+export const itemRecipeLines = pgTable(
+  "item_recipe_lines",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    recipeId: uuid("recipe_id")
+      .notNull()
+      .references(() => itemRecipes.id, { onDelete: "cascade" }),
+    ingredientItemId: uuid("ingredient_item_id")
+      .notNull()
+      .references(() => items.id),
+    vendorItemId: uuid("vendor_item_id").references(() => vendorItems.id),
+    quantity: numeric("quantity").notNull(),
+    unit: text("unit").notNull(),
+    wastagePercent: numeric("wastage_percent").notNull().default("0"),
+    notes: text("notes"),
+  },
+  (table) => [
+    index("item_recipe_lines_recipe_idx").on(table.recipeId),
+    index("item_recipe_lines_ingredient_idx").on(table.ingredientItemId),
   ],
 );
 
