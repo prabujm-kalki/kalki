@@ -72,6 +72,21 @@ export default function PurchaseDashboardPage() {
   const [spotAuditList, setSpotAuditList] = useState<any[]>([]);
   const [trendRange, setTrendRange] = useState<"3M" | "6M" | "12M">("6M");
   const { selected, session } = useSessionView();
+
+  useEffect(() => {
+    if (!session || !selected) return;
+    const perms = selected.permissions || [];
+    const canViewDashboard =
+      session.isOwner ||
+      perms.includes("*") ||
+      perms.includes("purchasing.dashboard:read");
+    if (!canViewDashboard) {
+      const qs = new URLSearchParams();
+      if (selected.organizationId) qs.set("organizationId", selected.organizationId);
+      if (selected.locationId) qs.set("locationId", selected.locationId);
+      window.location.replace(`/purchasing/eod-stock-close?${qs.toString()}`);
+    }
+  }, [session, selected]);
   const [isQuickPurchaseOpen, setIsQuickPurchaseOpen] = useState<boolean>(false);
   const [rangePreset, setRangePreset] = useState<string>("this_month");
   const [customFrom, setCustomFrom] = useState<string>("");

@@ -321,6 +321,15 @@ export async function fetchEmployeePersonalPulse(params?: {
         NORMAL: "NORMAL"
       };
 
+      let actionUrl = ctx.actionUrl || (definition?.contextTemplate as any)?.actionUrl || `/tasks`;
+      if (
+        ctx.vendorId &&
+        (actionUrl.includes("/purchasing/purchase-orders/create") ||
+          actionUrl.includes("/purchasing/stock-assessment"))
+      ) {
+        actionUrl = `/purchasing/eod-stock-close?vendorId=${ctx.vendorId}&taskId=${instance.id}`;
+      }
+
       return {
         id: instance.id,
         title: ctx.title || definition?.title || "Task",
@@ -332,7 +341,7 @@ export async function fetchEmployeePersonalPulse(params?: {
             : (instance.status?.toUpperCase() as any)) || "PENDING",
         dueAt: instance.dueAt ? instance.dueAt.toISOString() : null,
         dueText,
-        actionUrl: ctx.actionUrl || (definition?.contextTemplate as any)?.actionUrl || `/tasks`,
+        actionUrl,
         actionLabel: ctx.actionLabel || (definition?.contextTemplate as any)?.actionLabel || "View Task",
       };
     });
