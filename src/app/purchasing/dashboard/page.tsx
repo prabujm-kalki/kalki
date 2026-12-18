@@ -74,21 +74,6 @@ export default function PurchaseDashboardPage() {
   const { selected, session } = useSessionView();
 
   useEffect(() => {
-    if (typeof window === "undefined" || recentPurchases.length === 0) return;
-    const params = new URLSearchParams(window.location.search);
-    const reviewPoId = params.get("reviewPoId");
-    if (reviewPoId) {
-      const target = recentPurchases.find((p) => p.id === reviewPoId);
-      if (target) {
-        openApprovalModal(target.id, target.poNumber, target.publicToken);
-        params.delete("reviewPoId");
-        const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`;
-        window.history.replaceState({}, "", nextUrl);
-      }
-    }
-  }, [recentPurchases]);
-
-  useEffect(() => {
     if (!session || !selected) return;
     const perms = selected.permissions || [];
     const canViewDashboard =
@@ -548,6 +533,15 @@ export default function PurchaseDashboardPage() {
               el.scrollIntoView({ behavior: "smooth", block: "start" });
             }
           }, 150);
+        }
+
+        // Check if navigated with reviewPoId
+        const reviewPoId = params.get("reviewPoId");
+        if (reviewPoId && res.data.recentPurchases) {
+          const targetPo = res.data.recentPurchases.find((p: RecentPurchaseItem) => p.id === reviewPoId);
+          if (targetPo) {
+            openApprovalModal(targetPo.id, targetPo.poNumber, targetPo.publicToken);
+          }
         }
 
         // Check if navigated with receivePoId
