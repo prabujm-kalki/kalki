@@ -247,7 +247,24 @@ export async function fetchEmployeePersonalPulse(params?: {
 
       let dueText: string | null = null;
       if (instance.dueAt) {
-        dueText = formatTimeIST(instance.dueAt);
+        const timeStr = formatTimeIST(instance.dueAt);
+        const dueDateIST = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(instance.dueAt));
+        const todayIST = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(now));
+        const yesterdayIST = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(
+          new Date(now - 24 * 60 * 60 * 1000)
+        );
+        if (dueDateIST === todayIST) {
+          dueText = timeStr;
+        } else if (dueDateIST === yesterdayIST) {
+          dueText = `Yesterday, ${timeStr}`;
+        } else {
+          const shortDate = new Intl.DateTimeFormat("en-IN", {
+            timeZone: "Asia/Kolkata",
+            day: "2-digit",
+            month: "short",
+          }).format(new Date(instance.dueAt));
+          dueText = `${shortDate}, ${timeStr}`;
+        }
       }
 
       const priorityMap: Record<string, "HIGH" | "MEDIUM" | "LOW" | "NORMAL"> = {

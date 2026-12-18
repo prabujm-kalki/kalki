@@ -61,13 +61,14 @@ function isScheduleDueToday(frequencyRule: string, reminderTime: string, ist: { 
 export async function fetchEodStockCloseData(params: {
   organizationId: string;
   locationId: string;
+  vendorId?: string | null;
 }) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) {
     throw new Error("Unauthorized");
   }
 
-  const { organizationId, locationId } = params;
+  const { organizationId, locationId, vendorId } = params;
 
   // Current time in IST (Asia/Kolkata)
   const istNow = getIstDayAndMinutes();
@@ -167,6 +168,7 @@ export async function fetchEodStockCloseData(params: {
     null;
 
   const dueSchedules = activeSchedules.filter((s) =>
+    (vendorId && s.vendorId === vendorId) ||
     isScheduleDueToday(s.frequencyRule, s.reminderTime, istNow)
   );
 

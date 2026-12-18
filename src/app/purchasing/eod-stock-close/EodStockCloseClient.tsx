@@ -64,7 +64,11 @@ export function EodStockCloseClient({
   const loadData = async () => {
     setLoading(true);
     try {
-      const data = await fetchEodStockCloseData({ organizationId, locationId });
+      const data = await fetchEodStockCloseData({
+        organizationId,
+        locationId,
+        vendorId: searchParams.get("vendorId"),
+      });
       setScheduleGroups(data.scheduleGroups || []);
       setScheduleDriven(Boolean(data.scheduleDriven));
       setEmployees(data.employees);
