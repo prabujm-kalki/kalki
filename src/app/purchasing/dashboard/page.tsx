@@ -198,6 +198,13 @@ export default function PurchaseDashboardPage() {
         const phoneDigits = vendorPhoneRaw.replace(/\D/g, "");
 
         setReviewingPo(null);
+        if (typeof window !== "undefined") {
+          const url = new URL(window.location.href);
+          if (url.searchParams.has("reviewPoId")) {
+            url.searchParams.delete("reviewPoId");
+            window.history.replaceState({}, "", url.toString());
+          }
+        }
 
         if (action === "accept" && approvedPo?.publicToken) {
           const resolvedPolicy = resolveWhatsappPreferences({
