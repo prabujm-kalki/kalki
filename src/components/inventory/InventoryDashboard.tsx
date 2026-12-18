@@ -256,106 +256,131 @@ export function InventoryDashboard() {
           variance: variance.length,
         }}
       />
-      <section className="panel">
-        <div className="panel-header" style={{ alignItems: "center" }}>
-          <div>
-            <h2 style={{ margin: 0 }}>Dashboard Overview</h2>
-            <p className="muted" style={{ marginTop: "0.25rem" }}>
-              Real-time kitchen inventory, food cost analytics, and stock alerts.
-            </p>
+      <section className="panel" style={{ padding: "0.75rem 1rem" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", marginBottom: "0.65rem", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: "0.65rem" }}>
+            <h2 style={{ margin: 0, fontSize: "1rem", fontWeight: 700, letterSpacing: "-0.01em" }}>Inventory Overview</h2>
+            <span className="muted" style={{ fontSize: "0.78rem" }}>Real-time stock, alerts &amp; food cost</span>
           </div>
           <div
             style={{
               display: "inline-flex",
               alignItems: "center",
-              gap: "0.5rem",
-              padding: "0.4rem 0.9rem",
+              gap: "0.4rem",
+              padding: "0.22rem 0.65rem",
               borderRadius: "999px",
               background: "#ecfdf5",
               border: "1px solid #a7f3d0",
               color: "#065f46",
-              fontSize: "0.85rem",
+              fontSize: "0.75rem",
               fontWeight: 600,
             }}
           >
-            <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#10b981" }} />
-            Live Sync · {selected.organizationName} - {selected.locationName}
+            <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#10b981" }} />
+            Live · {selected.locationName}
           </div>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1rem", marginTop: "1.25rem" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "0.65rem" }}>
           <div
             onClick={() => { setActiveTab("LEDGER"); setStatusFilter("ALL"); }}
             style={{
-              padding: "1.25rem",
-              borderRadius: "12px",
-              border: "1px solid var(--border, #e5e7eb)",
+              padding: "0.6rem 0.85rem",
+              borderRadius: "8px",
+              border: "1px solid #e2e8f0",
               background: "#fff",
               cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.5rem",
+              boxShadow: "0 1px 2px rgba(15, 23, 42, 0.03)",
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span className="muted" style={{ fontSize: "0.75rem", fontWeight: 700, letterSpacing: "0.05em" }}>TOTAL TRACKED SKUS</span>
-              <span style={{ padding: "0.35rem 0.55rem", borderRadius: "8px", background: "#ecfdf5", color: "#059669", fontWeight: 700 }}>📦</span>
+            <div>
+              <div className="muted" style={{ fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase" }}>Tracked SKUs</div>
+              <div style={{ display: "flex", alignItems: "baseline", gap: "0.45rem", marginTop: "0.15rem" }}>
+                <span style={{ fontSize: "1.25rem", fontWeight: 800, lineHeight: 1.1 }}>{totalSkus}</span>
+                <span style={{ fontSize: "0.72rem", color: "#059669", fontWeight: 600 }}>{healthyCount} healthy</span>
+              </div>
             </div>
-            <div style={{ fontSize: "1.75rem", fontWeight: 800, marginTop: "0.5rem" }}>{totalSkus}</div>
-            <div style={{ fontSize: "0.8rem", color: "#059669", marginTop: "0.35rem" }}>↗ {healthyCount} healthy SKUs</div>
+            <span style={{ width: "28px", height: "28px", display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: "6px", background: "#ecfdf5", color: "#059669", fontSize: "0.85rem" }}>📦</span>
           </div>
 
           <div
             onClick={() => { setActiveTab("ALERTS"); }}
             style={{
-              padding: "1.25rem",
-              borderRadius: "12px",
-              border: "1px solid var(--border, #e5e7eb)",
+              padding: "0.6rem 0.85rem",
+              borderRadius: "8px",
+              border: "1px solid #e2e8f0",
               background: "#fff",
               cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.5rem",
+              boxShadow: "0 1px 2px rgba(15, 23, 42, 0.03)",
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span className="muted" style={{ fontSize: "0.75rem", fontWeight: 700, letterSpacing: "0.05em" }}>ITEMS BELOW PAR</span>
-              <span style={{ padding: "0.35rem 0.55rem", borderRadius: "8px", background: "#fffbeb", color: "#d97706", fontWeight: 700 }}>⚠</span>
+            <div>
+              <div className="muted" style={{ fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase" }}>Below Par</div>
+              <div style={{ display: "flex", alignItems: "baseline", gap: "0.45rem", marginTop: "0.15rem" }}>
+                <span style={{ fontSize: "1.25rem", fontWeight: 800, lineHeight: 1.1, color: alerts.length > 0 ? "#d97706" : "inherit" }}>{alerts.length}</span>
+                <span className="muted" style={{ fontSize: "0.72rem" }}>Reorder alerts →</span>
+              </div>
             </div>
-            <div style={{ fontSize: "1.75rem", fontWeight: 800, marginTop: "0.5rem", color: alerts.length > 0 ? "#d97706" : "inherit" }}>{alerts.length}</div>
-            <div className="muted" style={{ fontSize: "0.8rem", marginTop: "0.35rem" }}>Click to view reorder alerts →</div>
+            <span style={{ width: "28px", height: "28px", display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: "6px", background: "#fffbeb", color: "#d97706", fontSize: "0.85rem", fontWeight: 700 }}>⚠</span>
           </div>
 
           <div
             onClick={() => { setActiveTab("VARIANCE"); }}
             style={{
-              padding: "1.25rem",
-              borderRadius: "12px",
-              border: "1px solid var(--border, #e5e7eb)",
+              padding: "0.6rem 0.85rem",
+              borderRadius: "8px",
+              border: "1px solid #e2e8f0",
               background: "#fff",
               cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.5rem",
+              boxShadow: "0 1px 2px rgba(15, 23, 42, 0.03)",
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span className="muted" style={{ fontSize: "0.75rem", fontWeight: 700, letterSpacing: "0.05em" }}>7-DAY VARIANCE ITEMS</span>
-              <span style={{ padding: "0.35rem 0.55rem", borderRadius: "8px", background: "#fef2f2", color: "#dc2626", fontWeight: 700 }}>🔥</span>
+            <div>
+              <div className="muted" style={{ fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase" }}>7-Day Variance</div>
+              <div style={{ display: "flex", alignItems: "baseline", gap: "0.45rem", marginTop: "0.15rem" }}>
+                <span style={{ fontSize: "1.25rem", fontWeight: 800, lineHeight: 1.1 }}>{variance.length}</span>
+                <span style={{ fontSize: "0.72rem", color: "#dc2626", fontWeight: 500 }}>Theo. vs actual</span>
+              </div>
             </div>
-            <div style={{ fontSize: "1.75rem", fontWeight: 800, marginTop: "0.5rem" }}>{variance.length}</div>
-            <div style={{ fontSize: "0.8rem", color: "#dc2626", marginTop: "0.35rem" }}>Theoretical vs. actual usage</div>
+            <span style={{ width: "28px", height: "28px", display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: "6px", background: "#fef2f2", color: "#dc2626", fontSize: "0.85rem" }}>🔥</span>
           </div>
 
           <a
             href={`/inventory/recipes?organizationId=${selected.organizationId}&locationId=${selected.locationId}`}
             style={{
-              padding: "1.25rem",
-              borderRadius: "12px",
-              border: "1px solid var(--border, #e5e7eb)",
+              padding: "0.6rem 0.85rem",
+              borderRadius: "8px",
+              border: "1px solid #e2e8f0",
               background: "#fff",
               textDecoration: "none",
               color: "inherit",
-              display: "block",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.5rem",
+              boxShadow: "0 1px 2px rgba(15, 23, 42, 0.03)",
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span className="muted" style={{ fontSize: "0.75rem", fontWeight: 700, letterSpacing: "0.05em" }}>RECIPE / BOM</span>
-              <span style={{ padding: "0.35rem 0.55rem", borderRadius: "8px", background: "#eff6ff", color: "#2563eb", fontWeight: 700 }}>%</span>
+            <div>
+              <div className="muted" style={{ fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase" }}>Recipe / BOM</div>
+              <div style={{ display: "flex", alignItems: "baseline", gap: "0.45rem", marginTop: "0.15rem" }}>
+                <span style={{ fontSize: "1.05rem", fontWeight: 800, lineHeight: 1.1 }}>Costing</span>
+                <span style={{ fontSize: "0.72rem", color: "#2563eb", fontWeight: 600 }}>Configure →</span>
+              </div>
             </div>
-            <div style={{ fontSize: "1.25rem", fontWeight: 800, marginTop: "0.65rem" }}>Costing &amp; BOM</div>
-            <div style={{ fontSize: "0.8rem", color: "#2563eb", marginTop: "0.45rem" }}>Configure menu recipes →</div>
+            <span style={{ width: "28px", height: "28px", display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: "6px", background: "#eff6ff", color: "#2563eb", fontSize: "0.85rem", fontWeight: 700 }}>%</span>
           </a>
         </div>
       </section>
