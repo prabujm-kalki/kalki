@@ -553,7 +553,7 @@ export async function getLatestEodClosingStockForSchedule(params: {
   const { organizationId, locationId, scheduleId } = params;
   const conditions = [
     eq(taskInstances.organizationId, organizationId),
-    inArray(taskInstances.status, ["pending", "in_progress"]),
+    inArray(taskInstances.status, ["pending", "in_progress", "completed"]),
     sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
     sql`${taskInstances.contextData}->'closingStockEntries' IS NOT NULL`,
   ];
