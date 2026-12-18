@@ -1780,9 +1780,9 @@ export default function PurchaseDashboardPage() {
                             )}
 
                             {/* Audited Routine: Direct Place PO Button */}
-                            {po.status === "Audited" && po.vendorId && (
+                            {po.status === "AUDITED" && (
                               <Link
-                                href={`/purchasing/purchase-orders/create?vendorId=${po.vendorId}${selected?.organizationId ? `&organizationId=${selected.organizationId}` : ""}${selected?.locationId ? `&locationId=${selected.locationId}` : ""}`}
+                                href={po.actionUrl || `/purchasing/purchase-orders/create${selected?.organizationId ? `?organizationId=${selected.organizationId}` : ""}${selected?.locationId ? `${selected?.organizationId ? "&" : "?"}locationId=${selected.locationId}` : ""}`}
                                 style={{
                                   display: "inline-flex",
                                   alignItems: "center",
