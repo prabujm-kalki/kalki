@@ -214,7 +214,6 @@ export async function fetchEmployeePersonalPulse(params?: {
 
     // Expand userRoleIds to any duplicate role records with the exact same name in this organization
     let expandedRoleIds = [...userRoleIds];
-    let isSupervisor = false;
     if (userRoleIds.length > 0) {
       const { businessRoles } = await import("@/db/schema");
       const assignedRoleRows = await db
@@ -222,7 +221,6 @@ export async function fetchEmployeePersonalPulse(params?: {
         .from(businessRoles)
         .where(inArray(businessRoles.id, userRoleIds));
       const roleNames = [...new Set(assignedRoleRows.map(r => r.name).filter(Boolean))];
-      isSupervisor = roleNames.some(n => n.toLowerCase().includes("supervisor"));
       if (roleNames.length > 0) {
         const matchingRoles = await db
           .select({ id: businessRoles.id })
@@ -244,15 +242,13 @@ export async function fetchEmployeePersonalPulse(params?: {
 
     if (expandedRoleIds.length > 0) {
       const { sql } = await import("drizzle-orm");
-      const roleOrUserMatchers = [
-        eq(taskInstances.assignedUserId, session.user.id),
-        inArray(taskInstances.assignedRoleId, expandedRoleIds),
-        inArray(sql`${taskInstances.contextData}->>'initialRoleId'`, expandedRoleIds),
-      ];
-      if (isSupervisor) {
-        roleOrUserMatchers.push(sql`${taskInstances.contextData}->>'taskType' = 'po_placed'`);
-      }
-      taskConditions.push(or(...roleOrUserMatchers)!);
+      taskConditions.push(
+        or(
+          eq(taskInstances.assignedUserId, session.user.id),
+          inArray(taskInstances.assignedRoleId, expandedRoleIds),
+          inArray(sql`${taskInstances.contextData}->>'initialRoleId'`, expandedRoleIds)
+        )!
+      );
     } else {
       taskConditions.push(eq(taskInstances.assignedUserId, session.user.id));
     }
