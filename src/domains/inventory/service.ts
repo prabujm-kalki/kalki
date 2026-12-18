@@ -694,7 +694,9 @@ export async function createPurchaseOrder(actor: Actor, input: CreatePOInput) {
         }
       }
 
-      const autoApprove = Boolean((actor as { isOwner?: boolean }).isOwner) || !reviewRoleId;
+      const actorPerms = (actor as { permissions?: string[] }).permissions || [];
+      const canSelfApprove = actorPerms.includes("*") || actorPerms.includes("purchasing.po:approve");
+      const autoApprove = Boolean((actor as { isOwner?: boolean }).isOwner) || !reviewRoleId || canSelfApprove || (Boolean(reviewRoleId) && reviewRoleId === processOwnerRoleId);
 
       [po] = await tx.insert(purchaseOrders).values({
         organizationId,
