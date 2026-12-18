@@ -148,10 +148,17 @@ export async function generateRoutinePurchaseTasks() {
       const matchedPending = pendingTasks.find(t => (t.contextData as any)?.scheduleId === schedule.id);
 
       if (matchedPending) {
-        // Do not generate a new task for this cycle because the previous is still pending.
-        // We let the central Task Engine (sweeper) handle all escalations based on the configured policy.
-        console.warn(`Schedule ${schedule.id} cycle skipped. Task ${matchedPending.id} is still pending.`);
-        return;
+        if (new Date(matchedPending.createdAt) < startOfToday) {
+          // Auto-close stale pending task from a previous day as missed so today's cycle can run cleanly
+          await tx
+            .update(taskInstances)
+            .set({ status: "missed", updatedAt: now })
+            .where(eq(taskInstances.id, matchedPending.id));
+        } else {
+          // Same-day pending task already exists
+          console.warn(`Schedule ${schedule.id} cycle skipped. Task ${matchedPending.id} is still pending.`);
+          return;
+        }
       }
 
       await tx.insert(taskInstances).values({

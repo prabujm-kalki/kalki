@@ -241,10 +241,12 @@ export async function fetchEmployeePersonalPulse(params?: {
     ];
 
     if (expandedRoleIds.length > 0) {
+      const { sql } = await import("drizzle-orm");
       taskConditions.push(
         or(
           eq(taskInstances.assignedUserId, session.user.id),
-          inArray(taskInstances.assignedRoleId, expandedRoleIds)
+          inArray(taskInstances.assignedRoleId, expandedRoleIds),
+          inArray(sql`${taskInstances.contextData}->>'initialRoleId'`, expandedRoleIds)
         )!
       );
     } else {

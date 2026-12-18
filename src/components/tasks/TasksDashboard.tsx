@@ -247,25 +247,6 @@ export function TasksDashboard() {
     }
   };
 
-  const handleReturnTask = async (taskId: string) => {
-    if (!selected) return;
-    try {
-      const res = await fetch(`/api/tasks/${taskId}/return`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reason: "Returned to process owner by auditor" }),
-      });
-      if (res.ok) {
-        fetchTasks();
-      } else {
-        const error = await res.json();
-        alert(error.error || "Failed to return task");
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
   // Active Pending Tasks
   const activeTasks = tasks.filter((t) => t.status === "pending" || t.status === "in_progress");
 
@@ -509,16 +490,6 @@ export function TasksDashboard() {
                       </td>
                       <td style={{ textAlign: "right" }}>
                         <div style={{ display: "flex", gap: "6px", justifyContent: "flex-end", alignItems: "center" }}>
-                          {t.escalationLevel > 0 && (
-                            <button
-                              className="kalki-button kalki-button--sm"
-                              style={{ borderColor: "#fca5a5", color: "#dc2626" }}
-                              onClick={() => handleReturnTask(t.id)}
-                            >
-                              Return
-                            </button>
-                          )}
-
                           {hasChecklist ? (
                             <button
                               className="kalki-button kalki-button--sm kalki-button--primary"
