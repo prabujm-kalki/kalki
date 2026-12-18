@@ -39,6 +39,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       return NextResponse.json({ error: "Unauthorized access to PO" }, { status: 403 });
     }
 
+    const isPendingReview = po.status === "pending_approval" || po.status === "pending_review" || po.status === "draft";
     const lines = await db
       .select({
         line: purchaseOrderLines,
@@ -47,10 +48,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       .from(purchaseOrderLines)
       .innerJoin(items, eq(purchaseOrderLines.itemId, items.id))
       .where(
-        and(
-          eq(purchaseOrderLines.poId, id),
-          sql`CAST(${purchaseOrderLines.orderedQuantity} AS NUMERIC) > 0`
-        )
+        isPendingReview
+          ? eq(purchaseOrderLines.poId, id)
+          : and(
+              eq(purchaseOrderLines.poId, id),
+              sql`CAST(${purchaseOrderLines.orderedQuantity} AS NUMERIC) > 0`
+            )
       );
 
     return NextResponse.json({
