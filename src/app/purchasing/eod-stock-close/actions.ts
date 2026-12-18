@@ -169,10 +169,19 @@ export async function fetchEodStockCloseData(params: {
     poTasks[0] ||
     null;
 
+  const completedTodayScheduleIds = new Set(
+    eodTasks
+      .filter((t) => t.status === "completed" && t.completedAt && new Date(t.completedAt) >= startOfTodayIst)
+      .map((t) => (t.contextData as any)?.scheduleId)
+      .filter(Boolean)
+  );
+
   const dueSchedules = vendorId
     ? activeSchedules.filter((s) => s.vendorId === vendorId)
-    : activeSchedules.filter((s) =>
-        isScheduleDueToday(s.frequencyRule, s.reminderTime, istNow)
+    : activeSchedules.filter(
+        (s) =>
+          !completedTodayScheduleIds.has(s.id) &&
+          isScheduleDueToday(s.frequencyRule, s.reminderTime, istNow)
       );
 
   type ScheduleGroup = {
