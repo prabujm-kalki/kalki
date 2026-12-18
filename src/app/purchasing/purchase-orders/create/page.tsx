@@ -28,6 +28,7 @@ export default function CreatePOPage() {
   
   const scheduleId = searchParams.get('scheduleId');
   const queryVendorId = searchParams.get('vendorId');
+  const queryVendorName = searchParams.get('vendorName');
   const taskId = searchParams.get('taskId');
   const isRoutineMode = !!scheduleId;
   
@@ -36,6 +37,16 @@ export default function CreatePOPage() {
   const [itemCategoryFilter, setItemCategoryFilter] = useState<"RAW_MATERIAL" | "PRODUCT" | "ALL">("RAW_MATERIAL");
   
   const [selectedVendorId, setSelectedVendorId] = useState(queryVendorId || "");
+
+  useEffect(() => {
+    if (!selectedVendorId && queryVendorName && vendors.length > 0) {
+      const target = queryVendorName.trim().toLowerCase();
+      const matched = vendors.find((v: any) => (v.name || "").trim().toLowerCase() === target);
+      if (matched?.id) {
+        setSelectedVendorId(matched.id);
+      }
+    }
+  }, [vendors, queryVendorName, selectedVendorId]);
   const [paymentMethod, setPaymentMethod] = useState("credit");
   
   const [pricingConfig, setPricingConfig] = useState<PricingTierSettingsConfig | null>(null);
