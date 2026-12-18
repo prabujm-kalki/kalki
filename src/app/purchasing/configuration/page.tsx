@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { purchaseSchedules, vendors, businessRoles, locations, taskInstances } from "@/db/schema";
-import { eq, desc, isNotNull, sql } from "drizzle-orm";
+import { eq, desc, isNotNull, sql, and, or, isNull } from "drizzle-orm";
 import Link from "next/link";
 import { Plus, Clock, MapPin, Users, CheckCircle2, AlertCircle, ArrowRight, PlayCircle, Edit2, Shield, GitMerge } from "lucide-react";
 import { headers } from "next/headers";
@@ -27,6 +27,14 @@ export default async function ConfigurationPage({ searchParams }: { searchParams
   const queryString = queryParams.toString();
   const querySuffix = queryString ? `?${queryString}` : '';
 
+  const scheduleConditions = [];
+  if (organizationId) {
+    scheduleConditions.push(eq(purchaseSchedules.organizationId, organizationId));
+  }
+  if (locationId) {
+    scheduleConditions.push(or(eq(purchaseSchedules.locationId, locationId), isNull(purchaseSchedules.locationId))!);
+  }
+
   const schedules = await db
     .select({
       id: purchaseSchedules.id,
@@ -42,6 +50,7 @@ export default async function ConfigurationPage({ searchParams }: { searchParams
     .leftJoin(vendors, eq(purchaseSchedules.vendorId, vendors.id))
     .leftJoin(locations, eq(purchaseSchedules.locationId, locations.id))
     .leftJoin(businessRoles, eq(purchaseSchedules.responsibleRoleId, businessRoles.id))
+    .where(scheduleConditions.length > 0 ? and(...scheduleConditions) : undefined)
     .orderBy(desc(purchaseSchedules.createdAt));
 
   const formatFrequency = (rule: string) => {
