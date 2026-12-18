@@ -143,6 +143,136 @@ export function EmployeeDailyHubClient({
 
   return (
     <div style={{ maxWidth: "1100px", margin: "0 auto", display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+      {/* Top Priority: Today's Assigned Tasks & Shift Routines */}
+      <div
+        className="card"
+        style={{
+          padding: "1.25rem",
+          borderRadius: "14px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "1rem",
+          background: "linear-gradient(135deg, #fffbeb 0%, #fef3c7 50%, #ffedd5 100%)",
+          border: "2px solid #f59e0b",
+          boxShadow: "0 6px 20px rgba(245, 158, 11, 0.18)"
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1px solid rgba(245, 158, 11, 0.25)", paddingBottom: "0.75rem" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
+            <div style={{
+              width: "32px",
+              height: "32px",
+              borderRadius: "8px",
+              background: "linear-gradient(135deg, #f59e0b 0%, #ea580c 100%)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: "#ffffff",
+              boxShadow: "0 2px 6px rgba(234, 88, 12, 0.3)"
+            }}>
+              <CheckSquare size={18} />
+            </div>
+            <h2 style={{ margin: 0, fontSize: "1.08rem", fontWeight: 800, color: "#78350f" }}>
+              My Assigned Tasks & Shift Routines
+            </h2>
+            <span style={{
+              background: assignedTasks.length > 0 ? "#7c3aed" : "#10b981",
+              color: "#ffffff",
+              fontSize: "0.78rem",
+              fontWeight: 700,
+              padding: "0.18rem 0.6rem",
+              borderRadius: "9999px"
+            }}>
+              {assignedTasks.length}
+            </span>
+          </div>
+          <Link
+            href={`/tasks${qs}`}
+            style={{
+              fontSize: "0.82rem",
+              color: "#b45309",
+              fontWeight: 700,
+              textDecoration: "none",
+              display: "flex",
+              alignItems: "center",
+              gap: "0.25rem"
+            }}
+          >
+            All Tasks →
+          </Link>
+        </div>
+
+        {assignedTasks.length === 0 ? (
+          <div style={{ padding: "1.5rem 1rem", textAlign: "center", color: "#92400e" }}>
+            <CheckCircle2 size={32} style={{ margin: "0 auto 0.5rem", color: "#10b981" }} />
+            <div style={{ fontWeight: 700, color: "#78350f", fontSize: "0.95rem" }}>All caught up!</div>
+            <div style={{ fontSize: "0.82rem", color: "#92400e", marginTop: "2px" }}>
+              You have no pending routine tasks or checklists assigned for today.
+            </div>
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+            {assignedTasks.map((task) => {
+              const isOverdue = task.status === "OVERDUE";
+              return (
+                <div
+                  key={task.id}
+                  style={{
+                    padding: "0.85rem 1rem",
+                    borderRadius: "10px",
+                    border: `1px solid ${isOverdue ? "#fca5a5" : "#fed7aa"}`,
+                    borderLeft: `4px solid ${isOverdue ? "#ef4444" : task.priority === "HIGH" ? "#f97316" : "#7c3aed"}`,
+                    background: isOverdue ? "#fff5f5" : "#ffffff",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "1rem",
+                    boxShadow: "0 2px 6px rgba(0, 0, 0, 0.04)"
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                    <div style={{
+                      width: "10px",
+                      height: "10px",
+                      borderRadius: "50%",
+                      background: isOverdue ? "#ef4444" : task.priority === "HIGH" ? "#f97316" : "#7c3aed"
+                    }} />
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: "0.94rem", color: "#0f172a" }}>
+                        {task.title}
+                      </div>
+                      <div style={{ fontSize: "0.78rem", color: isOverdue ? "#dc2626" : "#b45309", fontWeight: 600, marginTop: "2px" }}>
+                        {isOverdue ? `Overdue (Due at ${task.dueText || "today"})` : `Due: ${task.dueText || "Today"}`}
+                        {task.priority === "HIGH" ? " • High Priority" : ""}
+                      </div>
+                    </div>
+                  </div>
+
+                  <Link
+                    href={task.actionUrl || `/tasks${qs}`}
+                    style={{
+                      background: isOverdue
+                        ? "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)"
+                        : "linear-gradient(135deg, #7c3aed 0%, #2563eb 100%)",
+                      color: "#ffffff",
+                      padding: "0.45rem 0.9rem",
+                      borderRadius: "8px",
+                      fontSize: "0.8rem",
+                      fontWeight: 700,
+                      textDecoration: "none",
+                      whiteSpace: "nowrap",
+                      boxShadow: "0 2px 6px rgba(124, 58, 237, 0.25)"
+                    }}
+                  >
+                    {task.actionLabel || "Start Task"}
+                  </Link>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* Top Welcome Header */}
       <div style={{
         background: "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)",
@@ -670,96 +800,6 @@ export function EmployeeDailyHubClient({
         </div>
       )}
 
-      {/* Card 3: Today's Assigned Tasks & Shift Routines */}
-      <div className="card" style={{ padding: "1.25rem", borderRadius: "14px", display: "flex", flexDirection: "column", gap: "1rem" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1px solid #f1f5f9", paddingBottom: "0.75rem" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <CheckSquare size={18} style={{ color: "#8b5cf6" }} />
-            <h2 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: "#0f172a" }}>
-              My Assigned Tasks & Shift Routines ({assignedTasks.length})
-            </h2>
-          </div>
-          <Link
-            href={`/tasks${qs}`}
-            style={{
-              fontSize: "0.8rem",
-              color: "#2563eb",
-              fontWeight: 600,
-              textDecoration: "none",
-              display: "flex",
-              alignItems: "center",
-              gap: "0.25rem"
-            }}
-          >
-            All Tasks →
-          </Link>
-        </div>
-
-        {assignedTasks.length === 0 ? (
-          <div style={{ padding: "2.5rem 1rem", textAlign: "center", color: "#94a3b8" }}>
-            <CheckCircle2 size={36} style={{ margin: "0 auto 0.75rem", opacity: 0.5, color: "#10b981" }} />
-            <div style={{ fontWeight: 600, color: "#334155", fontSize: "0.95rem" }}>All caught up!</div>
-            <div style={{ fontSize: "0.82rem", color: "#64748b", marginTop: "2px" }}>
-              You have no pending routine tasks or checklists assigned for today.
-            </div>
-          </div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
-            {assignedTasks.map((task) => {
-              const isOverdue = task.status === "OVERDUE";
-              return (
-                <div
-                  key={task.id}
-                  style={{
-                    padding: "0.85rem 1rem",
-                    borderRadius: "10px",
-                    border: `1px solid ${isOverdue ? "#fecaca" : "#e2e8f0"}`,
-                    background: isOverdue ? "#fff5f5" : "#ffffff",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "1rem"
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-                    <div style={{
-                      width: "8px",
-                      height: "8px",
-                      borderRadius: "50%",
-                      background: isOverdue ? "#ef4444" : task.priority === "HIGH" ? "#f97316" : "#3b82f6"
-                    }} />
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: "0.92rem", color: "#0f172a" }}>
-                        {task.title}
-                      </div>
-                      <div style={{ fontSize: "0.75rem", color: isOverdue ? "#dc2626" : "#64748b", marginTop: "2px" }}>
-                        {isOverdue ? `Overdue (Due at ${task.dueText || "today"})` : `Due: ${task.dueText || "Today"}`}
-                        {task.priority === "HIGH" ? " • High Priority" : ""}
-                      </div>
-                    </div>
-                  </div>
-
-                  <Link
-                    href={task.actionUrl || `/tasks${qs}`}
-                    style={{
-                      background: isOverdue ? "#ef4444" : "#0f172a",
-                      color: "#ffffff",
-                      padding: "0.35rem 0.75rem",
-                      borderRadius: "6px",
-                      fontSize: "0.78rem",
-                      fontWeight: 600,
-                      textDecoration: "none",
-                      whiteSpace: "nowrap"
-                    }}
-                  >
-                    {task.actionLabel || "Start Task"}
-                  </Link>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
       <MissingPunchesDrawer
         isOpen={isMissingDrawerOpen}
         onClose={() => setIsMissingDrawerOpen(false)}
