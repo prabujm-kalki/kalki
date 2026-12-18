@@ -276,7 +276,29 @@ export async function fetchEmployeePersonalPulse(params?: {
     // 4b. Also include today's scheduled purchasing routines assigned to the user's roles
     // that haven't been spawned into taskInstances yet (e.g., before their reminderTime).
     if (userRoleIds.length > 0) {
-      const { purchaseSchedules, vendors } = await import("@/db/schema");
+      const { purchaseSchedules, vendors, businessRoles } = await import("@/db/schema");
+      const { isNull } = await import("drizzle-orm");
+
+      // Expand userRoleIds to any duplicate role records with the exact same name in this organization
+      const assignedRoleRows = await db
+        .select({ name: businessRoles.name })
+        .from(businessRoles)
+        .where(inArray(businessRoles.id, userRoleIds));
+      const roleNames = [...new Set(assignedRoleRows.map(r => r.name).filter(Boolean))];
+      let expandedRoleIds = [...userRoleIds];
+      if (roleNames.length > 0) {
+        const matchingRoles = await db
+          .select({ id: businessRoles.id })
+          .from(businessRoles)
+          .where(
+            and(
+              eq(businessRoles.organizationId, organizationId),
+              inArray(businessRoles.name, roleNames)
+            )
+          );
+        expandedRoleIds = [...new Set([...expandedRoleIds, ...matchingRoles.map(r => r.id)])];
+      }
+
       const istNow = new Date();
       const istDateStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(istNow);
       const startOfTodayIST = new Date(`${istDateStr}T00:00:00+05:30`);
@@ -284,6 +306,20 @@ export async function fetchEmployeePersonalPulse(params?: {
         .format(istNow)
         .toUpperCase(); // e.g. "FRI"
       const istDayOfMonth = String(Number(istDateStr.split("-")[2]));
+
+      const scheduleConditions = [
+        eq(purchaseSchedules.organizationId, organizationId),
+        eq(purchaseSchedules.isActive, true),
+        inArray(purchaseSchedules.responsibleRoleId, expandedRoleIds),
+      ];
+      if (locationId) {
+        scheduleConditions.push(
+          or(
+            eq(purchaseSchedules.locationId, locationId),
+            isNull(purchaseSchedules.locationId)
+          )!
+        );
+      }
 
       const activeSchedules = await db
         .select({
@@ -296,13 +332,7 @@ export async function fetchEmployeePersonalPulse(params?: {
         })
         .from(purchaseSchedules)
         .leftJoin(vendors, eq(purchaseSchedules.vendorId, vendors.id))
-        .where(
-          and(
-            eq(purchaseSchedules.organizationId, organizationId),
-            eq(purchaseSchedules.isActive, true),
-            inArray(purchaseSchedules.responsibleRoleId, userRoleIds)
-          )
-        );
+        .where(and(...scheduleConditions));
 
       const spawnedTodayScheduleIds = new Set(
         taskRows
