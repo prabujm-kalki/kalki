@@ -141,7 +141,7 @@ export async function generateRoutinePurchaseTasks() {
       const pendingTasks = await tx.select().from(taskInstances)
         .where(and(
           eq(taskInstances.definitionId, defId),
-          inArray(taskInstances.status, ["pending", "in_progress"])
+          inArray(taskInstances.status, ["pending", "in_progress", "escalated"])
         ));
         
       // Filter by scheduleId since it's stored in contextData JSON
