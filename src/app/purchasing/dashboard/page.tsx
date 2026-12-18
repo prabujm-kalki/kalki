@@ -1782,7 +1782,7 @@ export default function PurchaseDashboardPage() {
                             {/* Audited Routine: Direct Place PO Button */}
                             {po.status === "AUDITED" && (
                               <Link
-                                href={po.actionUrl || `/purchasing/purchase-orders/create?vendorName=${encodeURIComponent(po.vendorName)}${selected?.organizationId ? `&organizationId=${selected.organizationId}` : ""}${selected?.locationId ? `&locationId=${selected.locationId}` : ""}`}
+                                href={po.actionUrl || `/purchasing/purchase-orders/create?vendorName=${encodeURIComponent(po.vendorName)}&taskId=${po.id}${selected?.organizationId ? `&organizationId=${selected.organizationId}` : ""}${selected?.locationId ? `&locationId=${selected.locationId}` : ""}`}
                                 style={{
                                   display: "inline-flex",
                                   alignItems: "center",
