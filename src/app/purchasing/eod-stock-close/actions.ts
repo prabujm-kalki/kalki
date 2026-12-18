@@ -418,13 +418,106 @@ export async function submitEodStockCloseAction(params: {
     throw new Error("Unauthorized");
   }
 
-  return await submitEodClosingStock({
+  const res = await submitEodClosingStock({
     organizationId: params.organizationId,
     locationId: params.locationId,
     userId: session.user.id,
     taskId: params.taskId,
     entries: params.entries,
   });
+
+  // Auto-generate tentative PO(s) in pending_approval from closing stock + item targets
+  try {
+    const { purchaseOrders, purchaseOrderLines, vendorItems, items, vendors, businessRoles } = await import("@/db/schema");
+    const { ilike } = await import("drizzle-orm");
+    const itemIds = params.entries.map((e) => e.itemId).filter(Boolean);
+    if (itemIds.length > 0) {
+      const [itemRows, vItemRows, supRole] = await Promise.all([
+        db
+          .select({
+            id: items.id,
+            parLevel: items.parLevel,
+            reorderPoint: items.reorderPoint,
+            lastPurchasePrice: items.lastPurchasePrice,
+          })
+          .from(items)
+          .where(inArray(items.id, itemIds)),
+        db
+          .select({
+            vendorId: vendorItems.vendorId,
+            itemId: vendorItems.itemId,
+            vendorName: vendors.name,
+          })
+          .from(vendorItems)
+          .innerJoin(vendors, eq(vendorItems.vendorId, vendors.id))
+          .where(and(eq(vendorItems.organizationId, params.organizationId), inArray(vendorItems.itemId, itemIds))),
+        db
+          .select({ id: businessRoles.id })
+          .from(businessRoles)
+          .where(and(eq(businessRoles.organizationId, params.organizationId), ilike(businessRoles.name, "%supervisor%")))
+          .limit(1),
+      ]);
+
+      const itemMap = new Map(itemRows.map((i) => [i.id, i]));
+      const byVendor = new Map<string, { vendorName: string; lines: { itemId: string; qty: number; rate: number }[] }>();
+
+      for (const entry of params.entries) {
+        const itemMeta = itemMap.get(entry.itemId);
+        const vLink = vItemRows.find((vi) => vi.itemId === entry.itemId);
+        if (!itemMeta || !vLink) continue;
+
+        const targetQty = Number(itemMeta.parLevel || itemMeta.reorderPoint || 0);
+        const closingQty = Number(entry.closingQty || 0);
+        const orderQty = Math.max(0, Math.round((targetQty - closingQty) * 100) / 100);
+        if (orderQty <= 0) continue;
+
+        const rate = Number(itemMeta.lastPurchasePrice || 0);
+        if (!byVendor.has(vLink.vendorId)) {
+          byVendor.set(vLink.vendorId, { vendorName: vLink.vendorName, lines: [] });
+        }
+        byVendor.get(vLink.vendorId)!.lines.push({ itemId: entry.itemId, qty: orderQty, rate });
+      }
+
+      const istDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+      for (const [vId, group] of byVendor.entries()) {
+        if (group.lines.length === 0) continue;
+        const totalAmount = group.lines.reduce((sum, l) => sum + l.qty * l.rate, 0);
+        const cleanPrefix = group.vendorName.replace(/[^A-Za-z0-9]/g, "_").slice(0, 12);
+        const poNumber = `${cleanPrefix}-${istDate}-${Math.floor(10 + Math.random() * 90)}`;
+
+        const [newPo] = await db
+          .insert(purchaseOrders)
+          .values({
+            organizationId: params.organizationId,
+            locationId: params.locationId,
+            vendorId: vId,
+            poNumber,
+            totalAmount: totalAmount.toFixed(2),
+            paymentMethod: "credit",
+            status: "pending_approval",
+            publicToken: crypto.randomUUID(),
+            reviewRoleId: supRole[0]?.id || null,
+            createdByUserId: session.user.id,
+          })
+          .returning({ id: purchaseOrders.id });
+
+        if (newPo?.id) {
+          await db.insert(purchaseOrderLines).values(
+            group.lines.map((l) => ({
+              poId: newPo.id,
+              itemId: l.itemId,
+              orderedQuantity: l.qty.toString(),
+              unitRate: l.rate.toFixed(2),
+            }))
+          );
+        }
+      }
+    }
+  } catch (autoPoErr) {
+    console.error("Auto-PO generation on EOD stock close failed:", autoPoErr);
+  }
+
+  return res;
 }
 
 export async function getLatestEodClosingStockForSchedule(params: {
