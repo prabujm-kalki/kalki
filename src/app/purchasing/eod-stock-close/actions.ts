@@ -487,9 +487,9 @@ export async function submitEodStockCloseAction(params: {
         if (!itemMeta || !vLink) continue;
 
         const targetQty = Number(itemMeta.parLevel || itemMeta.reorderPoint || 0);
-        const closingQty = Number(entry.closingQty || 0);
-        const orderQty = Math.max(0, Math.round((targetQty - closingQty) * 100) / 100);
-        if (orderQty <= 0) continue;
+        const closingQty = Number(entry.closingStock ?? (entry as { closingQty?: number }).closingQty ?? 0);
+        const orderQty = targetQty > 0 ? Math.max(0, Math.round((targetQty - closingQty) * 100) / 100) : 0;
+        if (targetQty > 0 && orderQty <= 0) continue;
 
         const rate = Number(itemMeta.lastPurchasePrice || 0);
         if (!byVendor.has(vLink.vendorId)) {
