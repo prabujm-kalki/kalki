@@ -1779,6 +1779,31 @@ export default function PurchaseDashboardPage() {
                               </Link>
                             )}
 
+                            {/* Audited Routine: Direct Place PO Button */}
+                            {po.status === "Audited" && po.vendorId && (
+                              <Link
+                                href={`/purchasing/purchase-orders/create?vendorId=${po.vendorId}${selected?.organizationId ? `&organizationId=${selected.organizationId}` : ""}${selected?.locationId ? `&locationId=${selected.locationId}` : ""}`}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                  backgroundColor: "#7c3a27",
+                                  color: "#ffffff",
+                                  textDecoration: "none",
+                                  borderRadius: "4px",
+                                  padding: "3px 9px",
+                                  fontSize: "11px",
+                                  fontWeight: 600,
+                                  cursor: "pointer",
+                                  boxShadow: "0 1px 2px rgba(124, 58, 39, 0.25)"
+                                }}
+                                title="Place Purchase Order for this audited stock"
+                              >
+                                <Zap size={12} />
+                                <span>Place PO</span>
+                              </Link>
+                            )}
+
                             {/* Review & Approve Button - For pending_approval POs */}
                             {!po.isRoutineTask && (po.rawStatus === "pending_approval" || po.rawStatus === "pending_review") && (
                               <button
