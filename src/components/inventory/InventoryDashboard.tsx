@@ -121,6 +121,18 @@ export function InventoryDashboard() {
     }
   }
 
+  const vendorOptions = useMemo(() => {
+    const list = items?.list ?? [];
+    const unique = Array.from(new Set(list.map((i) => i.vendorName).filter(Boolean))).sort();
+    return [{ label: "All Vendors", value: "ALL" }, ...unique.map((v) => ({ label: v, value: v }))];
+  }, [items?.list]);
+
+  const unitOptions = useMemo(() => {
+    const list = items?.list ?? [];
+    const unique = Array.from(new Set(list.map((i) => i.unitOfMeasure).filter(Boolean))).sort();
+    return [{ label: "All Units", value: "ALL" }, ...unique.map((u) => ({ label: u, value: u }))];
+  }, [items?.list]);
+
   if (!selected) return <StatusMessage tone="empty">Select an organization location to view inventory.</StatusMessage>;
   const requestKey = `${selected.organizationId}:${selected.locationId}`;
   if (error?.requestKey === requestKey) return <StatusMessage tone="error">{error.message}</StatusMessage>;
@@ -131,16 +143,6 @@ export function InventoryDashboard() {
     (item) => item.minimumStock !== null && item.currentBalance <= parseFloat(item.minimumStock),
   ).length;
   const healthyCount = totalSkus - lowStockCount;
-
-  const vendorOptions = useMemo(() => {
-    const unique = Array.from(new Set(items.list.map((i) => i.vendorName).filter(Boolean))).sort();
-    return [{ label: "All Vendors", value: "ALL" }, ...unique.map((v) => ({ label: v, value: v }))];
-  }, [items.list]);
-
-  const unitOptions = useMemo(() => {
-    const unique = Array.from(new Set(items.list.map((i) => i.unitOfMeasure).filter(Boolean))).sort();
-    return [{ label: "All Units", value: "ALL" }, ...unique.map((u) => ({ label: u, value: u }))];
-  }, [items.list]);
 
   const filteredItems = items.list.filter((item) => {
     const q = searchQuery.trim().toLowerCase();
