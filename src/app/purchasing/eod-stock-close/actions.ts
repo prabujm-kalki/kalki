@@ -169,9 +169,19 @@ export async function fetchEodStockCloseData(params: {
     poTasks[0] ||
     null;
 
+  const completedTodayTasks = await db
+    .select({ contextData: taskInstances.contextData })
+    .from(taskInstances)
+    .where(
+      and(
+        eq(taskInstances.organizationId, organizationId),
+        eq(taskInstances.status, "completed"),
+        gte(taskInstances.completedAt, startOfTodayIst)
+      )
+    );
+
   const completedTodayScheduleIds = new Set(
-    eodTasks
-      .filter((t) => t.status === "completed" && t.completedAt && new Date(t.completedAt) >= startOfTodayIst)
+    completedTodayTasks
       .map((t) => (t.contextData as any)?.scheduleId)
       .filter(Boolean)
   );

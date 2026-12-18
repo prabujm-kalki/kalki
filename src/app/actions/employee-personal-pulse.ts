@@ -483,6 +483,39 @@ export async function fetchEmployeePersonalPulse(params?: {
           actionLabel: isUpcoming ? `Starts at ${sched.reminderTime}` : "Open Routine",
         });
       }
+
+      // 4c. Include Purchase Orders pending approval assigned to the user's roles
+      const { purchaseOrders } = await import("@/db/schema");
+      const poApprovalConditions = [
+        eq(purchaseOrders.organizationId, organizationId),
+        eq(purchaseOrders.status, "pending_approval"),
+        inArray(purchaseOrders.reviewRoleId, expandedRoleIds),
+      ];
+      if (locationId) {
+        poApprovalConditions.push(eq(purchaseOrders.locationId, locationId));
+      }
+      const pendingApprovalPos = await db
+        .select({
+          id: purchaseOrders.id,
+          poNumber: purchaseOrders.poNumber,
+          vendorName: vendors.name,
+        })
+        .from(purchaseOrders)
+        .leftJoin(vendors, eq(purchaseOrders.vendorId, vendors.id))
+        .where(and(...poApprovalConditions));
+
+      for (const po of pendingApprovalPos) {
+        assignedTasks.push({
+          id: `po-approval-${po.id}`,
+          title: `Approve PO: ${po.poNumber}${po.vendorName ? ` (${po.vendorName})` : ""}`,
+          priority: "HIGH",
+          status: "PENDING",
+          dueAt: null,
+          dueText: "Pending Approval",
+          actionUrl: `/purchasing/dashboard?organizationId=${organizationId}${locationId ? `&locationId=${locationId}` : ""}`,
+          actionLabel: "Review & Approve",
+        });
+      }
     }
 
     const canSeeDisbursements = Boolean(
