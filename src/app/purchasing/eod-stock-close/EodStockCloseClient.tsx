@@ -198,7 +198,7 @@ export function EodStockCloseClient({
       );
       setMessage({
         type: "success",
-        text: `Submitted ${entries.length} items! Punch-out unlocked and ${res.fedQueueCount} PO Queue task(s) updated.`,
+        text: `${entries.length} ${entries.length === 1 ? "item" : "items"} stock submitted successfully.`,
       });
       await loadData();
     } catch (err: unknown) {
@@ -436,6 +436,41 @@ export function EodStockCloseClient({
                     ))
                   )}
                 </div>
+                {group.items.length > 0 && (
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "flex-end",
+                      alignItems: "center",
+                      padding: "0.75rem 1rem",
+                      backgroundColor: "#f8fafc",
+                      borderTop: "1px solid #e2e8f0",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSubmitSchedule(group)}
+                      disabled={isButtonDisabled}
+                      style={{
+                        padding: "0.4rem 0.9rem",
+                        borderRadius: "6px",
+                        border: "none",
+                        backgroundColor: isGroupSubmitted ? "#94a3b8" : "#2563eb",
+                        color: "#ffffff",
+                        fontSize: "0.8rem",
+                        fontWeight: 600,
+                        cursor: isButtonDisabled ? "not-allowed" : "pointer",
+                        opacity: isButtonDisabled ? 0.7 : 1,
+                      }}
+                    >
+                      {isGroupSubmitted
+                        ? "Submitted"
+                        : submittingScheduleId === group.scheduleId
+                          ? "Submitting..."
+                          : "Submit Stock"}
+                    </button>
+                  </div>
+                )}
               </div>
               );
             })}
