@@ -700,7 +700,7 @@ export async function fetchPurchaseDashboardData(params?: {
        if (t.status === "audit_pending" || (t.status === "pending" && ctx.closingStockSubmittedAt)) {
          routineStatus = "ASSESSMENT PENDING";
        } else if (t.status === "completed") {
-         routineStatus = ctx.escalated ? "AUDITED" : "COMPLETED";
+         routineStatus = "AUDITED";
        } else if (t.status === "cancelled") {
          routineStatus = "CANCELLED";
        }

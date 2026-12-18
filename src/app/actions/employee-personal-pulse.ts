@@ -240,6 +240,16 @@ export async function fetchEmployeePersonalPulse(params?: {
       inArray(taskInstances.status, ["pending", "in_progress", "escalated"])
     ];
 
+    if (locationId) {
+      const { sql } = await import("drizzle-orm");
+      taskConditions.push(
+        or(
+          sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
+          sql`${taskInstances.contextData}->>'locationId' IS NULL`
+        )!
+      );
+    }
+
     if (expandedRoleIds.length > 0) {
       const { sql } = await import("drizzle-orm");
       taskConditions.push(
