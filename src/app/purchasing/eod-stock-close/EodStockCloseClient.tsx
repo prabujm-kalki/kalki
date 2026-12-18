@@ -182,6 +182,18 @@ export function EodStockCloseClient({
         entries,
       });
 
+      if (!activeSupervisorTask) {
+        const supEmpId = selectedSupervisorEmployeeId || employees[0]?.id || "";
+        if (supEmpId) {
+          await assignEodResponsiblePerson({
+            organizationId,
+            locationId,
+            employeeId: supEmpId,
+            taskType: "po_placed",
+          });
+        }
+      }
+
       const isSamePerson = Boolean(
         activeTask?.assignedUserId &&
         activeSupervisorTask?.assignedUserId &&
