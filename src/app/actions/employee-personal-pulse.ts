@@ -276,7 +276,9 @@ export async function fetchEmployeePersonalPulse(params?: {
     const assignedTasks = filteredTaskRows.map(({ instance, definition }) => {
       const ctx: any = instance.contextData || {};
       const dueTime = instance.dueAt ? new Date(instance.dueAt).getTime() : null;
-      const isOverdue = dueTime ? dueTime < now : false;
+      const scheduledDateStr: string | undefined = ctx.scheduledDate;
+      const isPastScheduledDate = Boolean(scheduledDateStr && scheduledDateStr < istDateStr);
+      const isOverdue = (dueTime ? dueTime < now : false) || isPastScheduledDate;
 
       let dueText: string | null = null;
       if (instance.dueAt) {
@@ -419,15 +421,25 @@ export async function fetchEmployeePersonalPulse(params?: {
           month: "short",
         }).format(istNow);
 
+        const currentIstTime = new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Asia/Kolkata",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }).format(istNow);
+        const isUpcoming = Boolean(sched.reminderTime && currentIstTime < sched.reminderTime);
+
         assignedTasks.push({
           id: `schedule-${sched.id}`,
           title: `${sched.vendorName || "Purchasing Routine"} (${sched.reminderTime})`,
           priority: priorityMap[sched.priority] || "NORMAL",
-          status: "PENDING",
+          status: isUpcoming ? ("UPCOMING" as any) : "PENDING",
           dueAt: null,
-          dueText: `Today (${todayShortDate}) • Scheduled at ${sched.reminderTime}`,
+          dueText: isUpcoming
+            ? `Today (${todayShortDate}) • Starts at ${sched.reminderTime}`
+            : `Today (${todayShortDate}) • Scheduled at ${sched.reminderTime}`,
           actionUrl: `/purchasing/eod-stock-close?vendorId=${sched.vendorId}`,
-          actionLabel: "Open Routine",
+          actionLabel: isUpcoming ? `Starts at ${sched.reminderTime}` : "Open Routine",
         });
       }
     }

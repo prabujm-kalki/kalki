@@ -214,20 +214,53 @@ export function EmployeeDailyHubClient({
           <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
             {assignedTasks.map((task) => {
               const isOverdue = task.status === "OVERDUE";
+              const isUpcoming = (task.status as string) === "UPCOMING";
+              const isCompleted = task.status === "COMPLETED";
+
+              const cardBg = isOverdue
+                ? "#fff5f5"
+                : isUpcoming
+                  ? "#f8fafc"
+                  : isCompleted
+                    ? "#f8fafc"
+                    : "#f0fdf4";
+              const cardBorder = isOverdue
+                ? "#fca5a5"
+                : isUpcoming
+                  ? "#cbd5e1"
+                  : isCompleted
+                    ? "#e2e8f0"
+                    : "#86efac";
+              const accentColor = isOverdue
+                ? "#ef4444"
+                : isUpcoming
+                  ? "#94a3b8"
+                  : isCompleted
+                    ? "#64748b"
+                    : "#16a34a";
+              const subTextColor = isOverdue
+                ? "#dc2626"
+                : isUpcoming
+                  ? "#64748b"
+                  : isCompleted
+                    ? "#64748b"
+                    : "#15803d";
+
               return (
                 <div
                   key={task.id}
                   style={{
                     padding: "0.85rem 1rem",
                     borderRadius: "10px",
-                    border: `1px solid ${isOverdue ? "#fca5a5" : "#fed7aa"}`,
-                    borderLeft: `4px solid ${isOverdue ? "#ef4444" : task.priority === "HIGH" ? "#f97316" : "#7c3aed"}`,
-                    background: isOverdue ? "#fff5f5" : "#ffffff",
+                    border: `1px solid ${cardBorder}`,
+                    borderLeft: `4px solid ${accentColor}`,
+                    background: cardBg,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
                     gap: "1rem",
-                    boxShadow: "0 2px 6px rgba(0, 0, 0, 0.04)"
+                    boxShadow: "0 2px 6px rgba(0, 0, 0, 0.04)",
+                    opacity: isUpcoming ? 0.85 : 1,
                   }}
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
@@ -235,37 +268,65 @@ export function EmployeeDailyHubClient({
                       width: "10px",
                       height: "10px",
                       borderRadius: "50%",
-                      background: isOverdue ? "#ef4444" : task.priority === "HIGH" ? "#f97316" : "#7c3aed"
+                      background: accentColor,
                     }} />
                     <div>
-                      <div style={{ fontWeight: 700, fontSize: "0.94rem", color: "#0f172a" }}>
+                      <div style={{ fontWeight: 700, fontSize: "0.94rem", color: isUpcoming ? "#475569" : "#0f172a" }}>
                         {task.title}
                       </div>
-                      <div style={{ fontSize: "0.78rem", color: isOverdue ? "#dc2626" : "#b45309", fontWeight: 600, marginTop: "2px" }}>
-                        {isOverdue ? `Overdue (Due at ${task.dueText || "today"})` : `Due: ${task.dueText || "Today"}`}
+                      <div style={{ fontSize: "0.78rem", color: subTextColor, fontWeight: 600, marginTop: "2px" }}>
+                        {isOverdue
+                          ? `Overdue (${task.dueText || "Past due"})`
+                          : isUpcoming
+                            ? task.dueText || "Upcoming"
+                            : isCompleted
+                              ? `Completed (${task.dueText || "Today"})`
+                              : `Due Now: ${task.dueText || "Today"}`}
                         {task.priority === "HIGH" ? " • High Priority" : ""}
                       </div>
                     </div>
                   </div>
 
-                  <Link
-                    href={task.actionUrl || `/tasks${qs}`}
-                    style={{
-                      background: isOverdue
-                        ? "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)"
-                        : "linear-gradient(135deg, #7c3aed 0%, #2563eb 100%)",
-                      color: "#ffffff",
-                      padding: "0.45rem 0.9rem",
-                      borderRadius: "8px",
-                      fontSize: "0.8rem",
-                      fontWeight: 700,
-                      textDecoration: "none",
-                      whiteSpace: "nowrap",
-                      boxShadow: "0 2px 6px rgba(124, 58, 237, 0.25)"
-                    }}
-                  >
-                    {task.actionLabel || "Start Task"}
-                  </Link>
+                  {isUpcoming ? (
+                    <span
+                      style={{
+                        background: "#e2e8f0",
+                        color: "#475569",
+                        padding: "0.45rem 0.9rem",
+                        borderRadius: "8px",
+                        fontSize: "0.8rem",
+                        fontWeight: 700,
+                        whiteSpace: "nowrap",
+                        cursor: "not-allowed",
+                        userSelect: "none",
+                      }}
+                    >
+                      {task.actionLabel || "Upcoming"}
+                    </span>
+                  ) : (
+                    <Link
+                      href={task.actionUrl || `/tasks${qs}`}
+                      style={{
+                        background: isOverdue
+                          ? "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)"
+                          : isCompleted
+                            ? "#64748b"
+                            : "linear-gradient(135deg, #16a34a 0%, #15803d 100%)",
+                        color: "#ffffff",
+                        padding: "0.45rem 0.9rem",
+                        borderRadius: "8px",
+                        fontSize: "0.8rem",
+                        fontWeight: 700,
+                        textDecoration: "none",
+                        whiteSpace: "nowrap",
+                        boxShadow: isOverdue
+                          ? "0 2px 6px rgba(239, 68, 68, 0.25)"
+                          : "0 2px 6px rgba(22, 163, 74, 0.25)"
+                      }}
+                    >
+                      {task.actionLabel || "Start Task"}
+                    </Link>
+                  )}
                 </div>
               );
             })}
