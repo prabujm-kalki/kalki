@@ -290,7 +290,14 @@ export async function fetchEmployeePersonalPulse(params?: {
         const yesterdayIST = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(
           new Date(now - 24 * 60 * 60 * 1000)
         );
-        if (dueDateIST === todayIST) {
+        if (isPastScheduledDate && scheduledDateStr) {
+          const shortSchedDate = new Intl.DateTimeFormat("en-IN", {
+            timeZone: "Asia/Kolkata",
+            day: "2-digit",
+            month: "short",
+          }).format(new Date(`${scheduledDateStr}T00:00:00+05:30`));
+          dueText = `${shortSchedDate}, ${timeStr}`;
+        } else if (dueDateIST === todayIST) {
           dueText = timeStr;
         } else if (dueDateIST === yesterdayIST) {
           dueText = `Yesterday, ${timeStr}`;
@@ -301,6 +308,9 @@ export async function fetchEmployeePersonalPulse(params?: {
             month: "short",
           }).format(new Date(instance.dueAt));
           dueText = `${shortDate}, ${timeStr}`;
+        }
+        if (instance.escalationLevel && instance.escalationLevel > 0) {
+          dueText = `${dueText} • Escalated (Level ${instance.escalationLevel})`;
         }
       }
 
