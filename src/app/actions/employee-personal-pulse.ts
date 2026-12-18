@@ -512,7 +512,7 @@ export async function fetchEmployeePersonalPulse(params?: {
           status: "PENDING",
           dueAt: null,
           dueText: "Pending Approval",
-          actionUrl: `/purchasing/dashboard?organizationId=${organizationId}${locationId ? `&locationId=${locationId}` : ""}`,
+          actionUrl: `/purchasing/dashboard?reviewPoId=${po.id}&organizationId=${organizationId}${locationId ? `&locationId=${locationId}` : ""}`,
           actionLabel: "Review & Approve",
         });
       }

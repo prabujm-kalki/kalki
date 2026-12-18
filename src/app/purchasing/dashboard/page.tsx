@@ -74,6 +74,21 @@ export default function PurchaseDashboardPage() {
   const { selected, session } = useSessionView();
 
   useEffect(() => {
+    if (typeof window === "undefined" || recentPurchases.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const reviewPoId = params.get("reviewPoId");
+    if (reviewPoId) {
+      const target = recentPurchases.find((p) => p.id === reviewPoId);
+      if (target) {
+        openApprovalModal(target.id, target.poNumber, target.publicToken);
+        params.delete("reviewPoId");
+        const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`;
+        window.history.replaceState({}, "", nextUrl);
+      }
+    }
+  }, [recentPurchases]);
+
+  useEffect(() => {
     if (!session || !selected) return;
     const perms = selected.permissions || [];
     const canViewDashboard =
