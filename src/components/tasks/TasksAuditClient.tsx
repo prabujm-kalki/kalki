@@ -137,7 +137,28 @@ export function TasksAuditClient() {
                     </td>
                     <td style={{ textTransform: "capitalize" }}>{t.priority}</td>
                     <td style={{ fontSize: "12px", color: "#475569" }}>
-                      {t.completedAt ? new Date(t.completedAt).toLocaleString() : t.dueAt ? new Date(t.dueAt).toLocaleDateString() : "N/A"}
+                      <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                        {t.createdAt && (
+                          <div>
+                            <span style={{ color: "#64748b" }}>Created:</span>{" "}
+                            <span style={{ fontWeight: 500, color: "#0f172a" }}>
+                              {new Date(t.createdAt).toLocaleDateString()}
+                            </span>
+                          </div>
+                        )}
+                        {t.dueAt && (
+                          <div>
+                            <span style={{ color: "#64748b" }}>Due:</span>{" "}
+                            {new Date(t.dueAt).toLocaleDateString()}
+                          </div>
+                        )}
+                        {t.completedAt && (
+                          <div>
+                            <span style={{ color: "#16a34a", fontWeight: 500 }}>Submitted:</span>{" "}
+                            {new Date(t.completedAt).toLocaleString()}
+                          </div>
+                        )}
+                      </div>
                     </td>
                     <td>
                       {score ? (
@@ -149,9 +170,16 @@ export function TasksAuditClient() {
                       )}
                     </td>
                     <td>
-                      <span className="pill" data-state="WARNING">
-                        Audit Pending
-                      </span>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "4px", alignItems: "flex-start" }}>
+                        <span className="pill" data-state="WARNING">
+                          Audit Pending
+                        </span>
+                        {!t.completedAt && (t.contextData?.escalated || t.contextData?.escalationReason) && (
+                          <span style={{ fontSize: "11px", color: "#dc2626", fontWeight: 500 }}>
+                            {t.contextData?.escalationReason || "Escalated (Missed)"}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td style={{ textAlign: "right" }}>
                       <button
@@ -209,6 +237,31 @@ export function TasksAuditClient() {
 
             {/* Checklist responses review body */}
             <div style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "16px" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "10px", background: "#f8fafc", padding: "12px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
+                <div>
+                  <div style={{ fontSize: "11px", color: "#64748b" }}>Original Task Date</div>
+                  <div style={{ fontSize: "13px", fontWeight: 600, color: "#0f172a" }}>
+                    {selectedTask.createdAt ? new Date(selectedTask.createdAt).toLocaleString() : "N/A"}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: "11px", color: "#64748b" }}>Due Date</div>
+                  <div style={{ fontSize: "13px", fontWeight: 600, color: "#334155" }}>
+                    {selectedTask.dueAt ? new Date(selectedTask.dueAt).toLocaleString() : "N/A"}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: "11px", color: "#64748b" }}>
+                    {selectedTask.completedAt ? "Submitted At" : "Escalation Reason"}
+                  </div>
+                  <div style={{ fontSize: "13px", fontWeight: 600, color: selectedTask.completedAt ? "#16a34a" : "#dc2626" }}>
+                    {selectedTask.completedAt
+                      ? new Date(selectedTask.completedAt).toLocaleString()
+                      : selectedTask.contextData?.escalationReason || "Deadline missed by Assignee"}
+                  </div>
+                </div>
+              </div>
+
               {selectedTask.scoreSnapshot && (
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "10px", background: "#f8fafc", padding: "12px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
                   <div>
