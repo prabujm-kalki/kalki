@@ -214,7 +214,7 @@ export async function fetchEmployeePersonalPulse(params?: {
 
     const taskConditions = [
       eq(taskInstances.organizationId, organizationId),
-      inArray(taskInstances.status, ["pending", "in_progress", "completed"])
+      inArray(taskInstances.status, ["pending", "in_progress", "completed", "escalated"])
     ];
 
     if (userRoleIds.length > 0) {
@@ -380,13 +380,19 @@ export async function fetchEmployeePersonalPulse(params?: {
 
         if (!isDueToday) continue;
 
+        const todayShortDate = new Intl.DateTimeFormat("en-IN", {
+          timeZone: "Asia/Kolkata",
+          day: "2-digit",
+          month: "short",
+        }).format(istNow);
+
         assignedTasks.push({
           id: `schedule-${sched.id}`,
           title: `${sched.vendorName || "Purchasing Routine"} (${sched.reminderTime})`,
           priority: priorityMap[sched.priority] || "NORMAL",
           status: "PENDING",
           dueAt: null,
-          dueText: `Scheduled at ${sched.reminderTime}`,
+          dueText: `Today (${todayShortDate}) • Scheduled at ${sched.reminderTime}`,
           actionUrl: `/purchasing/eod-stock-close?vendorId=${sched.vendorId}`,
           actionLabel: "Open Routine",
         });

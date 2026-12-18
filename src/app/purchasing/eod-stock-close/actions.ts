@@ -157,9 +157,11 @@ export async function fetchEodStockCloseData(params: {
       ),
   ]);
 
+  const todayIstStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const startOfTodayIst = new Date(`${todayIstStr}T00:00:00+05:30`);
   const activeTask =
     eodTasks.find((t) => t.status === "pending" || t.status === "in_progress") ||
-    eodTasks[0] ||
+    eodTasks.find((t) => t.status === "completed" && t.completedAt && new Date(t.completedAt) >= startOfTodayIst) ||
     null;
 
   const activeSupervisorTask =
