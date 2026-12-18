@@ -169,10 +169,11 @@ export async function fetchEodStockCloseData(params: {
     poTasks[0] ||
     null;
 
-  const dueSchedules = activeSchedules.filter((s) =>
-    (vendorId && s.vendorId === vendorId) ||
-    isScheduleDueToday(s.frequencyRule, s.reminderTime, istNow)
-  );
+  const dueSchedules = vendorId
+    ? activeSchedules.filter((s) => s.vendorId === vendorId)
+    : activeSchedules.filter((s) =>
+        isScheduleDueToday(s.frequencyRule, s.reminderTime, istNow)
+      );
 
   type ScheduleGroup = {
     scheduleId: string;
