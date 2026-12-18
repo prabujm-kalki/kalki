@@ -212,16 +212,39 @@ export async function fetchEmployeePersonalPulse(params?: {
       );
     userRoleIds = [...new Set([...userRoleIds, ...roleRows.map(r => r.roleId)])];
 
+    // Expand userRoleIds to any duplicate role records with the exact same name in this organization
+    let expandedRoleIds = [...userRoleIds];
+    if (userRoleIds.length > 0) {
+      const { businessRoles } = await import("@/db/schema");
+      const assignedRoleRows = await db
+        .select({ name: businessRoles.name })
+        .from(businessRoles)
+        .where(inArray(businessRoles.id, userRoleIds));
+      const roleNames = [...new Set(assignedRoleRows.map(r => r.name).filter(Boolean))];
+      if (roleNames.length > 0) {
+        const matchingRoles = await db
+          .select({ id: businessRoles.id })
+          .from(businessRoles)
+          .where(
+            and(
+              eq(businessRoles.organizationId, organizationId),
+              inArray(businessRoles.name, roleNames)
+            )
+          );
+        expandedRoleIds = [...new Set([...expandedRoleIds, ...matchingRoles.map(r => r.id)])];
+      }
+    }
+
     const taskConditions = [
       eq(taskInstances.organizationId, organizationId),
       inArray(taskInstances.status, ["pending", "in_progress", "completed", "escalated"])
     ];
 
-    if (userRoleIds.length > 0) {
+    if (expandedRoleIds.length > 0) {
       taskConditions.push(
         or(
           eq(taskInstances.assignedUserId, session.user.id),
-          inArray(taskInstances.assignedRoleId, userRoleIds)
+          inArray(taskInstances.assignedRoleId, expandedRoleIds)
         )!
       );
     } else {
