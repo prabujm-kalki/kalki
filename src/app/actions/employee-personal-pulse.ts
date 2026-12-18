@@ -273,6 +273,79 @@ export async function fetchEmployeePersonalPulse(params?: {
       };
     });
 
+    // 4b. Also include today's scheduled purchasing routines assigned to the user's roles
+    // that haven't been spawned into taskInstances yet (e.g., before their reminderTime).
+    if (userRoleIds.length > 0) {
+      const { purchaseSchedules, vendors } = await import("@/db/schema");
+      const istNow = new Date();
+      const istDateStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(istNow);
+      const startOfTodayIST = new Date(`${istDateStr}T00:00:00+05:30`);
+      const istWeekday = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Kolkata", weekday: "short" })
+        .format(istNow)
+        .toUpperCase(); // e.g. "FRI"
+      const istDayOfMonth = String(Number(istDateStr.split("-")[2]));
+
+      const activeSchedules = await db
+        .select({
+          id: purchaseSchedules.id,
+          vendorId: purchaseSchedules.vendorId,
+          vendorName: vendors.name,
+          frequencyRule: purchaseSchedules.frequencyRule,
+          reminderTime: purchaseSchedules.reminderTime,
+          priority: purchaseSchedules.priority,
+        })
+        .from(purchaseSchedules)
+        .leftJoin(vendors, eq(purchaseSchedules.vendorId, vendors.id))
+        .where(
+          and(
+            eq(purchaseSchedules.organizationId, organizationId),
+            eq(purchaseSchedules.isActive, true),
+            inArray(purchaseSchedules.responsibleRoleId, userRoleIds)
+          )
+        );
+
+      const spawnedTodayScheduleIds = new Set(
+        taskRows
+          .filter(({ instance }) => new Date(instance.createdAt) >= startOfTodayIST)
+          .map(({ instance }) => (instance.contextData as any)?.scheduleId)
+          .filter(Boolean)
+      );
+
+      const priorityMap: Record<string, "HIGH" | "MEDIUM" | "LOW" | "NORMAL"> = {
+        HIGH: "HIGH",
+        MEDIUM: "MEDIUM",
+        LOW: "LOW",
+        NORMAL: "NORMAL"
+      };
+
+      for (const sched of activeSchedules) {
+        if (spawnedTodayScheduleIds.has(sched.id)) continue;
+
+        const rule = (sched.frequencyRule || "").toUpperCase();
+        let isDueToday = false;
+        if (rule === "DAILY") {
+          isDueToday = true;
+        } else if (rule.startsWith("WEEKLY:") || rule.startsWith("BIWEEKLY:")) {
+          isDueToday = rule.split(":")[1] === istWeekday;
+        } else if (rule.startsWith("MONTHLY:")) {
+          isDueToday = rule.split(":")[1] === istDayOfMonth;
+        }
+
+        if (!isDueToday) continue;
+
+        assignedTasks.push({
+          id: `schedule-${sched.id}`,
+          title: `${sched.vendorName || "Purchasing Routine"} (${sched.reminderTime})`,
+          priority: priorityMap[sched.priority] || "NORMAL",
+          status: "PENDING",
+          dueAt: null,
+          dueText: `Scheduled at ${sched.reminderTime}`,
+          actionUrl: `/purchasing/eod-stock-close?vendorId=${sched.vendorId}`,
+          actionLabel: "Open Routine",
+        });
+      }
+    }
+
     const canSeeDisbursements = Boolean(
       context.isOwner ||
       permissions.some(p => p.includes("finance") || p.includes("payables") || p.includes("cashier")) ||
