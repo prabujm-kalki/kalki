@@ -263,7 +263,17 @@ export async function fetchEmployeePersonalPulse(params?: {
       .limit(10);
 
     const now = Date.now();
-    const assignedTasks = taskRows.map(({ instance, definition }) => {
+    const istDateStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(now));
+    const startOfTodayIST = new Date(`${istDateStr}T00:00:00+05:30`);
+
+    const filteredTaskRows = taskRows.filter(({ instance }) => {
+      if (instance.status === "completed") {
+        return instance.completedAt ? new Date(instance.completedAt) >= startOfTodayIST : false;
+      }
+      return true;
+    });
+
+    const assignedTasks = filteredTaskRows.map(({ instance, definition }) => {
       const ctx: any = instance.contextData || {};
       const dueTime = instance.dueAt ? new Date(instance.dueAt).getTime() : null;
       const isOverdue = dueTime ? dueTime < now : false;
