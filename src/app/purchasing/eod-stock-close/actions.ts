@@ -363,6 +363,22 @@ export async function assignEodStockClosePerson(params: {
     def = { id: defId };
   }
 
+  let assignedRoleId: string | null = null;
+  let assignedUserId: string | null = userId;
+  if (taskType === "po_placed") {
+    const { businessRoles } = await import("@/db/schema");
+    const { ilike } = await import("drizzle-orm");
+    const [supRole] = await db
+      .select({ id: businessRoles.id })
+      .from(businessRoles)
+      .where(and(eq(businessRoles.organizationId, organizationId), ilike(businessRoles.name, "%supervisor%")))
+      .limit(1);
+    if (supRole?.id) {
+      assignedRoleId = supRole.id;
+      assignedUserId = null;
+    }
+  }
+
   const taskId = crypto.randomUUID();
   await db.insert(taskInstances).values({
     id: taskId,
@@ -370,7 +386,8 @@ export async function assignEodStockClosePerson(params: {
     definitionId: def.id,
     status: "pending",
     priority: "high",
-    assignedUserId: userId,
+    assignedRoleId,
+    assignedUserId,
     contextData: {
       locationId,
       employeeId,

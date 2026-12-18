@@ -521,7 +521,10 @@ export default function CreatePOPage() {
                         <th style={{ width: "12%" }}>Calculated Order</th>
                       </>
                     ) : (
-                      <th style={{ width: "12%" }}>Order Qty</th>
+                      <>
+                        <th style={{ width: "12%" }}>Closing Qty</th>
+                        <th style={{ width: "12%" }}>Order Qty</th>
+                      </>
                     )}
                   </tr>
                 </thead>
@@ -652,21 +655,28 @@ export default function CreatePOPage() {
                             </td>
                           </>
                         ) : (
-                          <td>
-                            <input 
-                              type="number" 
-                              min="0" 
-                              step="any"
-                              value={item.orderedQuantity} 
-                              className="kalki-input"
-                              onChange={e => {
-                                const next = [...vendorItems];
-                                next[index].orderedQuantity = e.target.value;
-                                setVendorItems(next);
-                              }} 
-                              style={{ width: "110px", height: "36px", fontSize: "13px" }}
-                            />
-                          </td>
+                          <>
+                            <td style={{ fontSize: "13px", color: "#475569", fontWeight: 600 }}>
+                              {item.availableStock !== undefined && item.availableStock !== "" && item.availableStock !== null
+                                ? `${item.availableStock} ${item.unitOfMeasure || ""}`.trim()
+                                : "—"}
+                            </td>
+                            <td>
+                              <input 
+                                type="number" 
+                                min="0" 
+                                step="any"
+                                value={item.orderedQuantity} 
+                                className="kalki-input"
+                                onChange={e => {
+                                  const next = [...vendorItems];
+                                  next[index].orderedQuantity = e.target.value;
+                                  setVendorItems(next);
+                                }} 
+                                style={{ width: "110px", height: "36px", fontSize: "13px" }}
+                              />
+                            </td>
+                          </>
                         )}
                       </tr>
                     );
