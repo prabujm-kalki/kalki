@@ -417,10 +417,20 @@ export async function fetchEmployeePersonalPulse(params?: {
         .leftJoin(vendors, eq(purchaseSchedules.vendorId, vendors.id))
         .where(and(...scheduleConditions));
 
+      const { gte } = await import("drizzle-orm");
+      const todayTaskRows = await db
+        .select({ contextData: taskInstances.contextData })
+        .from(taskInstances)
+        .where(
+          and(
+            eq(taskInstances.organizationId, organizationId),
+            gte(taskInstances.createdAt, startOfTodayIST)
+          )
+        );
+
       const spawnedTodayScheduleIds = new Set(
-        taskRows
-          .filter(({ instance }) => new Date(instance.createdAt) >= startOfTodayIST)
-          .map(({ instance }) => (instance.contextData as any)?.scheduleId)
+        todayTaskRows
+          .map((t) => (t.contextData as any)?.scheduleId)
           .filter(Boolean)
       );
 
