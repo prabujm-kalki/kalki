@@ -27,7 +27,7 @@ const createAccountSchema = z.object({
   accountGroupId: z.string().uuid(),
   name: z.string().min(1).max(255),
   code: z.string().min(1).max(50),
-  description: z.string().optional(),
+  description: z.string().nullable().optional(),
   isSystemAccount: z.boolean().default(false),
 });
 
@@ -139,7 +139,7 @@ export const updateAccountSchema = z.object({
   accountGroupId: z.string().uuid(),
   name: z.string().min(1).max(255),
   code: z.string().min(1).max(50),
-  description: z.string().optional(),
+  description: z.string().nullable().optional(),
   isActive: z.boolean(),
 });
 

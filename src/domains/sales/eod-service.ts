@@ -11,7 +11,9 @@ import {
   journalEntries,
   journalLineItems,
   accounts,
-  locations
+  locations,
+  payments,
+  vendors
 } from "@/db/schema";
 import { eq, and, sql, desc, gte, lte } from "drizzle-orm";
 import { processAccountingEvent } from "@/domains/finance/event-engine";
@@ -98,6 +100,59 @@ export async function getDayCloseContext(
       // Default to Cash/Petty Cash/Cashier Drawer
       cashExpenses += amt;
     }
+  }
+
+  // 2b. Fetch Today's Vendor / PO Payments made via Cash / Petty Cash
+  const vendorCashPayments = await db
+    .select({
+      id: payments.id,
+      amount: payments.amount,
+      referenceDetails: payments.referenceDetails,
+      vendorName: vendors.name,
+      accountName: accounts.name,
+    })
+    .from(payments)
+    .leftJoin(vendors, eq(payments.vendorId, vendors.id))
+    .leftJoin(
+      journalEntries,
+      and(
+        eq(journalEntries.sourceReferenceId, payments.id),
+        eq(journalEntries.organizationId, organizationId)
+      )
+    )
+    .leftJoin(
+      journalLineItems,
+      and(
+        eq(journalLineItems.journalEntryId, journalEntries.id),
+        sql`CAST(${journalLineItems.credit} AS NUMERIC) > 0`
+      )
+    )
+    .leftJoin(accounts, eq(journalLineItems.accountId, accounts.id))
+    .where(
+      and(
+        eq(payments.organizationId, organizationId),
+        eq(payments.locationId, locationId),
+        eq(payments.paymentMode, "CASH"),
+        eq(payments.paymentDate, date)
+      )
+    );
+
+  const seenPaymentIds = new Set<string>();
+  for (const vp of vendorCashPayments) {
+    if (seenPaymentIds.has(vp.id)) continue;
+    seenPaymentIds.add(vp.id);
+    const amt = parseFloat(vp.amount || "0");
+    if (amt <= 0) continue;
+    cashExpenses += amt;
+    expenses.push({
+      id: vp.id,
+      voucherNumber: vp.referenceDetails || `PAY-${vp.id.slice(0, 8).toUpperCase()}`,
+      vendorName: vp.vendorName || "Vendor Payment",
+      itemName: `Vendor Payment (${vp.accountName || "Petty Cash"})`,
+      totalAmount: vp.amount,
+      paymentSource: "PETTY_CASH",
+      auditStatus: "AUDITED_CLEARED",
+    });
   }
 
   // 3. Fetch Today's System Sales from TMBill (Querying salesReceipts primary source)
@@ -396,6 +451,29 @@ export async function closeDay(
       if (src.includes("UPI") || src.includes("ONLINE") || src.includes("GPAY") || src.includes("PHONEPE")) {
         upiExpenses += amt;
       } else {
+        cashExpenses += amt;
+      }
+    }
+
+    // 3b. Include Today's Vendor / PO Payments made via Cash / Petty Cash
+    const vendorCashPayments = await tx
+      .select({
+        id: payments.id,
+        amount: payments.amount,
+      })
+      .from(payments)
+      .where(
+        and(
+          eq(payments.organizationId, organizationId),
+          eq(payments.locationId, locationId),
+          eq(payments.paymentMode, "CASH"),
+          eq(payments.paymentDate, date)
+        )
+      );
+
+    for (const vp of vendorCashPayments) {
+      const amt = parseFloat(vp.amount || "0");
+      if (amt > 0) {
         cashExpenses += amt;
       }
     }

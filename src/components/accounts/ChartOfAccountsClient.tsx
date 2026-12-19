@@ -315,7 +315,7 @@ export function ChartOfAccountsClient() {
           backgroundColor: 'rgba(15, 23, 42, 0.6)',
           backdropFilter: 'blur(4px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 9999
+          zIndex: 1000
         }}>
           <div style={{
             backgroundColor: '#fff', borderRadius: '12px', width: '480px', maxWidth: '90vw',
@@ -393,7 +393,7 @@ export function ChartOfAccountsClient() {
           backgroundColor: 'rgba(15, 23, 42, 0.6)',
           backdropFilter: 'blur(4px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 9999
+          zIndex: 1000
         }}>
           <div style={{
             backgroundColor: '#fff', borderRadius: '12px', width: '480px', maxWidth: '90vw',
@@ -481,7 +481,7 @@ export function ChartOfAccountsClient() {
           backgroundColor: 'rgba(15, 23, 42, 0.6)',
           backdropFilter: 'blur(4px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 9999
+          zIndex: 1000
         }}>
           <div style={{
             backgroundColor: '#fff', borderRadius: '12px', width: '480px', maxWidth: '90vw',
@@ -547,7 +547,7 @@ export function ChartOfAccountsClient() {
           backgroundColor: 'rgba(15, 23, 42, 0.6)',
           backdropFilter: 'blur(4px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 9999
+          zIndex: 1000
         }}>
           <div style={{
             backgroundColor: '#fff', borderRadius: '12px', width: '480px', maxWidth: '90vw',
