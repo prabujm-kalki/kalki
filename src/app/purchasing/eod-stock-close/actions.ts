@@ -383,18 +383,88 @@ export async function assignEodStockClosePerson(params: {
     def = { id: defId };
   }
 
+/**
+ * Dynamically resolves the review/approval role for purchasing workflows:
+ * 1. Routine/Schedule's configured `reviewRoleId` (for vendor + location)
+ * 2. Location's `locationPolicies.reviewRoleId`
+ * 3. Submitter's reporting role (`businessRoles.reportsToRoleId`)
+ * 4. Fallback to a role matching `%supervisor%` in the organization
+ */
+async function resolvePurchasingReviewRoleId(params: {
+  organizationId: string;
+  locationId: string;
+  vendorId?: string | null;
+  submitterUserId?: string | null;
+}): Promise<string | null> {
+  const { organizationId, locationId, vendorId, submitterUserId } = params;
+  const { businessRoles, employees, locationPolicies } = await import("@/db/schema");
+  const { ilike, isNotNull } = await import("drizzle-orm");
+
+  if (vendorId) {
+    const [sched] = await db
+      .select({ reviewRoleId: purchaseSchedules.reviewRoleId })
+      .from(purchaseSchedules)
+      .where(
+        and(
+          eq(purchaseSchedules.organizationId, organizationId),
+          eq(purchaseSchedules.locationId, locationId),
+          eq(purchaseSchedules.vendorId, vendorId),
+          eq(purchaseSchedules.isActive, true),
+          isNotNull(purchaseSchedules.reviewRoleId)
+        )
+      )
+      .limit(1);
+    if (sched?.reviewRoleId) return sched.reviewRoleId;
+  }
+
+  const [locPolicy] = await db
+    .select({ reviewRoleId: locationPolicies.reviewRoleId })
+    .from(locationPolicies)
+    .where(
+      and(
+        eq(locationPolicies.organizationId, organizationId),
+        eq(locationPolicies.locationId, locationId),
+        isNotNull(locationPolicies.reviewRoleId)
+      )
+    )
+    .limit(1);
+  if (locPolicy?.reviewRoleId) return locPolicy.reviewRoleId;
+
+  if (submitterUserId) {
+    const [emp] = await db
+      .select({ reportsToRoleId: businessRoles.reportsToRoleId })
+      .from(employees)
+      .innerJoin(businessRoles, eq(employees.businessRoleId, businessRoles.id))
+      .where(
+        and(
+          eq(employees.organizationId, organizationId),
+          eq(employees.userId, submitterUserId),
+          isNotNull(businessRoles.reportsToRoleId)
+        )
+      )
+      .limit(1);
+    if (emp?.reportsToRoleId) return emp.reportsToRoleId;
+  }
+
+  const [supRole] = await db
+    .select({ id: businessRoles.id })
+    .from(businessRoles)
+    .where(and(eq(businessRoles.organizationId, organizationId), ilike(businessRoles.name, "%supervisor%")))
+    .limit(1);
+
+  return supRole?.id || null;
+}
+
   let assignedRoleId: string | null = null;
   let assignedUserId: string | null = userId;
   if (taskType === "po_placed") {
-    const { businessRoles } = await import("@/db/schema");
-    const { ilike } = await import("drizzle-orm");
-    const [supRole] = await db
-      .select({ id: businessRoles.id })
-      .from(businessRoles)
-      .where(and(eq(businessRoles.organizationId, organizationId), ilike(businessRoles.name, "%supervisor%")))
-      .limit(1);
-    if (supRole?.id) {
-      assignedRoleId = supRole.id;
+    const resolvedRoleId = await resolvePurchasingReviewRoleId({
+      organizationId,
+      locationId,
+      submitterUserId: userId,
+    });
+    if (resolvedRoleId) {
+      assignedRoleId = resolvedRoleId;
       assignedUserId = null;
     }
   }
@@ -448,11 +518,10 @@ export async function submitEodStockCloseAction(params: {
 
   // Auto-generate tentative PO(s) in pending_approval from closing stock + item targets
   try {
-    const { purchaseOrders, purchaseOrderLines, vendorItems, items, vendors, businessRoles } = await import("@/db/schema");
-    const { ilike } = await import("drizzle-orm");
+    const { purchaseOrders, purchaseOrderLines, vendorItems, items, vendors } = await import("@/db/schema");
     const itemIds = params.entries.map((e) => e.itemId).filter(Boolean);
     if (itemIds.length > 0) {
-      const [itemRows, vItemRows, supRole] = await Promise.all([
+      const [itemRows, vItemRows] = await Promise.all([
         db
           .select({
             id: items.id,
@@ -471,11 +540,6 @@ export async function submitEodStockCloseAction(params: {
           .from(vendorItems)
           .innerJoin(vendors, eq(vendorItems.vendorId, vendors.id))
           .where(and(eq(vendorItems.organizationId, params.organizationId), inArray(vendorItems.itemId, itemIds))),
-        db
-          .select({ id: businessRoles.id })
-          .from(businessRoles)
-          .where(and(eq(businessRoles.organizationId, params.organizationId), ilike(businessRoles.name, "%supervisor%")))
-          .limit(1),
       ]);
 
       const itemMap = new Map(itemRows.map((i) => [i.id, i]));
@@ -505,6 +569,13 @@ export async function submitEodStockCloseAction(params: {
         const cleanPrefix = group.vendorName.replace(/[^A-Za-z0-9]/g, "_").slice(0, 12);
         const poNumber = `${cleanPrefix}-${istDate}-${Math.floor(10 + Math.random() * 90)}`;
 
+        const reviewRoleId = await resolvePurchasingReviewRoleId({
+          organizationId: params.organizationId,
+          locationId: params.locationId,
+          vendorId: vId,
+          submitterUserId: session.user.id,
+        });
+
         const [newPo] = await db
           .insert(purchaseOrders)
           .values({
@@ -516,7 +587,7 @@ export async function submitEodStockCloseAction(params: {
             paymentMethod: "credit",
             status: "pending_approval",
             publicToken: crypto.randomUUID(),
-            reviewRoleId: supRole[0]?.id || null,
+            reviewRoleId,
             createdByUserId: session.user.id,
           })
           .returning({ id: purchaseOrders.id });
