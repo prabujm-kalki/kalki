@@ -608,6 +608,15 @@ export async function submitEodStockCloseAction(params: {
     console.error("Auto-PO generation on EOD stock close failed:", autoPoErr);
   }
 
+  try {
+    const { revalidatePath } = await import("next/cache");
+    revalidatePath("/");
+    revalidatePath("/purchasing/dashboard");
+    revalidatePath("/tasks");
+  } catch {
+    // ignore revalidation errors in non-request contexts
+  }
+
   return res;
 }
 
