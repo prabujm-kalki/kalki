@@ -44,6 +44,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       .select({
         line: purchaseOrderLines,
         itemName: items.nameEn,
+        unit: items.unit,
       })
       .from(purchaseOrderLines)
       .innerJoin(items, eq(purchaseOrderLines.itemId, items.id))
@@ -56,12 +57,47 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
             )
       );
 
+    // Fetch latest EOD closing stock snapshot for this location/vendor to display alongside suggested qty
+    const closingStockMap = new Map<string, number>();
+    try {
+      const { taskInstances } = await import("@/db/schema");
+      const { desc } = await import("drizzle-orm");
+      const recentEodTasks = await db
+        .select({ completionData: taskInstances.completionData })
+        .from(taskInstances)
+        .where(
+          and(
+            eq(taskInstances.organizationId, po.organizationId),
+            eq(taskInstances.status, "completed"),
+            sql`${taskInstances.contextData}->>'locationId' = ${po.locationId}`,
+            sql`${taskInstances.completionData}->>'type' = 'eod_closing_stock'`
+          )
+        )
+        .orderBy(desc(taskInstances.completedAt))
+        .limit(10);
+
+      for (const t of recentEodTasks) {
+        const entries = (t.completionData as any)?.entries;
+        if (Array.isArray(entries)) {
+          for (const e of entries) {
+            if (e?.itemId && !closingStockMap.has(e.itemId)) {
+              closingStockMap.set(e.itemId, Number(e.closingStock ?? 0));
+            }
+          }
+        }
+      }
+    } catch {
+      // non-fatal
+    }
+
     return NextResponse.json({
       po: po,
       vendorName: poQuery[0].vendorName,
       lines: lines.map(l => ({
         ...l.line,
         itemName: l.itemName,
+        unit: l.unit,
+        eodClosingStock: closingStockMap.has(l.line.itemId) ? closingStockMap.get(l.line.itemId) : null,
       }))
     });
   } catch (error: any) {

@@ -2455,6 +2455,7 @@ export default function PurchaseDashboardPage() {
                     <thead>
                       <tr style={{ borderBottom: "2px solid #e2e8f0", textAlign: "left", backgroundColor: "#f8fafc" }}>
                         <th style={{ padding: "8px 10px", fontWeight: 600, color: "#475569" }}>Item Name</th>
+                        <th style={{ padding: "8px 10px", fontWeight: 600, color: "#475569", width: "110px" }}>Closing Stock</th>
                         <th style={{ padding: "8px 10px", fontWeight: 600, color: "#475569", width: "120px" }}>Quantity</th>
                         <th style={{ padding: "8px 10px", fontWeight: 600, color: "#475569", textAlign: "right", width: "100px" }}>Unit Rate</th>
                         <th style={{ padding: "8px 10px", fontWeight: 600, color: "#475569", textAlign: "right", width: "100px" }}>Total</th>
@@ -2467,6 +2468,9 @@ export default function PurchaseDashboardPage() {
                           <tr key={line.id || idx} style={{ borderBottom: "1px solid #f1f5f9" }}>
                             <td style={{ padding: "10px", fontWeight: 500, color: "#0f172a" }}>
                               {line.itemName || "Item"}
+                            </td>
+                            <td style={{ padding: "10px", color: "#64748b", fontSize: "12px", whiteSpace: "nowrap" }}>
+                              {line.eodClosingStock != null ? `${line.eodClosingStock}${line.unit ? ` ${line.unit}` : ""}` : "—"}
                             </td>
                             <td style={{ padding: "10px", whiteSpace: "nowrap" }}>
                               <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
