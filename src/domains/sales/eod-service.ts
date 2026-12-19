@@ -116,7 +116,7 @@ export async function getDayCloseContext(
     .leftJoin(
       journalEntries,
       and(
-        eq(journalEntries.sourceReferenceId, payments.id),
+        sql`${journalEntries.sourceReferenceId} = ${payments.id}::text`,
         eq(journalEntries.organizationId, organizationId)
       )
     )
