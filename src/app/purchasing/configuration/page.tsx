@@ -126,32 +126,125 @@ export default async function ConfigurationPage({ searchParams }: { searchParams
   }
 
   return (
-    <div className="stack">
-      <section className="panel">
-        <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', paddingBottom: '2rem' }}>
+      {/* Premium Module Header */}
+      <div style={{
+        background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #312e81 100%)',
+        borderRadius: '16px',
+        padding: '1.75rem 2rem',
+        color: '#ffffff',
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: '1rem',
+        boxShadow: '0 10px 25px -5px rgba(15, 23, 42, 0.18)',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{
+            width: '48px',
+            height: '48px',
+            borderRadius: '12px',
+            background: 'linear-gradient(135deg, #6366f1 0%, #3b82f6 100%)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 4px 12px rgba(99, 102, 241, 0.4)',
+            flexShrink: 0,
+          }}>
+            <Shield size={24} color="#ffffff" />
+          </div>
           <div>
-            <h2>Configuration</h2>
-            <p className="muted">Purchasing module configuration.</p>
+            <h2 style={{ margin: 0, fontSize: '1.5rem', fontWeight: '700', letterSpacing: '-0.02em', color: '#ffffff' }}>
+              Purchasing Configuration
+            </h2>
+            <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.875rem', color: '#cbd5e1' }}>
+              Manage EOD gates, routine automations, approval routing, escalation policies, and item classifications.
+            </p>
           </div>
         </div>
-        
-        <div style={{ padding: "1.5rem" }}>
-          <EodGateAssignmentPanel organizationId={organizationId} locationId={locationId} />
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '2rem', marginBottom: '1.5rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <span style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '6px 12px',
+            borderRadius: '999px',
+            backgroundColor: 'rgba(255, 255, 255, 0.1)',
+            border: '1px solid rgba(255, 255, 255, 0.18)',
+            fontSize: '0.775rem',
+            fontWeight: '600',
+            color: '#e2e8f0',
+          }}>
+            <Clock size={13} color="#60a5fa" />
+            {schedules.length} Active {schedules.length === 1 ? 'Schedule' : 'Schedules'}
+          </span>
+        </div>
+      </div>
+
+      {/* EOD Gate Assignments */}
+      <div style={{
+        backgroundColor: '#ffffff',
+        borderRadius: '14px',
+        border: '1px solid #e2e8f0',
+        boxShadow: '0 4px 16px -4px rgba(15, 23, 42, 0.06)',
+        padding: '1.5rem',
+      }}>
+        <EodGateAssignmentPanel organizationId={organizationId} locationId={locationId} />
+      </div>
+
+      {/* Routine Automations Card */}
+      <section style={{
+        backgroundColor: '#ffffff',
+        borderRadius: '14px',
+        border: '1px solid #e2e8f0',
+        boxShadow: '0 4px 16px -4px rgba(15, 23, 42, 0.06)',
+        overflow: 'hidden',
+      }}>
+        <div style={{
+          padding: '1.25rem 1.5rem',
+          borderBottom: '1px solid #f1f5f9',
+          background: 'linear-gradient(to right, #f8fafc, #ffffff)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '1rem',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.875rem' }}>
+            <div style={{
+              width: '40px',
+              height: '40px',
+              borderRadius: '10px',
+              backgroundColor: '#eef2ff',
+              border: '1px solid #c7d2fe',
+              color: '#4f46e5',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}>
+              <Clock size={20} />
+            </div>
             <div>
-              <h3 style={{ fontSize: '1.1rem', margin: '0 0 0.25rem 0' }}>Routine Automations</h3>
-              <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#0f172a', margin: '0 0 0.2rem 0' }}>
+                Routine Automations
+              </h3>
+              <p style={{ margin: 0, fontSize: '0.835rem', color: '#64748b' }}>
                 Manage scheduled purchasing tasks and monitor their execution status.
               </p>
             </div>
-            <Link 
-              href={`/purchasing/schedules/new${querySuffix}`}
-              className="kalki-button primary"
-              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', textDecoration: 'none' }}
-            >
-              <Plus size={16} /> Create Routine Task
-            </Link>
           </div>
+          <Link
+            href={`/purchasing/schedules/new${querySuffix}`}
+            className="kalki-button kalki-button--primary"
+            style={{ gap: '0.5rem', textDecoration: 'none', boxShadow: '0 2px 8px rgba(37, 99, 235, 0.25)' }}
+          >
+            <Plus size={16} /> Create Routine Task
+          </Link>
+        </div>
+
+        <div style={{ padding: '1.5rem' }}>
 
           {schedules.length === 0 ? (
             <div style={{ padding: '2.5rem', textAlign: 'center', border: '1px dashed var(--border-color)', borderRadius: '8px', backgroundColor: '#f8fafc' }}>
@@ -431,75 +524,156 @@ export default async function ConfigurationPage({ searchParams }: { searchParams
             />
           </div>
         </div>
+      </section>
 
-        {/* Approval Routing Rules Section */}
-        <div style={{ padding: "1.5rem", borderTop: "1px solid var(--border-color)" }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+      {/* Approval Routing Rules Section */}
+      <section style={{
+        backgroundColor: '#ffffff',
+        borderRadius: '14px',
+        border: '1px solid #e2e8f0',
+        boxShadow: '0 4px 16px -4px rgba(15, 23, 42, 0.06)',
+        overflow: 'hidden',
+      }}>
+        <div style={{
+          padding: '1.25rem 1.5rem',
+          borderBottom: '1px solid #f1f5f9',
+          background: 'linear-gradient(to right, #f8fafc, #ffffff)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '1rem',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.875rem' }}>
+            <div style={{
+              width: '40px',
+              height: '40px',
+              borderRadius: '10px',
+              backgroundColor: '#ecfdf5',
+              border: '1px solid #a7f3d0',
+              color: '#059669',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}>
+              <GitMerge size={20} />
+            </div>
             <div>
-              <h3 style={{ fontSize: '1.1rem', margin: '0 0 0.25rem 0' }}>Approval Routing Rules</h3>
-              <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#0f172a', margin: '0 0 0.2rem 0' }}>
+                Approval Routing Rules
+              </h3>
+              <p style={{ margin: 0, fontSize: '0.835rem', color: '#64748b' }}>
                 Define condition-based rules to route Purchase Orders to the correct approver (e.g., limits above ₹10,000).
               </p>
             </div>
-            <Link 
-              href={`/purchasing/configuration/routing/new${querySuffix}`}
-              className="kalki-button secondary"
-              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', textDecoration: 'none' }}
-            >
-              <Plus size={16} /> Create Rule
-            </Link>
           </div>
-          
-          <div style={{ padding: '2rem', textAlign: 'center', border: '1px dashed var(--border-color)', borderRadius: '8px', backgroundColor: '#f8fafc' }}>
-            <GitMerge size={24} style={{ color: 'var(--text-muted)', marginBottom: '1rem' }} />
-            <h4 style={{ margin: '0 0 0.5rem 0', color: 'var(--text-primary)' }}>No Routing Rules Configured</h4>
-            <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+          <Link
+            href={`/purchasing/configuration/routing/new${querySuffix}`}
+            className="kalki-button kalki-button--secondary"
+            style={{ gap: '0.5rem', textDecoration: 'none' }}
+          >
+            <Plus size={16} /> Create Rule
+          </Link>
+        </div>
+
+        <div style={{ padding: '1.5rem' }}>
+          <div style={{ padding: '2rem', textAlign: 'center', border: '1px dashed #cbd5e1', borderRadius: '10px', backgroundColor: '#f8fafc' }}>
+            <GitMerge size={26} style={{ color: '#10b981', marginBottom: '0.75rem' }} />
+            <h4 style={{ margin: '0 0 0.4rem 0', color: '#0f172a', fontWeight: '600' }}>No Routing Rules Configured</h4>
+            <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>
               All purchase orders are currently being routed to the default manager. Configure rules to change this behavior.
             </p>
           </div>
         </div>
+      </section>
 
-        {/* Escalation Policies Section */}
-        <div style={{ padding: "1.5rem", borderTop: "1px solid var(--border-color)" }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+      {/* Escalation Policies Section */}
+      <section style={{
+        backgroundColor: '#ffffff',
+        borderRadius: '14px',
+        border: '1px solid #e2e8f0',
+        boxShadow: '0 4px 16px -4px rgba(15, 23, 42, 0.06)',
+        overflow: 'hidden',
+      }}>
+        <div style={{
+          padding: '1.25rem 1.5rem',
+          borderBottom: '1px solid #f1f5f9',
+          background: 'linear-gradient(to right, #f8fafc, #ffffff)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '1rem',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.875rem' }}>
+            <div style={{
+              width: '40px',
+              height: '40px',
+              borderRadius: '10px',
+              backgroundColor: '#fffbeb',
+              border: '1px solid #fde68a',
+              color: '#d97706',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}>
+              <Shield size={20} />
+            </div>
             <div>
-              <h3 style={{ fontSize: '1.1rem', margin: '0 0 0.25rem 0' }}>Escalation Policies</h3>
-              <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#0f172a', margin: '0 0 0.2rem 0' }}>
+                Escalation Policies
+              </h3>
+              <p style={{ margin: 0, fontSize: '0.835rem', color: '#64748b' }}>
                 Set up automated alerts for missed tasks or stalled approvals to ensure timely action.
               </p>
             </div>
-            <Link 
-              href={`/purchasing/configuration/escalation/new${querySuffix}`}
-              className="kalki-button secondary"
-              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', textDecoration: 'none' }}
-            >
-              <Plus size={16} /> Create Policy
-            </Link>
           </div>
-          
-          <div style={{ padding: '2rem', textAlign: 'center', border: '1px dashed var(--border-color)', borderRadius: '8px', backgroundColor: '#f8fafc' }}>
-            <Shield size={24} style={{ color: 'var(--text-muted)', marginBottom: '1rem' }} />
-            <h4 style={{ margin: '0 0 0.5rem 0', color: 'var(--text-primary)' }}>No Escalation Policies Configured</h4>
-            <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+          <Link
+            href={`/purchasing/configuration/escalation/new${querySuffix}`}
+            className="kalki-button kalki-button--secondary"
+            style={{ gap: '0.5rem', textDecoration: 'none' }}
+          >
+            <Plus size={16} /> Create Policy
+          </Link>
+        </div>
+
+        <div style={{ padding: '1.5rem' }}>
+          <div style={{ padding: '2rem', textAlign: 'center', border: '1px dashed #cbd5e1', borderRadius: '10px', backgroundColor: '#f8fafc' }}>
+            <Shield size={26} style={{ color: '#f59e0b', marginBottom: '0.75rem' }} />
+            <h4 style={{ margin: '0 0 0.4rem 0', color: '#0f172a', fontWeight: '600' }}>No Escalation Policies Configured</h4>
+            <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>
               Missed tasks will not trigger automated escalations. Configure policies to notify managers of delays.
             </p>
           </div>
         </div>
+      </section>
 
-        {/* Post-Receiving Workflow Configuration */}
-        <div style={{ padding: "1.5rem", borderTop: "1px solid var(--border-color)" }}>
-          <PurchaseRoutingConfigPanel 
-            organizationId={resolvedParams.organizationId || ""} 
-            locationId={resolvedParams.locationId || ""} 
-          />
-        </div>
+      {/* Post-Receiving Workflow Configuration */}
+      <section style={{
+        backgroundColor: '#ffffff',
+        borderRadius: '14px',
+        border: '1px solid #e2e8f0',
+        boxShadow: '0 4px 16px -4px rgba(15, 23, 42, 0.06)',
+        padding: '1.5rem',
+      }}>
+        <PurchaseRoutingConfigPanel
+          organizationId={resolvedParams.organizationId || ""}
+          locationId={resolvedParams.locationId || ""}
+        />
+      </section>
 
-        {/* Item Classification Manager */}
-        <div style={{ padding: "1.5rem", borderTop: "1px solid var(--border-color)" }}>
-          <ItemTypesManager />
-          <ItemClassificationManager />
-        </div>
-
+      {/* Item Classification Manager */}
+      <section style={{
+        backgroundColor: '#ffffff',
+        borderRadius: '14px',
+        border: '1px solid #e2e8f0',
+        boxShadow: '0 4px 16px -4px rgba(15, 23, 42, 0.06)',
+        padding: '1.5rem',
+      }}>
+        <ItemTypesManager />
+        <ItemClassificationManager />
       </section>
     </div>
   );
