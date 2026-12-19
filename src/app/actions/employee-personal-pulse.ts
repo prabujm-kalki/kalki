@@ -237,7 +237,7 @@ export async function fetchEmployeePersonalPulse(params?: {
 
     const taskConditions = [
       eq(taskInstances.organizationId, organizationId),
-      inArray(taskInstances.status, ["pending", "in_progress", "overdue"])
+      inArray(taskInstances.status, ["pending", "in_progress", "overdue", "audit_pending"])
     ];
 
     if (locationId) {
