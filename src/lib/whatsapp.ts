@@ -303,6 +303,108 @@ export async function sendWhatsAppTextMessage(
   }
 }
 
+/**
+ * Uploads a PDF buffer to Meta WhatsApp Cloud API and sends it as a document message.
+ */
+export async function sendWhatsAppDocument(
+  mobileNumber: string,
+  pdfBuffer: Buffer,
+  filename: string,
+  caption: string,
+  organizationId?: string
+): Promise<SendWhatsAppTemplateResponse> {
+  const { phoneNumberId, apiToken: token } = await getWhatsAppCredentials(organizationId);
+
+  if (!token || !phoneNumberId) {
+    return {
+      success: false,
+      error: "WhatsApp API credentials are not configured in Settings > General Settings.",
+    };
+  }
+
+  const recipient = formatWhatsAppMobile(mobileNumber);
+  if (!recipient || recipient.length < 10) {
+    return { success: false, error: `Invalid phone number format: ${mobileNumber}` };
+  }
+
+  try {
+    // 1. Upload PDF media to Meta Cloud API
+    const formData = new FormData();
+    formData.append("messaging_product", "whatsapp");
+    const blob = new Blob([new Uint8Array(pdfBuffer)], { type: "application/pdf" });
+    formData.append("file", blob, filename);
+
+    const mediaRes = await fetch(`https://graph.facebook.com/v19.0/${phoneNumberId}/media`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      body: formData,
+    });
+
+    const mediaData = await mediaRes.json().catch(() => ({}));
+    if (!mediaRes.ok || !mediaData?.id) {
+      const errMsg = mediaData?.error?.message || `Media upload failed (HTTP ${mediaRes.status})`;
+      return { success: false, error: errMsg, status: mediaRes.status };
+    }
+
+    // 2. Send document message using the uploaded media ID
+    const endpoint = `https://graph.facebook.com/v19.0/${phoneNumberId}/messages`;
+    const payload = {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: recipient,
+      type: "document",
+      document: {
+        id: mediaData.id,
+        filename,
+        caption,
+      },
+    };
+
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const errMsg = data?.error?.message || `HTTP ${response.status} ${response.statusText}`;
+      return { success: false, error: errMsg, status: response.status };
+    }
+
+    const messageId = data?.messages?.[0]?.id;
+    if (messageId) {
+      try {
+        const orgId = organizationId || (await db.select({ id: organizations.id }).from(organizations).limit(1))[0]?.id;
+        if (orgId) {
+          await db
+            .insert(whatsappCommunications)
+            .values({
+              organizationId: orgId,
+              metaMessageId: messageId,
+              direction: "OUTBOUND",
+              status: "SENT",
+              messageType: "document",
+              content: `${filename}: ${caption}`,
+              senderNumber: phoneNumberId,
+              recipientNumber: recipient,
+            })
+            .onConflictDoNothing();
+        }
+      } catch (logErr) {}
+    }
+
+    return { success: true, messageId, status: response.status };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Network error" };
+  }
+}
+
 /* ==========================================================================
    WhatsApp Inbound Webhooks & Events
    ========================================================================== */
