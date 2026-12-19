@@ -178,7 +178,7 @@ export function EodStockCloseClient({
       const res = await submitEodStockCloseAction({
         organizationId,
         locationId,
-        taskId: activeTask?.id || urlTaskId || undefined,
+        taskId: urlTaskId || activeTask?.id || undefined,
         entries,
       });
 

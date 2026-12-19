@@ -20,6 +20,79 @@ import {
   type ClosingStockEntry,
 } from "@/domains/purchasing/eodClosingStockService";
 
+/**
+ * Dynamically resolves the review/approval role for purchasing workflows:
+ * 1. Routine/Schedule's configured `reviewRoleId` (for vendor + location)
+ * 2. Location's `locationPolicies.reviewRoleId`
+ * 3. Submitter's reporting role (`businessRoles.reportsToRoleId`)
+ * 4. Fallback to a role matching `%supervisor%` in the organization
+ */
+async function resolvePurchasingReviewRoleId(params: {
+  organizationId: string;
+  locationId: string;
+  vendorId?: string | null;
+  submitterUserId?: string | null;
+}): Promise<string | null> {
+  const { organizationId, locationId, vendorId, submitterUserId } = params;
+  const { businessRoles, employees, employeeRoleAssignments, locationPolicies } = await import("@/db/schema");
+  const { ilike, isNotNull } = await import("drizzle-orm");
+
+  if (vendorId) {
+    const [sched] = await db
+      .select({ reviewRoleId: purchaseSchedules.reviewRoleId })
+      .from(purchaseSchedules)
+      .where(
+        and(
+          eq(purchaseSchedules.organizationId, organizationId),
+          eq(purchaseSchedules.locationId, locationId),
+          eq(purchaseSchedules.vendorId, vendorId),
+          eq(purchaseSchedules.isActive, true),
+          isNotNull(purchaseSchedules.reviewRoleId)
+        )
+      )
+      .limit(1);
+    if (sched?.reviewRoleId) return sched.reviewRoleId;
+  }
+
+  const [locPolicy] = await db
+    .select({ reviewRoleId: locationPolicies.reviewRoleId })
+    .from(locationPolicies)
+    .where(
+      and(
+        eq(locationPolicies.organizationId, organizationId),
+        eq(locationPolicies.locationId, locationId),
+        isNotNull(locationPolicies.reviewRoleId)
+      )
+    )
+    .limit(1);
+  if (locPolicy?.reviewRoleId) return locPolicy.reviewRoleId;
+
+  if (submitterUserId) {
+    const [emp] = await db
+      .select({ reportsToRoleId: businessRoles.reportsToRoleId })
+      .from(employees)
+      .innerJoin(employeeRoleAssignments, eq(employeeRoleAssignments.employeeId, employees.id))
+      .innerJoin(businessRoles, eq(employeeRoleAssignments.roleId, businessRoles.id))
+      .where(
+        and(
+          eq(employees.organizationId, organizationId),
+          eq(employees.userId, submitterUserId),
+          isNotNull(businessRoles.reportsToRoleId)
+        )
+      )
+      .limit(1);
+    if (emp?.reportsToRoleId) return emp.reportsToRoleId;
+  }
+
+  const [supRole] = await db
+    .select({ id: businessRoles.id })
+    .from(businessRoles)
+    .where(and(eq(businessRoles.organizationId, organizationId), ilike(businessRoles.name, "%supervisor%")))
+    .limit(1);
+
+  return supRole?.id || null;
+}
+
 function getIstDayAndMinutes(): { todayShort: string; currentMinutes: number } {
   const now = new Date();
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -382,79 +455,6 @@ export async function assignEodStockClosePerson(params: {
     });
     def = { id: defId };
   }
-
-/**
- * Dynamically resolves the review/approval role for purchasing workflows:
- * 1. Routine/Schedule's configured `reviewRoleId` (for vendor + location)
- * 2. Location's `locationPolicies.reviewRoleId`
- * 3. Submitter's reporting role (`businessRoles.reportsToRoleId`)
- * 4. Fallback to a role matching `%supervisor%` in the organization
- */
-async function resolvePurchasingReviewRoleId(params: {
-  organizationId: string;
-  locationId: string;
-  vendorId?: string | null;
-  submitterUserId?: string | null;
-}): Promise<string | null> {
-  const { organizationId, locationId, vendorId, submitterUserId } = params;
-  const { businessRoles, employees, employeeRoleAssignments, locationPolicies } = await import("@/db/schema");
-  const { ilike, isNotNull } = await import("drizzle-orm");
-
-  if (vendorId) {
-    const [sched] = await db
-      .select({ reviewRoleId: purchaseSchedules.reviewRoleId })
-      .from(purchaseSchedules)
-      .where(
-        and(
-          eq(purchaseSchedules.organizationId, organizationId),
-          eq(purchaseSchedules.locationId, locationId),
-          eq(purchaseSchedules.vendorId, vendorId),
-          eq(purchaseSchedules.isActive, true),
-          isNotNull(purchaseSchedules.reviewRoleId)
-        )
-      )
-      .limit(1);
-    if (sched?.reviewRoleId) return sched.reviewRoleId;
-  }
-
-  const [locPolicy] = await db
-    .select({ reviewRoleId: locationPolicies.reviewRoleId })
-    .from(locationPolicies)
-    .where(
-      and(
-        eq(locationPolicies.organizationId, organizationId),
-        eq(locationPolicies.locationId, locationId),
-        isNotNull(locationPolicies.reviewRoleId)
-      )
-    )
-    .limit(1);
-  if (locPolicy?.reviewRoleId) return locPolicy.reviewRoleId;
-
-  if (submitterUserId) {
-    const [emp] = await db
-      .select({ reportsToRoleId: businessRoles.reportsToRoleId })
-      .from(employees)
-      .innerJoin(employeeRoleAssignments, eq(employeeRoleAssignments.employeeId, employees.id))
-      .innerJoin(businessRoles, eq(employeeRoleAssignments.roleId, businessRoles.id))
-      .where(
-        and(
-          eq(employees.organizationId, organizationId),
-          eq(employees.userId, submitterUserId),
-          isNotNull(businessRoles.reportsToRoleId)
-        )
-      )
-      .limit(1);
-    if (emp?.reportsToRoleId) return emp.reportsToRoleId;
-  }
-
-  const [supRole] = await db
-    .select({ id: businessRoles.id })
-    .from(businessRoles)
-    .where(and(eq(businessRoles.organizationId, organizationId), ilike(businessRoles.name, "%supervisor%")))
-    .limit(1);
-
-  return supRole?.id || null;
-}
 
   let assignedRoleId: string | null = null;
   let assignedUserId: string | null = userId;
