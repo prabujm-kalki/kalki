@@ -455,6 +455,23 @@ export async function closeDay(
       }
     }
 
+    // 3a. Close Shift End Spot Vouchers Audit Queue for today's pending spot purchases
+    await tx
+      .update(spotPurchases)
+      .set({
+        auditStatus: "AUDITED_CLEARED",
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(spotPurchases.organizationId, organizationId),
+          eq(spotPurchases.locationId, locationId),
+          eq(spotPurchases.auditStatus, "PENDING_AUDIT"),
+          gte(spotPurchases.createdAt, startOfDay),
+          lte(spotPurchases.createdAt, endOfDay)
+        )
+      );
+
     // 3b. Include Today's Vendor / PO Payments made via Cash / Petty Cash
     const vendorCashPayments = await tx
       .select({
