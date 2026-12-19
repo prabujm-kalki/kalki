@@ -136,29 +136,43 @@ export async function generateRoutinePurchaseTasks() {
         return; // Already generated or escalated today (prevents ghost tasks if time is edited)
       }
 
-      // Check if there is an existing pending task for this definition and vendor schedule
-      // Because this definition is shared, we must check contextData for scheduleId to avoid cross-blocking
-      const pendingTasks = await tx.select().from(taskInstances)
+      // Check if there are any existing open tasks for this definition and vendor/schedule
+      const openTasks = await tx.select().from(taskInstances)
         .where(and(
           eq(taskInstances.definitionId, defId),
-          inArray(taskInstances.status, ["pending", "in_progress", "escalated"])
+          inArray(taskInstances.status, ["pending", "in_progress", "overdue", "audit_pending"])
         ));
-        
-      // Filter by scheduleId since it's stored in contextData JSON
-      const matchedPending = pendingTasks.find(t => (t.contextData as any)?.scheduleId === schedule.id);
 
-      if (matchedPending) {
-        if (new Date(matchedPending.createdAt) < startOfToday) {
-          // Auto-close stale pending task from a previous day as missed so today's cycle can run cleanly
-          await tx
-            .update(taskInstances)
-            .set({ status: "missed", updatedAt: now })
-            .where(eq(taskInstances.id, matchedPending.id));
-        } else {
-          // Same-day pending task already exists
-          console.warn(`Schedule ${schedule.id} cycle skipped. Task ${matchedPending.id} is still pending.`);
-          return;
-        }
+      const matchedOpen = openTasks.filter(
+        (t) =>
+          (t.contextData as any)?.scheduleId === schedule.id ||
+          (schedule.vendorId && (t.contextData as any)?.vendorId === schedule.vendorId)
+      );
+
+      const sameDayOpen = matchedOpen.find((t) => new Date(t.createdAt) >= startOfToday);
+      if (sameDayOpen) {
+        console.warn(`Schedule ${schedule.id} cycle skipped. Task ${sameDayOpen.id} is still open today.`);
+        return;
+      }
+
+      const staleOpenIds = matchedOpen
+        .filter((t) => new Date(t.createdAt) < startOfToday)
+        .map((t) => t.id);
+
+      if (staleOpenIds.length > 0) {
+        // Auto-close all stale uncompleted tasks from previous days so today's cycle can run cleanly
+        await tx
+          .update(taskInstances)
+          .set({
+            status: "cancelled",
+            completedAt: now,
+            completionData: {
+              autoClosed: true,
+              reason: "Automatically closed: superseded by new vendor schedule cycle",
+              closedAt: now.toISOString(),
+            },
+          })
+          .where(inArray(taskInstances.id, staleOpenIds));
       }
 
       await tx.insert(taskInstances).values({
