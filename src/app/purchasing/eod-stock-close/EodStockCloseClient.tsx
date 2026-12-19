@@ -262,7 +262,8 @@ export function EodStockCloseClient({
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
             {scheduleGroups.map((group, idx) => {
               const isTaskCompleted =
-                activeTask?.status === "completed" || Boolean(activeTask?.completedAt);
+                (!urlTaskId || activeTask?.id === urlTaskId) &&
+                activeTask?.status === "completed";
               const isGroupSubmitted =
                 isTaskCompleted || submittedScheduleIds.includes(group.scheduleId);
               const isButtonDisabled =
