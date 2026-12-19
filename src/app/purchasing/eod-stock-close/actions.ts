@@ -397,7 +397,7 @@ async function resolvePurchasingReviewRoleId(params: {
   submitterUserId?: string | null;
 }): Promise<string | null> {
   const { organizationId, locationId, vendorId, submitterUserId } = params;
-  const { businessRoles, employees, locationPolicies } = await import("@/db/schema");
+  const { businessRoles, employees, employeeRoleAssignments, locationPolicies } = await import("@/db/schema");
   const { ilike, isNotNull } = await import("drizzle-orm");
 
   if (vendorId) {
@@ -434,7 +434,8 @@ async function resolvePurchasingReviewRoleId(params: {
     const [emp] = await db
       .select({ reportsToRoleId: businessRoles.reportsToRoleId })
       .from(employees)
-      .innerJoin(businessRoles, eq(employees.businessRoleId, businessRoles.id))
+      .innerJoin(employeeRoleAssignments, eq(employeeRoleAssignments.employeeId, employees.id))
+      .innerJoin(businessRoles, eq(employeeRoleAssignments.roleId, businessRoles.id))
       .where(
         and(
           eq(employees.organizationId, organizationId),
