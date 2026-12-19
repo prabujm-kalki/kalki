@@ -764,10 +764,10 @@ export default function PurchaseDashboardPage() {
             width: "6px",
             height: "6px",
             borderRadius: "50%",
-            backgroundColor: isPending ? "#d97706" : "#2563eb",
+            backgroundColor: "#d97706",
             display: "inline-block"
           }} />
-          {isPending ? "Assessment Pending" : "Cycle Started"}
+          Assessment Pending
         </span>
       );
     }
