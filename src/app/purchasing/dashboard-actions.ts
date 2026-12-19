@@ -801,7 +801,14 @@ export async function fetchPurchaseDashboardData(params?: {
       };
     });
 
-    const recentPurchases: RecentPurchaseItem[] = [...routinePurchaseItems, ...standardPurchases];
+    const poVendorDateKeys = new Set(
+      standardPurchases.map((po) => `${po.vendorName.toLowerCase()}__${po.date}`)
+    );
+    const filteredRoutineItems = routinePurchaseItems.filter(
+      (r) => !(r.status === "AUDITED" && poVendorDateKeys.has(`${r.vendorName.toLowerCase()}__${r.date}`))
+    );
+
+    const recentPurchases: RecentPurchaseItem[] = [...filteredRoutineItems, ...standardPurchases];
 
     // Map Pending Deliveries
     const pendingDeliveries: PendingDeliveryItem[] = pendingDeliveriesRaw.map((po) => {
