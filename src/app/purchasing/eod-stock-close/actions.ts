@@ -526,9 +526,9 @@ export async function submitEodStockCloseAction(params: {
         db
           .select({
             id: items.id,
-            parLevel: items.parLevel,
-            reorderPoint: items.reorderPoint,
-            lastPurchasePrice: items.lastPurchasePrice,
+            targetStock: items.targetStock,
+            baseMinStock: items.baseMinStock,
+            currentPrice: items.currentPrice,
           })
           .from(items)
           .where(inArray(items.id, itemIds)),
@@ -551,12 +551,12 @@ export async function submitEodStockCloseAction(params: {
         const vLink = vItemRows.find((vi) => vi.itemId === entry.itemId);
         if (!itemMeta || !vLink) continue;
 
-        const targetQty = Number(itemMeta.parLevel || itemMeta.reorderPoint || 0);
+        const targetQty = Number(itemMeta.targetStock || itemMeta.baseMinStock || 0);
         const closingQty = Number(entry.closingStock ?? (entry as { closingQty?: number }).closingQty ?? 0);
         const orderQty = targetQty > 0 ? Math.max(0, Math.round((targetQty - closingQty) * 100) / 100) : 0;
         if (targetQty > 0 && orderQty <= 0) continue;
 
-        const rate = Number(itemMeta.lastPurchasePrice || 0);
+        const rate = Number(itemMeta.currentPrice || 0);
         if (!byVendor.has(vLink.vendorId)) {
           byVendor.set(vLink.vendorId, { vendorName: vLink.vendorName, lines: [] });
         }
