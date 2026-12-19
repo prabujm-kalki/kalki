@@ -1791,7 +1791,7 @@ export default function PurchaseDashboardPage() {
                                 title="Open scheduled stock assessment to create PO"
                               >
                                 <Zap size={12} />
-                                <span>{po.actionUrl?.includes("purchase-orders/create") ? "Place PO" : "Get Closing Stock"}</span>
+                                <span>Get Closing Stock</span>
                               </Link>
                             )}
 
@@ -1994,7 +1994,7 @@ export default function PurchaseDashboardPage() {
                         }}
                       >
                         <Zap size={13} />
-                        <span>{po.actionUrl?.includes("purchase-orders/create") ? "Place PO" : "Get Closing Stock"}</span>
+                        <span>Get Closing Stock</span>
                       </Link>
                     )}
 
