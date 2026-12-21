@@ -698,12 +698,12 @@ export class TMBillService {
       }
     }
 
-    // Keep POS dish catalog fresh for any newly arrived TM Bill dishes
+    // Keep POS dish catalog fresh for any newly arrived TM Bill dishes (org-wide canonical catalog)
     if (insertedCount > 0) {
       try {
         await syncPosDishesFromTMBill({
           organizationId: this.organizationId,
-          locationId: this.locationId && this.locationId !== "all" ? this.locationId : null,
+          locationId: null,
         });
       } catch (syncErr) {
         console.warn("[POS Mapping Auto-Sync Warning]", syncErr instanceof Error ? syncErr.message : syncErr);
