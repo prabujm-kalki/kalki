@@ -16,6 +16,7 @@ interface ConfigFormProps {
     billReviewRoleId: string | null;
     frequencyRule: string;
     reminderTime: string;
+    displayLabel?: string | null;
     taskDefinitionId: string | null;
   };
   taskDefinitions?: { 
@@ -88,6 +89,7 @@ export default function RoutineConfigForm({ vendors, roles, initialData, taskDef
     isMonthly ? initRule.split(":")[1] : "1"
   );
   const [reminderTime, setReminderTime] = useState(initialData?.reminderTime || "09:00");
+  const [displayLabel, setDisplayLabel] = useState(initialData?.displayLabel || "");
   const [priority, setPriority] = useState((initialData as any)?.priority || "medium");
   const [taskDefinitionId, setTaskDefinitionId] = useState(initialData?.taskDefinitionId || "");
 
@@ -130,6 +132,7 @@ export default function RoutineConfigForm({ vendors, roles, initialData, taskDef
           billReviewRoleId: billReviewRoleId || null,
           frequencyRule: finalRule,
           reminderTime,
+          displayLabel: displayLabel.trim() || null,
           priority,
           taskDefinitionId: taskDefinitionId || null,
         }),
@@ -339,6 +342,23 @@ export default function RoutineConfigForm({ vendors, roles, initialData, taskDef
                   style={{ width: "100%", padding: "8px 12px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "13px" }}
                   required
                 />
+              </div>
+
+              <div className="kalki-field" style={{ gridColumn: "1 / -1" }}>
+                <label className="kalki-label" style={{ fontSize: "12px", fontWeight: 600, color: "#334155", marginBottom: "6px", display: "block" }}>
+                  Display Label <span style={{ fontWeight: 400, color: "#64748b" }}>(Optional — Staff Task Name)</span>
+                </label>
+                <input
+                  type="text"
+                  value={displayLabel}
+                  onChange={(e) => setDisplayLabel(e.target.value)}
+                  placeholder="e.g., Vegetable Order, Dairy Stock Count"
+                  className="kalki-input"
+                  style={{ width: "100%", padding: "8px 12px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "13px" }}
+                />
+                <p style={{ margin: "4px 0 0 0", fontSize: "11px", color: "#64748b" }}>
+                  Shown on the Kitchen / Store Assistant dashboard instead of the vendor name and schedule time.
+                </p>
               </div>
 
               <div className="kalki-field">

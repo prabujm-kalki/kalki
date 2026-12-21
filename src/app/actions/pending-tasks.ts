@@ -658,9 +658,11 @@ export async function fetchGlobalPendingTasks(params?: {
         }
       }
 
-      const taskTitle = ctx.vendorName 
-        ? `Stock Assessment: ${ctx.vendorName}` 
-        : (ctx.title || definition.title || "Routine Task");
+      const taskTitle = (typeof ctx.displayLabel === "string" && ctx.displayLabel.trim())
+        ? ctx.displayLabel.trim()
+        : ctx.vendorName
+          ? `Stock Assessment: ${ctx.vendorName}`
+          : (ctx.title || definition.title || "Routine Task");
       
       // Format time strictly in Asia/Kolkata (IST) so user sees actual scheduled/due time in their local timezone
       const dueStr = instance.dueAt 

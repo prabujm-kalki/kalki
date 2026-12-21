@@ -158,6 +158,7 @@ export async function fetchEodStockCloseData(params: {
         vendorId: purchaseSchedules.vendorId,
         frequencyRule: purchaseSchedules.frequencyRule,
         reminderTime: purchaseSchedules.reminderTime,
+        displayLabel: purchaseSchedules.displayLabel,
       })
       .from(purchaseSchedules)
       .where(
@@ -276,6 +277,7 @@ export async function fetchEodStockCloseData(params: {
 
   type ScheduleGroup = {
     scheduleId: string;
+    displayLabel: string | null;
     reminderTime: string;
     frequencyRule: string;
     items: Array<{
@@ -338,6 +340,7 @@ export async function fetchEodStockCloseData(params: {
 
       scheduleGroups.push({
         scheduleId: sched.id,
+        displayLabel: sched.displayLabel?.trim() || null,
         reminderTime: sched.reminderTime,
         frequencyRule: sched.frequencyRule,
         items: matched,

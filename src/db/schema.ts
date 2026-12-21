@@ -1622,6 +1622,7 @@ export const purchaseSchedules = pgTable(
     billReviewRoleId: uuid("bill_review_role_id").references(() => businessRoles.id),
     frequencyRule: text("frequency_rule").notNull(),
     reminderTime: text("reminder_time").notNull(),
+    displayLabel: text("display_label"),
     priority: text("priority").notNull().default("medium"),
     taskDefinitionId: uuid("task_definition_id").references(() => taskDefinitions.id),
     isActive: boolean("is_active").notNull().default(true),

@@ -1056,7 +1056,7 @@ export async function fetchPurchaseDashboardData(params?: {
       if (isAuditorOrAssigned) {
         pendingTasks.push({
           id: `routine-task-${rt.id}`,
-          title: `Daily Routine Order: ${vendorName}`,
+          title: (typeof ctx.displayLabel === "string" && ctx.displayLabel.trim()) ? ctx.displayLabel.trim() : `Daily Routine Order: ${vendorName}`,
           description: `Scheduled automated order cycle started. Stock assessment pending submission.`,
           type: "ROUTINE",
           priority: rt.status === "audit_pending" ? "HIGH" : "NORMAL",

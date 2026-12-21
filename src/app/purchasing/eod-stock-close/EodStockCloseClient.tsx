@@ -18,6 +18,7 @@ type ItemRow = {
 };
 type ScheduleGroup = {
   scheduleId: string;
+  displayLabel?: string | null;
   reminderTime: string;
   frequencyRule: string;
   items: ItemRow[];
@@ -324,7 +325,7 @@ export function EodStockCloseClient({
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                     <span style={{ fontWeight: 700, fontSize: "0.85rem", color: "#0f172a" }}>
-                      Schedule #{idx + 1}
+                      {group.displayLabel || `Schedule #${idx + 1}`}
                     </span>
                     <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
                       {group.frequencyRule} {group.reminderTime ? `@ ${group.reminderTime}` : ""} • {group.items.length} {group.items.length === 1 ? "item" : "items"}

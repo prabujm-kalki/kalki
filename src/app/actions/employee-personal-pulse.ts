@@ -347,7 +347,7 @@ export async function fetchEmployeePersonalPulse(params?: {
 
       return {
         id: instance.id,
-        title: ctx.title || definition?.title || "Task",
+        title: (typeof ctx.displayLabel === "string" && ctx.displayLabel.trim()) ? ctx.displayLabel.trim() : (ctx.title || definition?.title || "Task"),
         priority: (definition?.priority ? priorityMap[definition.priority] : undefined) || "NORMAL",
         status: (instance.status === "completed"
           ? "COMPLETED"
@@ -420,6 +420,7 @@ export async function fetchEmployeePersonalPulse(params?: {
           vendorName: vendors.name,
           frequencyRule: purchaseSchedules.frequencyRule,
           reminderTime: purchaseSchedules.reminderTime,
+          displayLabel: purchaseSchedules.displayLabel,
           priority: purchaseSchedules.priority,
         })
         .from(purchaseSchedules)
@@ -481,7 +482,7 @@ export async function fetchEmployeePersonalPulse(params?: {
 
         assignedTasks.push({
           id: `schedule-${sched.id}`,
-          title: `${sched.vendorName || "Purchasing Routine"} (${sched.reminderTime})`,
+          title: sched.displayLabel?.trim() || `${sched.vendorName || "Purchasing Routine"} (${sched.reminderTime})`,
           priority: priorityMap[sched.priority] || "NORMAL",
           status: isUpcoming ? ("UPCOMING" as any) : "PENDING",
           dueAt: null,

@@ -19,6 +19,7 @@ export async function PUT(
       billReviewRoleId,
       frequencyRule,
       reminderTime,
+      displayLabel,
       priority,
       taskDefinitionId,
     } = body;
@@ -38,6 +39,7 @@ export async function PUT(
         billReviewRoleId: billReviewRoleId || null,
         frequencyRule,
         reminderTime,
+        displayLabel: typeof displayLabel === "string" && displayLabel.trim() ? displayLabel.trim() : null,
         priority: priority || "medium",
         taskDefinitionId: taskDefinitionId || null,
         updatedAt: new Date(),

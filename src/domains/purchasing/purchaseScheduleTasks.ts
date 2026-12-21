@@ -13,6 +13,7 @@ export async function generateRoutinePurchaseTasks() {
       responsibleRoleId: purchaseSchedules.responsibleRoleId,
       frequencyRule: purchaseSchedules.frequencyRule,
       reminderTime: purchaseSchedules.reminderTime,
+      displayLabel: purchaseSchedules.displayLabel,
       priority: purchaseSchedules.priority,
       taskDefinitionId: purchaseSchedules.taskDefinitionId,
       completionTimeMins: taskDefinitions.completionTimeMins,
@@ -156,7 +157,7 @@ export async function generateRoutinePurchaseTasks() {
       }
 
       const staleOpenIds = matchedOpen
-        .filter((t) => new Date(t.createdAt) < startOfToday)
+        .filter((t) => new Date(t.createdAt) < startOfToday && t.status !== "audit_pending")
         .map((t) => t.id);
 
       if (staleOpenIds.length > 0) {
@@ -175,6 +176,9 @@ export async function generateRoutinePurchaseTasks() {
           .where(inArray(taskInstances.id, staleOpenIds));
       }
 
+      const trimmedLabel = schedule.displayLabel?.trim() || null;
+      const fallbackTitle = `${schedule.vendorName}_${schedule.frequencyRule.charAt(0) + schedule.frequencyRule.slice(1).toLowerCase()}_${schedule.reminderTime}`;
+
       await tx.insert(taskInstances).values({
         id: taskId,
         organizationId: schedule.organizationId,
@@ -187,11 +191,12 @@ export async function generateRoutinePurchaseTasks() {
           scheduleId: schedule.id,
           vendorId: schedule.vendorId,
           vendorName: schedule.vendorName,
+          displayLabel: trimmedLabel,
           initialRoleId: schedule.responsibleRoleId,
           locationId: schedule.locationId,
           locationName: schedule.locationName,
           scheduledDate: scheduledDateStr,
-          title: `${schedule.vendorName}_${schedule.frequencyRule.charAt(0) + schedule.frequencyRule.slice(1).toLowerCase()}_${schedule.reminderTime}`,
+          title: trimmedLabel || fallbackTitle,
           actionUrl: `/purchasing/eod-stock-close?vendorId=${schedule.vendorId}&taskId=${taskId}`
         }
       });
