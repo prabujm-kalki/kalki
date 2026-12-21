@@ -95,7 +95,7 @@ export async function submitEodClosingStock(params: {
       .where(
         and(
           eq(taskInstances.organizationId, organizationId),
-          inArray(taskInstances.status, ["pending", "in_progress"]),
+          inArray(taskInstances.status, ["pending", "in_progress", "audit_pending"]),
           sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
           sql`${taskInstances.contextData}->>'scheduleId' IS NOT NULL`
         )

@@ -745,6 +745,31 @@ export default function PurchaseDashboardPage() {
         </span>
       );
     }
+    if (s === "ESCALATED") {
+      return (
+        <span style={{
+          padding: "3px 10px",
+          borderRadius: "99px",
+          backgroundColor: "#fee2e2",
+          color: "#dc2626",
+          border: "1px solid #fecaca",
+          fontSize: "11px",
+          fontWeight: 700,
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "5px"
+        }}>
+          <span style={{
+            width: "6px",
+            height: "6px",
+            borderRadius: "50%",
+            backgroundColor: "#dc2626",
+            display: "inline-block"
+          }} />
+          Escalated
+        </span>
+      );
+    }
     if (s === "CYCLE STARTED" || s === "ASSESSMENT PENDING") {
       const isPending = s === "ASSESSMENT PENDING";
       return (
@@ -1770,8 +1795,8 @@ export default function PurchaseDashboardPage() {
                         {/* Actions */}
                         <td className="table-cell" style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                           <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "flex-end", gap: "6px" }}>
-                            {/* Ongoing Routine Task: Get Closing Stock (only before closing stock is submitted) */}
-                            {po.isRoutineTask && po.status === "CYCLE STARTED" && po.actionUrl && (
+                            {/* Ongoing Routine Task: Get Closing Stock (before closing stock is submitted, including escalated tasks) */}
+                            {po.isRoutineTask && (po.status === "CYCLE STARTED" || po.status === "ESCALATED") && po.actionUrl && (
                               <Link
                                 href={po.actionUrl}
                                 style={{
@@ -1981,7 +2006,7 @@ export default function PurchaseDashboardPage() {
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: "8px", paddingTop: "8px", borderTop: "1px dashed #f1f5f9" }}>
                     {/* Routine Task Assess Button */}
-                    {po.isRoutineTask && po.status === "CYCLE STARTED" && po.actionUrl && (
+                    {po.isRoutineTask && (po.status === "CYCLE STARTED" || po.status === "ESCALATED") && po.actionUrl && (
                       <Link
                         href={po.actionUrl}
                         className="mobile-action-btn"

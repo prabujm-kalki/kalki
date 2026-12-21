@@ -60,7 +60,7 @@ export interface RecentPurchaseItem {
   date: string;
   itemsCount: number;
   amount: number;
-  status: "IN TRANSIT" | "RECEIVED" | "AWAITING AUDIT" | "AUDITED" | "COMPLETED" | "OVERDUE" | "DRAFT" | "PENDING APPROVAL" | "DELAYED" | "PARTIALLY RECEIVED" | "SENT" | "APPROVED" | "REJECTED" | "CANCELLED" | "CYCLE STARTED" | "ASSESSMENT PENDING";
+  status: "IN TRANSIT" | "RECEIVED" | "AWAITING AUDIT" | "AUDITED" | "COMPLETED" | "OVERDUE" | "DRAFT" | "PENDING APPROVAL" | "DELAYED" | "PARTIALLY RECEIVED" | "SENT" | "APPROVED" | "REJECTED" | "CANCELLED" | "CYCLE STARTED" | "ESCALATED" | "ASSESSMENT PENDING";
   rawStatus: string;
   publicToken?: string | null;
   poDeliveryMethod?: string | null;
@@ -697,12 +697,14 @@ export async function fetchPurchaseDashboardData(params?: {
        const scheduleTime = ctx.title?.split("_")?.[2] || "";
 
        let routineStatus: RecentPurchaseItem["status"] = "CYCLE STARTED";
-       if (t.status === "audit_pending" || (t.status === "pending" && ctx.closingStockSubmittedAt)) {
-         routineStatus = "ASSESSMENT PENDING";
-       } else if (t.status === "completed") {
+       if (t.status === "completed") {
          routineStatus = "AUDITED";
        } else if (t.status === "cancelled") {
          routineStatus = "CANCELLED";
+       } else if (ctx.closingStockSubmittedAt) {
+         routineStatus = "ASSESSMENT PENDING";
+       } else if (t.status === "audit_pending") {
+         routineStatus = "ESCALATED";
        }
 
        return {
@@ -730,7 +732,7 @@ export async function fetchPurchaseDashboardData(params?: {
          hasProofOfDelivery: false,
          isSentToVendor: false,
          isRoutineTask: true,
-         actionUrl: (t.status === "pending" || t.status === "in_progress") ? actionUrl : null,
+         actionUrl: (t.status !== "completed" && t.status !== "cancelled") ? actionUrl : null,
        };
      });
 
