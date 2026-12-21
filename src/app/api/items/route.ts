@@ -54,15 +54,19 @@ export async function GET(req: NextRequest) {
     const locationId = searchParams.get('locationId');
     const itemType = searchParams.get('itemType'); // 'RAW_MATERIAL', 'EXPENSE', 'MENU_ITEM', 'ALL'
     const compact = searchParams.get('compact') === 'true';
-    if (!organizationId || !locationId) {
+    const includeAllLocations = searchParams.get('includeAllLocations') === 'true';
+    if (!organizationId || (!includeAllLocations && !locationId)) {
       return NextResponse.json({ error: 'Missing organizationId or locationId' }, { status: 400 });
     }
 
     const conditions = [
       eq(items.organizationId, organizationId),
-      eq(items.locationId, locationId),
       eq(items.isActive, true)
     ];
+
+    if (!includeAllLocations && locationId) {
+      conditions.push(eq(items.locationId, locationId));
+    }
 
     if (itemType && itemType !== 'ALL') {
       conditions.push(eq(items.itemType, itemType));
@@ -111,6 +115,8 @@ export async function GET(req: NextRequest) {
       saturdaySurge: items.saturdaySurge,
       isActive: items.isActive,
       isTrackable: items.isTrackable,
+      isInventoryTracked: items.isInventoryTracked,
+      roundToWhole: items.roundToWhole,
       itemType: items.itemType,
       categoryId: items.categoryId,
       categoryName: itemCategories.name,
@@ -169,6 +175,7 @@ export async function POST(req: NextRequest) {
         saturdaySurge: parsed.saturdaySurge?.toString() || '0',
         isActive: parsed.isActive,
         isTrackable: parsed.isTrackable,
+        isInventoryTracked: parsed.itemType === 'EXPENSE' ? false : parsed.isTrackable,
         itemType: parsed.itemType || 'RAW_MATERIAL',
         categoryId: parsed.categoryId || null,
         subcategoryId: parsed.subcategoryId || null,

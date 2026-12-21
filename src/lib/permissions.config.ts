@@ -45,6 +45,14 @@ export const SYSTEM_PERMISSIONS: PermissionConfig[] = [
   
   // Inventory
   { module: "inventory", submodule: "stock", actions: ["read", "create", "update", "delete"] },
+  { module: "inventory", submodule: "mapping", actions: ["read", "create", "update", "delete"] },
+  { module: "inventory", submodule: "recipes", actions: ["read", "create", "update", "delete"] },
+  { module: "inventory", submodule: "eod_count", actions: ["read", "create", "update", "approve"] },
+  { module: "inventory", submodule: "wastage", actions: ["read", "create", "update", "approve"] },
+  { module: "inventory", submodule: "transfers", actions: ["read", "create", "update", "approve"] },
+  { module: "inventory", submodule: "production", actions: ["read", "create", "update"] },
+  { module: "inventory", submodule: "reports", actions: ["read"] },
+  { module: "inventory", submodule: "settings", actions: ["read", "update"] },
   
   // Sales
   { module: "sales", submodule: "overview", actions: ["read"] },

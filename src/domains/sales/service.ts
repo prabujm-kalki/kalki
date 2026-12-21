@@ -114,7 +114,14 @@ export async function processTMBillExcelUpload(
   }
 
   // Deduplication & Database Transaction
-  return await db.transaction(async (tx) => {
+  const pendingExcelDeductions: Array<{
+    billId: string;
+    saleTimestamp: Date;
+    sourceBillId: string;
+    items: Array<{ itemName: string; quantity: number }>;
+  }> = [];
+
+  const result = await db.transaction(async (tx) => {
     // 1. Create a Batch
     const batchId = crypto.randomUUID();
     await tx.insert(salesImportBatches).values({
@@ -188,21 +195,15 @@ export async function processTMBillExcelUpload(
           }))
         );
 
-        try {
-          await deductInventoryForSaleLines({
-            organizationId,
-            locationId,
-            referenceId: bill.id,
-            notesPrefix: "TMBill Excel Import",
-            lines: bill.items.map((i: any) => ({
-              itemId: i.itemId ?? null,
-              itemName: i.itemName,
-              quantity: Number(i.quantity) || 0,
-            })),
-          });
-        } catch (deductErr) {
-          console.error("Inventory deduction warning for bill", bill.id, deductErr);
-        }
+        pendingExcelDeductions.push({
+          billId: bill.id,
+          saleTimestamp: bill.billTimestamp,
+          sourceBillId: bill.sourceBillId,
+          items: bill.items.map((i: any) => ({
+            itemName: i.itemName,
+            quantity: Number(i.quantity) || 0,
+          })),
+        });
       }
     }
 
@@ -213,6 +214,35 @@ export async function processTMBillExcelUpload(
       duplicatesSkipped: duplicateBillsCount,
     };
   });
+
+  // Post-commit inventory deduction resolving via pos_item_mappings / exact normalized title
+  let inventoryDeducted = 0;
+  let inventoryUnmapped = 0;
+  for (const ded of pendingExcelDeductions) {
+    try {
+      const res = await deductInventoryForSaleLines({
+        organizationId,
+        locationId,
+        referenceId: ded.billId,
+        recordedByUserId: userId,
+        saleTimestamp: ded.saleTimestamp,
+        sourceType: "TMBILL_EXCEL",
+        providerName: "TMBILL",
+        notesPrefix: `TMBill Excel #${ded.sourceBillId}`,
+        lines: ded.items.map((i) => ({
+          itemId: null,
+          itemName: i.itemName,
+          quantity: i.quantity,
+        })),
+      });
+      inventoryDeducted += res.deductedCount;
+      inventoryUnmapped += res.unmappedItems.length;
+    } catch (dedErr) {
+      console.error("Inventory deduction warning for bill", ded.billId, dedErr);
+    }
+  }
+
+  return { ...result, inventoryDeducted, inventoryUnmapped };
 }
 
 /**

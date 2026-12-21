@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuthenticatedUser, authorizeEmployeeOperation } from "@/lib/authorization";
+import { requireAuthenticatedUser, authorizeInventoryOperation } from "@/lib/authorization";
 import { inventoryPermissions } from "@/lib/authorization-policy";
 import { getVarianceReport } from "@/domains/inventory/variance.service";
+import { isValidUuid } from "@/domains/inventory/ledger-core";
 
 export async function GET(req: NextRequest) {
   const actor = await requireAuthenticatedUser(req);
@@ -13,15 +14,15 @@ export async function GET(req: NextRequest) {
   const from = searchParams.get("from");
   const to = searchParams.get("to");
 
-  if (!organizationId || !locationId) {
-    return NextResponse.json({ error: "organizationId and locationId are required" }, { status: 400 });
+  if (!isValidUuid(organizationId) || !isValidUuid(locationId)) {
+    return NextResponse.json({ error: "Valid organizationId and locationId are required" }, { status: 400 });
   }
 
-  const allowed = await authorizeEmployeeOperation({
+  const allowed = await authorizeInventoryOperation({
     userId: actor.id,
     organizationId,
     locationId,
-    permission: inventoryPermissions.view,
+    permission: inventoryPermissions.reportsRead,
   });
   if (!allowed) return NextResponse.json({ error: "Access denied" }, { status: 403 });
 

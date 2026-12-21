@@ -1,16 +1,24 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  employees,
   inventoryLedger,
   itemRecipeLines,
   itemRecipes,
+  items,
   vendorItems,
 } from "@/db/schema";
 import { convertQuantity } from "./uom";
+import {
+  appendLedgerEntry,
+  computeBusinessDate,
+  resolveEmployeeIdForLocation,
+} from "./ledger-core";
+import { getEffectiveInventorySettings } from "./settings.service";
+import { resolvePosMappingForSale } from "./mapping.service";
 
 export type SaleLineForDeduction = {
   itemId?: string | null;
+  externalItemId?: string | null;
   itemName?: string;
   quantity: number;
 };
@@ -18,49 +26,59 @@ export type SaleLineForDeduction = {
 export type DeductionResult = {
   deductedCount: number;
   skippedDuplicate: boolean;
+  skippedReason?: string;
+  ignoredCount: number;
   unmappedItems: Array<{ itemId?: string | null; itemName?: string; reason: string }>;
 };
 
-async function resolveSystemEmployeeId(
+const MAX_RECIPE_DEPTH = 5;
+
+async function findActiveRecipe(
+  tx: any,
   organizationId: string,
   locationId: string,
-  preferredEmployeeId?: string | null,
-): Promise<string | null> {
-  if (preferredEmployeeId) return preferredEmployeeId;
-  const [emp] = await db
-    .select({ id: employees.id })
-    .from(employees)
-    .where(and(eq(employees.organizationId, organizationId), eq(employees.locationId, locationId)))
-    .limit(1);
-  return emp?.id ?? null;
-}
-
-async function getLatestBalance(vendorItemId: string): Promise<number> {
-  const [latest] = await db
-    .select({ balanceAfter: inventoryLedger.balanceAfter })
-    .from(inventoryLedger)
-    .where(eq(inventoryLedger.vendorItemId, vendorItemId))
-    .orderBy(desc(inventoryLedger.recordedAt))
-    .limit(1);
-  return latest ? Number(latest.balanceAfter) : 0;
+  sellableItemId: string,
+) {
+  const candidates = await tx
+    .select()
+    .from(itemRecipes)
+    .where(
+      and(
+        eq(itemRecipes.organizationId, organizationId),
+        eq(itemRecipes.sellableItemId, sellableItemId),
+        eq(itemRecipes.isActive, true),
+        sql`(${itemRecipes.locationId} IS NULL OR ${itemRecipes.locationId} = ${locationId})`,
+      ),
+    );
+  if (candidates.length === 0) return null;
+  // Prefer branch-specific override over org-wide template
+  const branchOverride = candidates.find((r: any) => r.locationId === locationId);
+  return branchOverride ?? candidates[0];
 }
 
 async function resolveVendorItemForIngredient(
+  tx: any,
   organizationId: string,
   locationId: string,
   itemId: string,
   preferredVendorItemId?: string | null,
 ) {
   if (preferredVendorItemId) {
-    const [vi] = await db
+    const [vi] = await tx
       .select()
       .from(vendorItems)
-      .where(and(eq(vendorItems.id, preferredVendorItemId), eq(vendorItems.isActive, true)))
+      .where(
+        and(
+          eq(vendorItems.id, preferredVendorItemId),
+          eq(vendorItems.locationId, locationId),
+          eq(vendorItems.isActive, true),
+        ),
+      )
       .limit(1);
     if (vi) return vi;
   }
 
-  const [vi] = await db
+  const [vi] = await tx
     .select()
     .from(vendorItems)
     .where(
@@ -77,18 +95,172 @@ async function resolveVendorItemForIngredient(
 }
 
 /**
+ * Recursively explodes a recipe (including nested sub-recipes up to depth 5 with cycle protection)
+ * into leaf raw-material deductions.
+ */
+async function explodeRecipeToLedger(
+  tx: any,
+  params: {
+    organizationId: string;
+    locationId: string;
+    recipe: any;
+    soldQuantity: number;
+    referenceId: string;
+    eventType: "SALE_DEDUCTION" | "SALE_REVERSAL";
+    isReversal: boolean;
+    recordedBy: string;
+    businessDate: string;
+    sourceType: string;
+    notesPrefix: string;
+    dishLabel: string;
+    allowNegativeStock: boolean;
+    depth: number;
+    visitedItemIds: Set<string>;
+    unmappedItems: DeductionResult["unmappedItems"];
+  },
+): Promise<number> {
+  if (params.depth > MAX_RECIPE_DEPTH) {
+    params.unmappedItems.push({
+      itemId: params.recipe.sellableItemId,
+      itemName: params.dishLabel,
+      reason: "Recipe nesting exceeded max depth (possible circular sub-recipe)",
+    });
+    return 0;
+  }
+
+  const recipeLines = await tx
+    .select()
+    .from(itemRecipeLines)
+    .where(eq(itemRecipeLines.recipeId, params.recipe.id));
+
+  const yieldQty = Math.max(Number(params.recipe.yieldQuantity) || 1, 0.0001);
+  let count = 0;
+
+  for (const rLine of recipeLines) {
+    const wastageMultiplier = 1 + (Number(rLine.wastagePercent) || 0) / 100;
+    const requiredQty =
+      (Number(rLine.quantity) / yieldQty) * wastageMultiplier * params.soldQuantity;
+
+    if (requiredQty <= 0) continue;
+
+    // Check if this ingredient is itself a sub-recipe (only if not already a stock-tracked batch product)
+    if (!params.visitedItemIds.has(rLine.ingredientItemId)) {
+      const subRecipe = await findActiveRecipe(
+        tx,
+        params.organizationId,
+        params.locationId,
+        rLine.ingredientItemId,
+      );
+      if (subRecipe && subRecipe.isSubRecipe) {
+        // Check if pre-made batch stock exists with direct vendorItem link first; if not, explode raw ingredients
+        const directSubVi = await resolveVendorItemForIngredient(
+          tx,
+          params.organizationId,
+          params.locationId,
+          rLine.ingredientItemId,
+          rLine.vendorItemId,
+        );
+        if (!directSubVi) {
+          const nextVisited = new Set(params.visitedItemIds);
+          nextVisited.add(rLine.ingredientItemId);
+          count += await explodeRecipeToLedger(tx, {
+            ...params,
+            recipe: subRecipe,
+            soldQuantity: requiredQty,
+            depth: params.depth + 1,
+            visitedItemIds: nextVisited,
+          });
+          continue;
+        }
+      }
+    }
+
+    const vi = await resolveVendorItemForIngredient(
+      tx,
+      params.organizationId,
+      params.locationId,
+      rLine.ingredientItemId,
+      rLine.vendorItemId,
+    );
+    if (!vi) {
+      params.unmappedItems.push({
+        itemId: rLine.ingredientItemId,
+        itemName: params.dishLabel,
+        reason: `Recipe ingredient has no active vendorItem at this branch`,
+      });
+      continue;
+    }
+
+    const [ingItem] = await tx
+      .select({
+        unit: items.unit,
+        currentPrice: items.currentPrice,
+        purchaseUnit: items.purchaseUnit,
+        purchaseUnitConversion: items.purchaseUnitConversion,
+        prepUnit: items.prepUnit,
+        prepUnitConversion: items.prepUnitConversion,
+        isTrackable: items.isTrackable,
+        isInventoryTracked: items.isInventoryTracked,
+      })
+      .from(items)
+      .where(eq(items.id, rLine.ingredientItemId))
+      .limit(1);
+
+    if (ingItem && (ingItem.isTrackable === false || ingItem.isInventoryTracked === false)) {
+      continue;
+    }
+
+    const convertedQty = convertQuantity(requiredQty, rLine.unit, vi.unitOfMeasure, {
+      baseUnit: ingItem?.unit ?? vi.unitOfMeasure,
+      purchaseUnit: ingItem?.purchaseUnit,
+      purchaseUnitConversion: ingItem?.purchaseUnitConversion,
+      prepUnit: ingItem?.prepUnit,
+      prepUnitConversion: ingItem?.prepUnitConversion,
+    });
+    const signedChange = params.isReversal ? convertedQty : -convertedQty;
+    const unitCost = Number(vi.lastRate || ingItem?.currentPrice || 0);
+
+    await appendLedgerEntry(tx, {
+      organizationId: params.organizationId,
+      locationId: params.locationId,
+      vendorItemId: vi.id,
+      eventType: params.eventType,
+      quantityChange: signedChange,
+      recordedByEmployeeId: params.recordedBy,
+      referenceId: params.referenceId,
+      businessDate: params.businessDate,
+      unitCost: unitCost > 0 ? unitCost : null,
+      sourceType: params.sourceType,
+      notes: `${params.notesPrefix} (Recipe: ${params.recipe.name}) - ${params.dishLabel}`,
+      allowNegativeStock: params.allowNegativeStock,
+    });
+    count++;
+  }
+
+  return count;
+}
+
+/**
  * Automatically deducts (or reverses, when `isReversal` is true) inventory for sold items.
- * Supports both Recipe/BOM explosion (1:N) and Direct Item-to-Stock (1:1) deduction.
- * Idempotent per (referenceId, eventType).
+ * Supports:
+ * - Track A (`RECIPE`): BOM explosion with sub-recipe support & UoM conversion
+ * - Track B (`DIRECT`): 1:1 deduction (e.g., Goli Soda, Water Bottle, Ice Cream)
+ * - Track C (`NONE`): Cleanly ignored (e.g., AC Charge, Advance)
+ * Atomic inside a DB transaction with row locks and idempotent per (referenceId, eventType).
  */
 export async function deductInventoryForSaleLines(params: {
   organizationId: string;
   locationId: string;
   referenceId: string;
   recordedByEmployeeId?: string | null;
+  recordedByUserId?: string | null;
+  saleTimestamp?: Date | null;
   isReversal?: boolean;
   autoDeductEnabled?: boolean;
+  sourceType?: string;
+  providerName?: string;
   notesPrefix?: string;
+  bypassCutoffCheck?: boolean;
   lines: SaleLineForDeduction[];
 }): Promise<DeductionResult> {
   const {
@@ -96,19 +268,48 @@ export async function deductInventoryForSaleLines(params: {
     locationId,
     referenceId,
     recordedByEmployeeId,
+    recordedByUserId,
+    saleTimestamp,
     isReversal = false,
-    autoDeductEnabled = true,
+    autoDeductEnabled,
+    sourceType = "POS_SALE",
+    providerName = "TMBILL",
     notesPrefix = "POS Sale",
+    bypassCutoffCheck = false,
     lines,
   } = params;
 
-  if (!autoDeductEnabled) {
-    return { deductedCount: 0, skippedDuplicate: false, unmappedItems: [] };
+  const settings = await getEffectiveInventorySettings(organizationId, locationId);
+  const enabled = autoDeductEnabled !== undefined ? autoDeductEnabled : settings.autoDeductOnSale;
+  if (!enabled) {
+    return {
+      deductedCount: 0,
+      skippedDuplicate: false,
+      skippedReason: "Auto-deduct disabled in inventory settings",
+      ignoredCount: 0,
+      unmappedItems: [],
+    };
+  }
+
+  const businessDate = computeBusinessDate(
+    saleTimestamp ?? new Date(),
+    settings.businessDayStartTime,
+  );
+
+  // Critical cut-off guard: never retroactively deduct historical orders before inventoryStartDate
+  if (!bypassCutoffCheck && settings.inventoryStartDate && businessDate < settings.inventoryStartDate) {
+    return {
+      deductedCount: 0,
+      skippedDuplicate: false,
+      skippedReason: `Sale date ${businessDate} precedes inventory start date ${settings.inventoryStartDate}`,
+      ignoredCount: 0,
+      unmappedItems: [],
+    };
   }
 
   const eventType = isReversal ? "SALE_REVERSAL" : "SALE_DEDUCTION";
 
-  // Idempotency check: skip if this sale referenceId was already processed for this eventType
+  // Idempotency check
   const [existing] = await db
     .select({ id: inventoryLedger.id })
     .from(inventoryLedger)
@@ -123,14 +324,21 @@ export async function deductInventoryForSaleLines(params: {
     .limit(1);
 
   if (existing) {
-    return { deductedCount: 0, skippedDuplicate: true, unmappedItems: [] };
+    return { deductedCount: 0, skippedDuplicate: true, ignoredCount: 0, unmappedItems: [] };
   }
 
-  const recordedBy = await resolveSystemEmployeeId(organizationId, locationId, recordedByEmployeeId);
+  const recordedBy = await resolveEmployeeIdForLocation({
+    organizationId,
+    locationId,
+    userId: recordedByUserId,
+    preferredEmployeeId: recordedByEmployeeId,
+  });
+
   if (!recordedBy) {
     return {
       deductedCount: 0,
       skippedDuplicate: false,
+      ignoredCount: 0,
       unmappedItems: lines.map((l) => ({
         itemId: l.itemId,
         itemName: l.itemName,
@@ -139,109 +347,154 @@ export async function deductInventoryForSaleLines(params: {
     };
   }
 
-  const unmappedItems: DeductionResult["unmappedItems"] = [];
-  let deductedCount = 0;
+  return db.transaction(async (tx) => {
+    const unmappedItems: DeductionResult["unmappedItems"] = [];
+    let deductedCount = 0;
+    let ignoredCount = 0;
 
-  for (const line of lines) {
-    if (!line.itemId || line.quantity <= 0) {
-      unmappedItems.push({
-        itemId: line.itemId,
+    for (const line of lines) {
+      if (line.quantity <= 0) continue;
+
+      const mapping = await resolvePosMappingForSale({
+        organizationId,
+        locationId,
+        providerName,
+        externalItemId: line.externalItemId,
         itemName: line.itemName,
-        reason: !line.itemId ? "Unmapped POS item (no itemId)" : "Non-positive quantity",
       });
-      continue;
-    }
 
-    // 1. Check if an active Recipe/BOM exists for this sellable item
-    const [recipe] = await db
-      .select()
-      .from(itemRecipes)
-      .where(
-        and(
-          eq(itemRecipes.organizationId, organizationId),
-          eq(itemRecipes.locationId, locationId),
-          eq(itemRecipes.sellableItemId, line.itemId),
-          eq(itemRecipes.isActive, true),
-        ),
-      )
-      .limit(1);
+      // Track C: Explicitly ignored non-stock/charge item
+      if (mapping?.stockMode === "NONE") {
+        ignoredCount++;
+        continue;
+      }
 
-    if (recipe) {
-      const recipeLines = await db
-        .select()
-        .from(itemRecipeLines)
-        .where(eq(itemRecipeLines.recipeId, recipe.id));
+      const resolvedItemId = mapping?.internalItemId ?? line.itemId ?? null;
+      const dishLabel = line.itemName ?? mapping?.externalTitle ?? resolvedItemId ?? "Unknown";
 
-      const yieldQty = Math.max(Number(recipe.yieldQuantity) || 1, 0.0001);
+      // Track B: Explicit DIRECT 1:1 deduction
+      if (mapping?.stockMode === "DIRECT") {
+        const directVi = mapping.vendorItemId
+          ? (
+              await tx
+                .select()
+                .from(vendorItems)
+                .where(and(eq(vendorItems.id, mapping.vendorItemId), eq(vendorItems.locationId, locationId)))
+                .limit(1)
+            )[0] ??
+            (resolvedItemId
+              ? await resolveVendorItemForIngredient(tx, organizationId, locationId, resolvedItemId)
+              : null)
+          : resolvedItemId
+          ? await resolveVendorItemForIngredient(tx, organizationId, locationId, resolvedItemId)
+          : null;
 
-      for (const rLine of recipeLines) {
-        const vi = await resolveVendorItemForIngredient(
-          organizationId,
-          locationId,
-          rLine.ingredientItemId,
-          rLine.vendorItemId,
-        );
-        if (!vi) {
+        if (!directVi) {
           unmappedItems.push({
-            itemId: rLine.ingredientItemId,
-            itemName: line.itemName,
-            reason: `Recipe ingredient ${rLine.ingredientItemId} has no active vendorItem`,
+            itemId: resolvedItemId,
+            itemName: dishLabel,
+            reason: "Marked DIRECT resale, but no active vendorItem linked at this branch",
           });
           continue;
         }
 
-        const wastageMultiplier = 1 + (Number(rLine.wastagePercent) || 0) / 100;
-        const rawQty = (Number(rLine.quantity) / yieldQty) * wastageMultiplier * line.quantity;
-        const convertedQty = convertQuantity(rawQty, rLine.unit, vi.unitOfMeasure);
-        const signedChange = isReversal ? convertedQty : -convertedQty;
-
-        const currentBalance = await getLatestBalance(vi.id);
-        const balanceAfter = currentBalance + signedChange;
-
-        await db.insert(inventoryLedger).values({
+        const unitCost = Number(directVi.lastRate || 0);
+        await appendLedgerEntry(tx, {
           organizationId,
           locationId,
-          vendorItemId: vi.id,
+          vendorItemId: directVi.id,
           eventType,
-          quantityChange: signedChange.toFixed(4),
-          balanceAfter: balanceAfter.toFixed(4),
+          quantityChange: isReversal ? line.quantity : -line.quantity,
+          recordedByEmployeeId: recordedBy,
           referenceId,
-          notes: `${notesPrefix} (Recipe: ${recipe.name}) - ${line.itemName ?? line.itemId}`,
-          recordedBy,
+          businessDate,
+          unitCost: unitCost > 0 ? unitCost : null,
+          sourceType,
+          notes: `${notesPrefix} (Direct 1:1) - ${dishLabel}`,
+          allowNegativeStock: settings.allowNegativeStock,
         });
         deductedCount++;
+        continue;
       }
-      continue;
-    }
 
-    // 2. Fallback: Direct 1:1 Item-to-Stock deduction
-    const directVi = await resolveVendorItemForIngredient(organizationId, locationId, line.itemId);
-    if (!directVi) {
-      unmappedItems.push({
-        itemId: line.itemId,
-        itemName: line.itemName,
-        reason: "No recipe and no active vendorItem linked",
+      if (!resolvedItemId) {
+        unmappedItems.push({
+          itemId: null,
+          itemName: dishLabel,
+          reason: "Unmapped POS dish (configure in Inventory → TM Bill Mapping)",
+        });
+        continue;
+      }
+
+      // Track A: Recipe / BOM explosion (explicit RECIPE mode or active recipe exists)
+      const recipe = await findActiveRecipe(tx, organizationId, locationId, resolvedItemId);
+      if (recipe) {
+        const visited = new Set<string>([resolvedItemId]);
+        const added = await explodeRecipeToLedger(tx, {
+          organizationId,
+          locationId,
+          recipe,
+          soldQuantity: line.quantity,
+          referenceId,
+          eventType,
+          isReversal,
+          recordedBy,
+          businessDate,
+          sourceType,
+          notesPrefix,
+          dishLabel,
+          allowNegativeStock: settings.allowNegativeStock,
+          depth: 0,
+          visitedItemIds: visited,
+          unmappedItems,
+        });
+        deductedCount += added;
+        continue;
+      }
+
+      if (mapping?.stockMode === "RECIPE") {
+        unmappedItems.push({
+          itemId: resolvedItemId,
+          itemName: dishLabel,
+          reason: "Marked RECIPE mode, but no active recipe configured yet",
+        });
+        continue;
+      }
+
+      // Fallback: Direct 1:1 if an active vendorItem exists for this sellable item
+      const fallbackVi = await resolveVendorItemForIngredient(
+        tx,
+        organizationId,
+        locationId,
+        resolvedItemId,
+      );
+      if (!fallbackVi) {
+        unmappedItems.push({
+          itemId: resolvedItemId,
+          itemName: dishLabel,
+          reason: "No recipe and no active vendorItem linked",
+        });
+        continue;
+      }
+
+      const unitCost = Number(fallbackVi.lastRate || 0);
+      await appendLedgerEntry(tx, {
+        organizationId,
+        locationId,
+        vendorItemId: fallbackVi.id,
+        eventType,
+        quantityChange: isReversal ? line.quantity : -line.quantity,
+        recordedByEmployeeId: recordedBy,
+        referenceId,
+        businessDate,
+        unitCost: unitCost > 0 ? unitCost : null,
+        sourceType,
+        notes: `${notesPrefix} (Direct) - ${dishLabel}`,
+        allowNegativeStock: settings.allowNegativeStock,
       });
-      continue;
+      deductedCount++;
     }
 
-    const signedChange = isReversal ? line.quantity : -line.quantity;
-    const currentBalance = await getLatestBalance(directVi.id);
-    const balanceAfter = currentBalance + signedChange;
-
-    await db.insert(inventoryLedger).values({
-      organizationId,
-      locationId,
-      vendorItemId: directVi.id,
-      eventType,
-      quantityChange: signedChange.toFixed(4),
-      balanceAfter: balanceAfter.toFixed(4),
-      referenceId,
-      notes: `${notesPrefix} (Direct) - ${line.itemName ?? line.itemId}`,
-      recordedBy,
-    });
-    deductedCount++;
-  }
-
-  return { deductedCount, skippedDuplicate: false, unmappedItems };
+    return { deductedCount, skippedDuplicate: false, ignoredCount, unmappedItems };
+  });
 }

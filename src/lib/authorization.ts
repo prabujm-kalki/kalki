@@ -13,7 +13,9 @@ import {
   systemAuthorities,
 } from "@/db/schema";
 import {
+  isAnyPermissionAuthorized,
   isEmployeeOperationAuthorized,
+  LEGACY_INVENTORY_PERMISSION_FALLBACKS,
   type AuthorizationGrants,
   type EmployeePermission,
 } from "@/lib/authorization-policy";
@@ -147,6 +149,44 @@ export async function isGlobalUser(userId: string, organizationId?: string): Pro
 export async function authorizeEmployeeOperation(input: AuthorizationInput) {
   const grants = await loadAuthorizationGrants(input.userId);
   return isEmployeeOperationAuthorized({ id: input.userId }, input, grants);
+}
+
+/**
+ * Strict, backwards-compatible RBAC check for Inventory operations.
+ * Rejects missing/undefined permissions (never allows bypass) and checks both
+ * the canonical `inventory.*` permission and any configured legacy fallbacks.
+ */
+export async function authorizeInventoryOperation(input: {
+  userId: string;
+  organizationId: string;
+  locationId?: string | null;
+  permission: string;
+  allowOrgLevel?: boolean;
+}) {
+  if (!input.permission) return false;
+  if (!input.organizationId) return false;
+  if (!input.allowOrgLevel && (!input.locationId || input.locationId === "all" || input.locationId === "ALL")) {
+    return false;
+  }
+  const normalizedLocationId =
+    input.locationId && input.locationId !== "all" && input.locationId !== "ALL"
+      ? input.locationId
+      : null;
+
+  const grants = await loadAuthorizationGrants(input.userId);
+  const candidatePermissions = Array.from(
+    new Set([input.permission, ...(LEGACY_INVENTORY_PERMISSION_FALLBACKS[input.permission] ?? [])]),
+  );
+
+  return isAnyPermissionAuthorized(
+    { id: input.userId },
+    {
+      organizationId: input.organizationId,
+      locationId: normalizedLocationId,
+      permissions: candidatePermissions,
+    },
+    grants,
+  );
 }
 
 export async function requireAuthenticatedUser(requestOrHeaders: Request | Headers | any) {

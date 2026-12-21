@@ -3,9 +3,10 @@ import { z } from "zod";
 import crypto from "crypto";
 import { db } from "@/db";
 import { vendors, vendorItems, purchaseOrders, purchaseOrderLines, inventoryLedger, inventoryEventTypes, purchaseSchedules, taskDefinitions, items, taskInstances } from "@/db/schema";
-import { authorizeEmployeeOperation } from "@/lib/authorization";
-import { inventoryPermissions, type EmployeePermission } from "@/lib/authorization-policy";
+import { authorizeInventoryOperation } from "@/lib/authorization";
+import { inventoryPermissions } from "@/lib/authorization-policy";
 import { processAccountingEvent } from "@/domains/finance/event-engine";
+import { appendLedgerEntry, computeBusinessDate, getLatestBalancesMap, getLocationBusinessDayStartTime, resolveEmployeeIdForLocation } from "./ledger-core";
 
 type Actor = { id: string } | null;
 
@@ -33,9 +34,9 @@ function requireActor(actor: Actor): asserts actor is { id: string } {
 async function requireScopeAccess(
   actor: { id: string },
   scope: { organizationId: string; locationId: string },
-  permission: EmployeePermission,
+  permission: string,
 ) {
-  const allowed = await authorizeEmployeeOperation({ userId: actor.id, ...scope, permission });
+  const allowed = await authorizeInventoryOperation({ userId: actor.id, ...scope, permission });
   if (!allowed) throw new InventoryServiceError("Access denied", "ACCESS_DENIED");
 }
 
@@ -294,7 +295,11 @@ const recordMovementSchema = scopeSchema.extend({
   quantityChange: z.string().regex(/^-?\d+(\.\d+)?$/),
   referenceId: z.string().uuid().nullable().optional(),
   notes: z.string().nullable().optional(),
-  recordedByEmployeeId: z.string().uuid(),
+  reasonCode: z.string().nullable().optional(),
+  unitCost: z.number().nonnegative().nullable().optional(),
+  businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  sourceType: z.string().nullable().optional(),
+  recordedByEmployeeId: z.string().uuid().nullable().optional(),
 }).strict();
 
 export type RecordMovementInput = z.infer<typeof recordMovementSchema>;
@@ -303,140 +308,146 @@ export async function recordInventoryMovement(actor: Actor, input: RecordMovemen
   requireActor(actor);
   const parsed = recordMovementSchema.safeParse(input);
   if (!parsed.success) throw new InventoryServiceError("Invalid movement input", "INVALID_INPUT");
-  
+
   await requireScopeAccess(actor, parsed.data, inventoryPermissions.create);
 
-  // Guard: only trackable, non-expense items can be posted to inventory_ledger
   const [viMeta] = await db
     .select({
       isTrackable: items.isTrackable,
       isInventoryTracked: items.isInventoryTracked,
       itemType: items.itemType,
+      lastRate: vendorItems.lastRate,
+      currentPrice: items.currentPrice,
+      itemName: vendorItems.itemName,
     })
     .from(vendorItems)
     .leftJoin(items, eq(vendorItems.itemId, items.id))
-    .where(eq(vendorItems.id, parsed.data.vendorItemId))
+    .where(
+      and(
+        eq(vendorItems.id, parsed.data.vendorItemId),
+        eq(vendorItems.organizationId, parsed.data.organizationId),
+      ),
+    )
     .limit(1);
 
-  if (viMeta && (viMeta.isTrackable === false || viMeta.isInventoryTracked === false || viMeta.itemType === "EXPENSE")) {
+  if (!viMeta) {
+    throw new InventoryServiceError("Vendor item not found", "NOT_FOUND");
+  }
+
+  if (viMeta.isTrackable === false || viMeta.isInventoryTracked === false || viMeta.itemType === "EXPENSE") {
     throw new InventoryServiceError("Non-trackable or expense items cannot be recorded in inventory", "INVALID_INPUT");
   }
 
-  // We use a transaction to lock the latest ledger row and append a new one securely
+  const recordedByEmployeeId = await resolveEmployeeIdForLocation({
+    organizationId: parsed.data.organizationId,
+    locationId: parsed.data.locationId,
+    userId: actor.id,
+    preferredEmployeeId: parsed.data.recordedByEmployeeId,
+  });
+  if (!recordedByEmployeeId) {
+    throw new InventoryServiceError("No employee profile found at this location to attribute entry", "INVALID_INPUT");
+  }
+
+  const startTime = await getLocationBusinessDayStartTime(parsed.data.organizationId, parsed.data.locationId);
+  const businessDate = parsed.data.businessDate || computeBusinessDate(new Date(), startTime);
+  const change = parseFloat(parsed.data.quantityChange);
+  const rate =
+    parsed.data.unitCost !== undefined && parsed.data.unitCost !== null
+      ? parsed.data.unitCost
+      : Number(viMeta.lastRate || viMeta.currentPrice || 0);
+
   const ledgerEntry = await db.transaction(async (tx) => {
-    // 1. Get the current balance
-    const [latest] = await tx.select({ balanceAfter: inventoryLedger.balanceAfter })
-      .from(inventoryLedger)
-      .where(and(
-        eq(inventoryLedger.organizationId, parsed.data.organizationId),
-        eq(inventoryLedger.locationId, parsed.data.locationId),
-        eq(inventoryLedger.vendorItemId, parsed.data.vendorItemId)
-      ))
-      .orderBy(desc(inventoryLedger.recordedAt))
-      .limit(1)
-      .for("update"); // Lock for update to prevent concurrent race conditions
+    const entry = await appendLedgerEntry(tx, {
+      organizationId: parsed.data.organizationId,
+      locationId: parsed.data.locationId,
+      vendorItemId: parsed.data.vendorItemId,
+      eventType: parsed.data.eventType,
+      quantityChange: change,
+      recordedByEmployeeId,
+      referenceId: parsed.data.referenceId ?? null,
+      notes: parsed.data.notes ?? null,
+      businessDate,
+      unitCost: rate > 0 ? rate : null,
+      sourceType: parsed.data.sourceType ?? "MANUAL",
+      reasonCode: parsed.data.reasonCode ?? null,
+    });
 
-    const currentBalance = latest ? parseFloat(latest.balanceAfter) : 0;
-    const change = parseFloat(parsed.data.quantityChange);
-    const newBalance = currentBalance + change;
+    const isTrackable = viMeta.isTrackable ?? true;
 
-    // Optional: Business logic check (e.g. negative stock policy)
-    // For now we allow negative stock but you can add restrictions here based on location settings.
-    
-      const [entry] = await tx.insert(inventoryLedger).values({
-        organizationId: parsed.data.organizationId,
-        locationId: parsed.data.locationId,
-        vendorItemId: parsed.data.vendorItemId,
-        eventType: parsed.data.eventType,
-        quantityChange: parsed.data.quantityChange,
-        balanceAfter: newBalance.toFixed(4),
-        referenceId: parsed.data.referenceId ?? null,
-        notes: parsed.data.notes ?? null,
-        recordedBy: parsed.data.recordedByEmployeeId,
-      }).returning();
-
-      // Fetch valuation and traceability
-      const [vItem] = await tx
-        .select({ 
-          lastRate: vendorItems.lastRate, 
-          itemName: vendorItems.itemName,
-          isTrackable: items.isTrackable 
-        })
-        .from(vendorItems)
-        .leftJoin(items, eq(vendorItems.itemId, items.id))
-        .where(eq(vendorItems.id, parsed.data.vendorItemId));
-
-      const rate = vItem?.lastRate ? parseFloat(vItem.lastRate) : 0;
-      const isTrackable = vItem?.isTrackable ?? true;
-
-      // 3. Trigger Finance Event for negative adjustments (Shrinkage/Damage)
-      if (change < 0 && ["SHRINKAGE", "DAMAGE", "EXPIRY"].includes(parsed.data.eventType)) {
-        const lossValue = Math.abs(change) * rate;
-
-        if (lossValue > 0) {
+    // Finance write-off for negative loss events (best-effort so missing accounts don't block ops)
+    if (change < 0 && ["SHRINKAGE", "DAMAGE", "EXPIRY", "WASTE", "STAFF_MEAL"].includes(parsed.data.eventType)) {
+      const lossValue = Math.abs(change) * rate;
+      if (lossValue > 0) {
+        try {
           await processAccountingEvent({
             organizationId: parsed.data.organizationId,
             locationId: parsed.data.locationId,
             triggeredByUserId: actor.id,
-            sourceModule: "SYSTEM", 
+            sourceModule: "SYSTEM",
             sourceReferenceId: entry.id,
             entryDate: new Date(),
-            narration: `Inventory Adjustment [${parsed.data.eventType}] for ${vItem.itemName}`,
+            narration: `Inventory Adjustment [${parsed.data.eventType}] for ${viMeta.itemName}`,
             lines: [
               {
                 mappingType: "SYSTEM_DEFAULT",
                 sourceReferenceId: "INVENTORY_SHRINKAGE_EXPENSE",
                 amount: lossValue,
                 isDebit: true,
-                narration: "Inventory write-off"
+                narration: "Inventory write-off",
               },
               {
                 mappingType: "SYSTEM_DEFAULT",
-                sourceReferenceId: isTrackable ? "INVENTORY_ASSET" : "INVENTORY_CONSUMABLE_EXPENSE", 
+                sourceReferenceId: isTrackable ? "INVENTORY_ASSET" : "INVENTORY_CONSUMABLE_EXPENSE",
                 amount: lossValue,
                 isDebit: false,
-                narration: "Stock reduction"
-              }
-            ]
+                narration: "Stock reduction",
+              },
+            ],
           });
+        } catch (err) {
+          console.warn("Inventory finance event warning (write-off):", err instanceof Error ? err.message : err);
         }
       }
+    }
 
-      // 4. Trigger Finance Event for Goods Receipt Note (RECEIPT)
-      if (change > 0 && parsed.data.eventType === "RECEIPT") {
-        const receiptValue = change * rate;
-
-        if (receiptValue > 0) {
+    // Finance GRN accrual for positive RECEIPT events (best-effort)
+    if (change > 0 && parsed.data.eventType === "RECEIPT") {
+      const receiptValue = change * rate;
+      if (receiptValue > 0) {
+        try {
           await processAccountingEvent({
             organizationId: parsed.data.organizationId,
             locationId: parsed.data.locationId,
             triggeredByUserId: actor.id,
-            sourceModule: "PURCHASE", 
+            sourceModule: "PURCHASE",
             sourceReferenceId: entry.id,
             entryDate: new Date(),
-            narration: `Goods Receipt Note (GRN) for ${vItem.itemName}`,
+            narration: `Goods Receipt Note (GRN) for ${viMeta.itemName}`,
             lines: [
               {
                 mappingType: "SYSTEM_DEFAULT",
                 sourceReferenceId: isTrackable ? "INVENTORY_ASSET" : "INVENTORY_CONSUMABLE_EXPENSE",
                 amount: receiptValue,
                 isDebit: true,
-                narration: isTrackable ? "Inventory Asset increase" : "Consumable Inventory Expense"
+                narration: isTrackable ? "Inventory Asset increase" : "Consumable Inventory Expense",
               },
               {
                 mappingType: "SYSTEM_DEFAULT",
-                sourceReferenceId: "GRNI_SUSPENSE", 
+                sourceReferenceId: "GRNI_SUSPENSE",
                 amount: receiptValue,
                 isDebit: false,
-                narration: "Goods Received Not Invoiced"
-              }
-            ]
+                narration: "Goods Received Not Invoiced",
+              },
+            ],
           });
+        } catch (err) {
+          console.warn("Inventory finance event warning (GRN):", err instanceof Error ? err.message : err);
         }
       }
-  
-      return entry;
-    });
+    }
+
+    return entry;
+  });
 
   return ledgerEntry;
 }
@@ -541,46 +552,58 @@ export async function getInventoryDashboard(actor: Actor, scope: z.infer<typeof 
   }
   await requireScopeAccess(actor, scope, inventoryPermissions.read);
 
-  const activeVendorItems = await db.select({
-    id: vendorItems.id,
-    itemName: vendorItems.itemName,
-    vendorName: vendors.name,
-    unitOfMeasure: vendorItems.unitOfMeasure,
-    minimumStock: vendorItems.minimumStock,
-  })
-  .from(vendorItems)
-  .innerJoin(vendors, eq(vendorItems.vendorId, vendors.id))
-  .leftJoin(items, eq(vendorItems.itemId, items.id))
-  .where(and(
-    eq(vendorItems.organizationId, scope.organizationId),
-    eq(vendorItems.locationId, scope.locationId),
-    eq(vendorItems.isActive, true),
-    sql`(${items.isActive} IS NULL OR ${items.isActive} = true)`,
-    sql`(${items.isTrackable} IS NULL OR ${items.isTrackable} = true)`,
-    sql`(${items.isInventoryTracked} IS NULL OR ${items.isInventoryTracked} = true)`,
-    sql`(${items.itemType} IS NULL OR ${items.itemType} != 'EXPENSE')`
-  ));
+  const [activeVendorItems, balancesMap] = await Promise.all([
+    db
+      .select({
+        id: vendorItems.id,
+        itemId: vendorItems.itemId,
+        vendorId: vendorItems.vendorId,
+        itemName: vendorItems.itemName,
+        vendorName: vendors.name,
+        unitOfMeasure: vendorItems.unitOfMeasure,
+        minimumStock: vendorItems.minimumStock,
+        normalQuantity: vendorItems.normalQuantity,
+        lastRate: vendorItems.lastRate,
+        itemType: items.itemType,
+        baseMinStock: items.baseMinStock,
+        targetStock: items.targetStock,
+        currentPrice: items.currentPrice,
+        prepUnit: items.prepUnit,
+        prepUnitConversion: items.prepUnitConversion,
+        purchaseUnit: items.purchaseUnit,
+        purchaseUnitConversion: items.purchaseUnitConversion,
+        isTrackable: items.isTrackable,
+        isInventoryTracked: items.isInventoryTracked,
+      })
+      .from(vendorItems)
+      .innerJoin(vendors, eq(vendorItems.vendorId, vendors.id))
+      .leftJoin(items, eq(vendorItems.itemId, items.id))
+      .where(
+        and(
+          eq(vendorItems.organizationId, scope.organizationId),
+          eq(vendorItems.locationId, scope.locationId),
+          eq(vendorItems.isActive, true),
+          sql`(${items.isActive} IS NULL OR ${items.isActive} = true)`,
+          sql`(${items.isTrackable} IS NULL OR ${items.isTrackable} = true)`,
+          sql`(${items.isInventoryTracked} IS NULL OR ${items.isInventoryTracked} = true)`,
+          sql`(${items.itemType} IS NULL OR ${items.itemType} != 'EXPENSE')`,
+        ),
+      ),
+    getLatestBalancesMap(scope.organizationId, scope.locationId),
+  ]);
 
-  const balancesResult = await db.execute<{ vendorItemId: string, balanceAfter: string }>(sql`
-    SELECT DISTINCT ON (vendor_item_id)
-      vendor_item_id as "vendorItemId",
-      balance_after as "balanceAfter"
-    FROM inventory_ledger
-    WHERE organization_id = ${scope.organizationId}
-      AND location_id = ${scope.locationId}
-    ORDER BY vendor_item_id, recorded_at DESC
-  `);
-
-  const balancesMap = new Map(
-    (balancesResult as any).rows
-      ? (balancesResult as any).rows.map((r: any) => [r.vendorItemId, parseFloat(r.balanceAfter)])
-      : (balancesResult as any).map((r: any) => [r.vendorItemId, parseFloat(r.balanceAfter)])
-  );
-
-  return activeVendorItems.map(item => ({
-    ...item,
-    currentBalance: balancesMap.get(item.id) || 0
-  }));
+  return activeVendorItems.map((item) => {
+    const currentBalance = balancesMap.get(item.id) ?? 0;
+    const effectiveRate = Number(item.lastRate || item.currentPrice || 0);
+    const effectiveMin = Number(item.minimumStock || item.baseMinStock || 0);
+    return {
+      ...item,
+      currentBalance: Number(currentBalance.toFixed(4)),
+      effectiveRate: Number(effectiveRate.toFixed(2)),
+      effectiveMin: Number(effectiveMin.toFixed(4)),
+      stockValue: Number((Math.max(0, currentBalance) * effectiveRate).toFixed(2)),
+    };
+  });
 }
 
 
@@ -734,10 +757,6 @@ export async function createPurchaseOrder(actor: Actor, input: CreatePOInput) {
       let reviewRoleId = null;
 
       // Find user's active role for this location/org
-      const locRole = await tx.select().from(locationRoleAssignments).where(
-        and(eq(locationRoleAssignments.userId, actor.id), eq(locationRoleAssignments.locationId, organizationId)) // Wait, locationId
-      ).limit(1); // I'll refine this logic below
-      
       let userRole = null;
       const lRole = await tx.select().from(locationRoleAssignments).where(and(eq(locationRoleAssignments.userId, actor.id), eq(locationRoleAssignments.locationId, locationId))).limit(1);
       if (lRole.length > 0) userRole = lRole[0].roleId;
@@ -853,13 +872,14 @@ export async function removeVendorItem(actor: Actor, scope: z.infer<typeof scope
 
 const receivePOSchema = scopeSchema.extend({
   purchaseOrderId: z.string().uuid(),
-  recordedByEmployeeId: z.string().uuid(),
+  recordedByEmployeeId: z.string().uuid().nullable().optional(),
   paymentMode: z.enum(["CREDIT", "PETTY_CASH", "CASH_IN_HAND", "MAIN_ACCOUNT"]).default("CREDIT"),
   lines: z
     .array(
       z.object({
         purchaseOrderLineId: z.string().uuid(),
         receivedQuantity: z.number().min(0),
+        unitRate: z.number().nonnegative().optional(),
       }),
     )
     .min(1),
@@ -869,8 +889,8 @@ const receivePOSchema = scopeSchema.extend({
 export type ReceivePOInput = z.infer<typeof receivePOSchema>;
 
 /**
- * Receives a Purchase Order (GRN): updates PO status to RECEIVED and posts
- * "RECEIPT" entries to inventoryLedger for trackable, non-expense items.
+ * Receives a Purchase Order (GRN): updates PO lines & status to 'received',
+ * and idempotently posts "RECEIPT" entries to inventory_ledger for trackable items.
  */
 export async function receivePurchaseOrder(actor: Actor, input: ReceivePOInput) {
   requireActor(actor);
@@ -878,6 +898,19 @@ export async function receivePurchaseOrder(actor: Actor, input: ReceivePOInput) 
   if (!parsed.success) throw new InventoryServiceError("Invalid GRN input", "INVALID_INPUT");
 
   await requireScopeAccess(actor, parsed.data, inventoryPermissions.create);
+
+  const recordedByEmployeeId = await resolveEmployeeIdForLocation({
+    organizationId: parsed.data.organizationId,
+    locationId: parsed.data.locationId,
+    userId: actor.id,
+    preferredEmployeeId: parsed.data.recordedByEmployeeId,
+  });
+  if (!recordedByEmployeeId) {
+    throw new InventoryServiceError("No employee profile found at this location for GRN attribution", "INVALID_INPUT");
+  }
+
+  const startTime = await getLocationBusinessDayStartTime(parsed.data.organizationId, parsed.data.locationId);
+  const businessDate = computeBusinessDate(new Date(), startTime);
 
   return db.transaction(async (tx) => {
     const [po] = await tx
@@ -897,90 +930,187 @@ export async function receivePurchaseOrder(actor: Actor, input: ReceivePOInput) 
     const poLines = await tx
       .select()
       .from(purchaseOrderLines)
-      .where(eq(purchaseOrderLines.purchaseOrderId, po.id));
+      .where(eq(purchaseOrderLines.poId, po.id));
 
     const lineMap = new Map(poLines.map((l) => [l.id, l]));
     let receiptsPosted = 0;
     let totalReceivedAmount = 0;
+    const allZero = parsed.data.lines.every((l) => Number(l.receivedQuantity || 0) === 0);
 
     for (const reqLine of parsed.data.lines) {
-      if (reqLine.receivedQuantity <= 0) continue;
       const poLine = lineMap.get(reqLine.purchaseOrderLineId);
       if (!poLine) continue;
 
-      totalReceivedAmount += reqLine.receivedQuantity * Number(poLine.unitPrice ?? 0);
+      const orderedQty = Number(poLine.orderedQuantity || 0);
+      const rQty = Number(reqLine.receivedQuantity || 0);
+      const receivingStatus = rQty === 0 ? "NOT_RECEIVED" : rQty === orderedQty ? "OK" : "MODIFIED";
+      const rate = reqLine.unitRate ?? Number(poLine.unitRate ?? 0);
 
-      const [viMeta] = await tx
+      await tx
+        .update(purchaseOrderLines)
+        .set({
+          receivedQuantity: rQty.toString(),
+          receivingStatus,
+          ...(reqLine.unitRate !== undefined ? { verifiedUnitRate: reqLine.unitRate.toString() } : {}),
+        })
+        .where(eq(purchaseOrderLines.id, poLine.id));
+
+      if (rQty <= 0) continue;
+      totalReceivedAmount += rQty * rate;
+
+      const [itemMeta] = await tx
         .select({
+          id: items.id,
+          nameEn: items.nameEn,
+          unit: items.unit,
+          currentPrice: items.currentPrice,
+          isTrackable: items.isTrackable,
           isInventoryTracked: items.isInventoryTracked,
           itemType: items.itemType,
         })
-        .from(vendorItems)
-        .leftJoin(items, eq(vendorItems.itemId, items.id))
-        .where(eq(vendorItems.id, poLine.vendorItemId))
+        .from(items)
+        .where(eq(items.id, poLine.itemId))
         .limit(1);
 
-      if (viMeta && (viMeta.isInventoryTracked === false || viMeta.itemType === "EXPENSE")) {
+      if (!itemMeta || itemMeta.isTrackable === false || itemMeta.isInventoryTracked === false || itemMeta.itemType === "EXPENSE") {
         continue;
       }
 
-      const [latest] = await tx
-        .select({ balanceAfter: inventoryLedger.balanceAfter })
+      // Resolve or create vendorItem link for (po.vendorId, poLine.itemId)
+      let [vItem] = await tx
+        .select()
+        .from(vendorItems)
+        .where(
+          and(
+            eq(vendorItems.organizationId, parsed.data.organizationId),
+            eq(vendorItems.locationId, parsed.data.locationId),
+            eq(vendorItems.vendorId, po.vendorId),
+            eq(vendorItems.itemId, poLine.itemId),
+          ),
+        )
+        .limit(1);
+
+      if (!vItem) {
+        const [fallbackVi] = await tx
+          .select()
+          .from(vendorItems)
+          .where(
+            and(
+              eq(vendorItems.organizationId, parsed.data.organizationId),
+              eq(vendorItems.locationId, parsed.data.locationId),
+              eq(vendorItems.itemId, poLine.itemId),
+              eq(vendorItems.isActive, true),
+            ),
+          )
+          .limit(1);
+
+        if (fallbackVi) {
+          vItem = fallbackVi;
+        } else {
+          const [createdVi] = await tx
+            .insert(vendorItems)
+            .values({
+              organizationId: parsed.data.organizationId,
+              locationId: parsed.data.locationId,
+              vendorId: po.vendorId,
+              itemId: poLine.itemId,
+              itemName: itemMeta.nameEn,
+              unitOfMeasure: itemMeta.unit,
+              lastRate: rate > 0 ? rate.toString() : itemMeta.currentPrice,
+              isActive: true,
+            })
+            .returning();
+          vItem = createdVi;
+        }
+      }
+
+      // Idempotency guard: skip if a RECEIPT for this (PO, vendorItem) already exists
+      const [existingReceipt] = await tx
+        .select({ id: inventoryLedger.id })
         .from(inventoryLedger)
         .where(
           and(
             eq(inventoryLedger.organizationId, parsed.data.organizationId),
             eq(inventoryLedger.locationId, parsed.data.locationId),
-            eq(inventoryLedger.vendorItemId, poLine.vendorItemId),
+            eq(inventoryLedger.referenceId, po.id),
+            eq(inventoryLedger.vendorItemId, vItem.id),
+            eq(inventoryLedger.eventType, "RECEIPT"),
           ),
         )
-        .orderBy(desc(inventoryLedger.recordedAt))
-        .limit(1)
-        .for("update");
+        .limit(1);
 
-      const currentBalance = latest ? parseFloat(latest.balanceAfter) : 0;
-      const newBalance = currentBalance + reqLine.receivedQuantity;
+      if (existingReceipt) continue;
 
-      await tx.insert(inventoryLedger).values({
+      const effectiveRate = rate > 0 ? rate : Number(vItem.lastRate || itemMeta.currentPrice || 0);
+      if (effectiveRate > 0) {
+        await tx
+          .update(vendorItems)
+          .set({ lastRate: effectiveRate.toFixed(2), isActive: true, updatedAt: new Date() })
+          .where(eq(vendorItems.id, vItem.id));
+      }
+
+      await appendLedgerEntry(tx, {
         organizationId: parsed.data.organizationId,
         locationId: parsed.data.locationId,
-        vendorItemId: poLine.vendorItemId,
+        vendorItemId: vItem.id,
         eventType: "RECEIPT",
-        quantityChange: reqLine.receivedQuantity.toString(),
-        balanceAfter: newBalance.toFixed(4),
+        quantityChange: rQty,
+        recordedByEmployeeId,
         referenceId: po.id,
-        notes: parsed.data.notes ?? `PO Receipt (GRN): ${po.poNumber}`,
-        recordedBy: parsed.data.recordedByEmployeeId,
+        businessDate,
+        unitCost: effectiveRate > 0 ? effectiveRate : null,
+        sourceType: "PO_GRN",
+        notes: parsed.data.notes ?? `PO Receipt (GRN): ${po.poNumber || po.id.slice(0, 8)}`,
       });
       receiptsPosted++;
     }
 
+    const nextStatus = allZero ? "cancelled" : "received";
     await tx
       .update(purchaseOrders)
-      .set({ status: "RECEIVED", updatedAt: new Date() })
+      .set({
+        status: nextStatus,
+        receivedByUserId: actor.id,
+        ...(allZero ? { cashierBillAmount: "0" } : {}),
+        updatedAt: new Date(),
+      })
       .where(eq(purchaseOrders.id, po.id));
 
-    if (totalReceivedAmount > 0) {
+    if (totalReceivedAmount > 0 && !allZero) {
       try {
         await processAccountingEvent({
           organizationId: parsed.data.organizationId,
           locationId: parsed.data.locationId,
-          eventType: "PO_GRN_RECEIPT",
-          amount: totalReceivedAmount,
-          referenceId: po.id,
-          metadata: {
-            poNumber: po.poNumber,
-            paymentMode: parsed.data.paymentMode,
-          },
-        } as Parameters<typeof processAccountingEvent>[0]);
+          triggeredByUserId: actor.id,
+          sourceModule: "PURCHASE",
+          sourceReferenceId: po.id,
+          entryDate: new Date(),
+          narration: `PO Goods Receipt (GRN): ${po.poNumber || po.id.slice(0, 8)}`,
+          lines: [
+            {
+              mappingType: "SYSTEM_DEFAULT",
+              sourceReferenceId: "INVENTORY_ASSET",
+              amount: totalReceivedAmount,
+              isDebit: true,
+              narration: `GRN received (${parsed.data.paymentMode})`,
+            },
+            {
+              mappingType: "SYSTEM_DEFAULT",
+              sourceReferenceId: "GRNI_SUSPENSE",
+              amount: totalReceivedAmount,
+              isDebit: false,
+              narration: "Goods Received Not Invoiced",
+            },
+          ],
+        });
       } catch (acctErr) {
-        console.error("Accounting event warning for PO GRN", po.id, acctErr);
+        console.warn("Accounting event warning for PO GRN", po.id, acctErr instanceof Error ? acctErr.message : acctErr);
       }
     }
 
     return {
       purchaseOrderId: po.id,
-      status: "RECEIVED",
+      status: nextStatus,
       receiptsPosted,
       paymentMode: parsed.data.paymentMode,
       totalReceivedAmount: Number(totalReceivedAmount.toFixed(2)),

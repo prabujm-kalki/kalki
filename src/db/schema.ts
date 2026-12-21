@@ -1647,11 +1647,18 @@ export const purchaseSchedules = pgTable(
 
 export const inventoryEventTypes = [
   "OPENING",
+  "OPENING_STOCK",
   "RECEIPT",
   "CONSUMPTION",
   "WASTE",
+  "SHRINKAGE",
+  "DAMAGE",
+  "EXPIRY",
+  "STAFF_MEAL",
   "TRANSFER_OUT",
   "TRANSFER_IN",
+  "PRODUCTION_IN",
+  "PRODUCTION_OUT",
   "ADJUSTMENT",
   "SALE_DEDUCTION",
   "SALE_REVERSAL",
@@ -1671,6 +1678,10 @@ export const inventoryLedger = pgTable(
     eventType: text("event_type", { enum: inventoryEventTypes }).notNull(),
     quantityChange: numeric("quantity_change").notNull(),
     balanceAfter: numeric("balance_after").notNull(),
+    businessDate: date("business_date"),
+    unitCost: numeric("unit_cost"),
+    sourceType: text("source_type"),
+    reasonCode: text("reason_code"),
     referenceId: uuid("reference_id"),
     notes: text("notes"),
     recordedBy: uuid("recorded_by")
@@ -1701,12 +1712,19 @@ export const itemRecipes = pgTable(
     organizationId: uuid("organization_id")
       .notNull()
       .references(() => organizations.id),
-    locationId: uuid("location_id").notNull(),
+    locationId: uuid("location_id"),
     sellableItemId: uuid("sellable_item_id")
       .notNull()
       .references(() => items.id, { onDelete: "cascade" }),
+    outputItemId: uuid("output_item_id").references(() => items.id, {
+      onDelete: "set null",
+    }),
     name: text("name").notNull().default("Standard Recipe"),
     yieldQuantity: numeric("yield_quantity").notNull().default("1"),
+    isSubRecipe: boolean("is_sub_recipe").notNull().default(false),
+    version: integer("version").notNull().default(1),
+    notes: text("notes"),
+    createdBy: text("created_by"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -4677,3 +4695,4 @@ export const feedbackCallAttempts = pgTable(
 );
 
 export * from "./schema/tamilCalendar";
+export * from "./schema/inventory";

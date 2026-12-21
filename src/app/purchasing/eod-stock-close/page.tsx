@@ -39,10 +39,38 @@ export default async function EodStockClosePage({
       </div>
 
       {organizationId && locationId ? (
-        <EodStockCloseClient
-          organizationId={organizationId}
-          locationId={locationId}
-        />
+        <>
+          <div
+            style={{
+              padding: "0.65rem 0.9rem",
+              marginBottom: "0.75rem",
+              borderRadius: "8px",
+              background: "#eff6ff",
+              border: "1px solid #bfdbfe",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "0.5rem",
+              flexWrap: "wrap",
+              fontSize: "0.8rem",
+              color: "#1e40af",
+            }}
+          >
+            <span>
+              <strong>New:</strong> Enter EOD Closing Stock with automatic <strong>Expected vs Actual Variance Report</strong> (Raw + Direct 1:1).
+            </span>
+            <a
+              href={`/inventory/eod-count?organizationId=${encodeURIComponent(organizationId)}&locationId=${encodeURIComponent(locationId)}`}
+              style={{ fontWeight: 700, color: "#1d4ed8", textDecoration: "none", whiteSpace: "nowrap" }}
+            >
+              Open Unified EOD Count →
+            </a>
+          </div>
+          <EodStockCloseClient
+            organizationId={organizationId}
+            locationId={locationId}
+          />
+        </>
       ) : (
         <div className="card" style={{ padding: "1.5rem", color: "#64748b" }}>
           No active location scope found. Please select a location.

@@ -722,7 +722,8 @@ export async function voidSpotPurchase(
       }
     }
 
-    // Reverse inventory ledger if posted
+    // Reverse inventory ledger if posted (using latest locked balance instead of historical balance)
+    const { appendLedgerEntry } = await import("@/domains/inventory/ledger-core");
     const origInvRows = await tx
       .select()
       .from(inventoryLedger)
@@ -736,17 +737,18 @@ export async function voidSpotPurchase(
 
     for (const inv of origInvRows) {
       const qty = parseFloat(inv.quantityChange.toString());
-      if (qty !== 0) {
-        await tx.insert(inventoryLedger).values({
+      if (qty > 0 && inv.eventType === "RECEIPT") {
+        await appendLedgerEntry(tx, {
           organizationId,
           locationId,
           vendorItemId: inv.vendorItemId,
           eventType: "ADJUSTMENT",
-          quantityChange: (-qty).toString(),
-          balanceAfter: Math.max(0, parseFloat(inv.balanceAfter.toString()) - qty).toString(),
+          quantityChange: -qty,
+          recordedByEmployeeId: inv.recordedBy,
           referenceId: spotPurchaseId,
+          sourceType: "SPOT_PURCHASE_VOID",
+          reasonCode: "VOID_REVERSAL",
           notes: `Void / Reversal of ${existing.voucherNumber}`,
-          recordedBy: inv.recordedBy,
         });
       }
     }

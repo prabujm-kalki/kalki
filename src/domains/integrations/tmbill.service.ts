@@ -23,6 +23,9 @@ import { posChannelMappings } from "@/db/schema";
 import { randomUUID } from "crypto";
 import { evaluateSalesConversionForCustomer } from "@/domains/marketing/attributionService";
 import { enqueueInvoiceForFeedback } from "@/domains/crm/feedback-sync.service";
+import { deductInventoryForSaleLines } from "@/domains/inventory/recipe-deduction.service";
+import { syncPosDishesFromTMBill } from "@/domains/inventory/mapping.service";
+import { locations } from "@/db/schema";
 
 const TMBILL_BASE_URL = "https://api.tmbill.com/tp/v1";
 
@@ -345,7 +348,15 @@ export class TMBillService {
 
     const ordersToProcess = unsyncedOrders;
 
-    return await db.transaction(async (tx) => {
+    const pendingInventoryDeductions: Array<{
+      locationId: string;
+      referenceId: string;
+      saleTimestamp: Date;
+      billNumber: string;
+      lines: Array<{ itemId: string; externalItemId: string; itemName: string; quantity: number }>;
+    }> = [];
+
+    const insertedCount = await db.transaction(async (tx) => {
       let insertedCount = 0; 
 
       for (const order of ordersToProcess) {
@@ -461,12 +472,27 @@ export class TMBillService {
         const roundOffVal = Number(raw.extra_details?.roundedAmount || 0);
         const totalVal = Number(order.orderTotal || 0);
 
+        // Properly resolve locationId (never use a hardcoded branch UUID)
+        let resolvedLocationId = order.locationId || (this.locationId && this.locationId !== "all" ? this.locationId : null);
+        if (!resolvedLocationId) {
+          const [firstLoc] = await tx
+            .select({ id: locations.id })
+            .from(locations)
+            .where(eq(locations.organizationId, this.organizationId))
+            .limit(1);
+          resolvedLocationId = firstLoc?.id || null;
+        }
+        if (!resolvedLocationId) {
+          console.error(`Skipping TMBill order ${order.tmbillOrderId}: no locationId configured for org ${this.organizationId}`);
+          continue;
+        }
+
         try {
           await tx.insert(salesInvoices).values({
           channelId,
           id: invoiceId,
           organizationId: this.organizationId,
-          locationId: order.locationId || this.organizationId,
+          locationId: resolvedLocationId,
           invoiceNumber: "TM-" + String(order.tmbillOrderId),
           invoiceDate: order.orderDateTime || new Date(),
           issueDate: order.orderDateTime || new Date(),
@@ -492,7 +518,7 @@ export class TMBillService {
           await enqueueInvoiceForFeedback(
             {
               organizationId: this.organizationId,
-              locationId: order.locationId || this.organizationId,
+              locationId: resolvedLocationId,
               salesInvoiceId: invoiceId,
               customerId,
               customerName,
@@ -512,7 +538,7 @@ export class TMBillService {
         if (paymentStatus === "PAID") {
           await tx.insert(salesReceipts).values({
             organizationId: this.organizationId,
-            locationId: order.locationId || this.organizationId,
+            locationId: resolvedLocationId,
             customerId: customerId,
             receiptNumber: "REC-TM-" + String(order.tmbillOrderId),
             receiptDate: order.orderDateTime || new Date(),
@@ -528,6 +554,7 @@ export class TMBillService {
 
         // Step 3: Insert line items
         const tmbillItems = await tx.select().from(tmbillOrderItems).where(eq(tmbillOrderItems.orderId, order.id));
+        const deductionLines: Array<{ itemId: string; externalItemId: string; itemName: string; quantity: number }> = [];
         if (tmbillItems.length > 0) {
           const invoiceLinesToInsert = [];
           
@@ -553,24 +580,25 @@ export class TMBillService {
               });
             }
 
-            // Find or Create Item
+            // Find or Create Item (prefer matching branch, fall back to org-wide exact name)
             let actualItemId = null;
             const itemName = i.title || "TMBill Item";
-            const existingItem = await tx.select().from(items).where(and(
+            const existingCandidates = await tx.select().from(items).where(and(
               eq(items.organizationId, this.organizationId),
               eq(items.nameEn, itemName)
-            )).limit(1);
+            ));
+            const existingItem =
+              existingCandidates.find((it) => it.locationId === resolvedLocationId) ||
+              existingCandidates[0];
 
-            if (existingItem.length > 0) {
-              actualItemId = existingItem[0].id;
-              // Optionally update category if it's currently unassigned? 
-              // We'll leave it as is to respect manual master updates.
+            if (existingItem) {
+              actualItemId = existingItem.id;
             } else {
               actualItemId = randomUUID();
               await tx.insert(items).values({
                 id: actualItemId,
                 organizationId: this.organizationId,
-                locationId: order.locationId || this.locationId || 'd7f7131b-58e4-4e28-b83f-95a9b2e111a3', // Fallback location
+                locationId: resolvedLocationId,
                 categoryId: catId,
                 nameEn: itemName,
                 nameTa: itemName,
@@ -578,9 +606,19 @@ export class TMBillService {
                 currentPrice: String(i.price || 0),
                 maxPrice: String(i.price || 0),
                 unit: "NOS",
+                itemType: "MENU_ITEM",
+                isTrackable: true,
+                isInventoryTracked: true,
                 baseMinStock: "0"
-              } as any); // using any for missing strictly typed fields
+              } as any);
             }
+
+            deductionLines.push({
+              itemId: actualItemId,
+              externalItemId: i.tmbillItemId,
+              itemName,
+              quantity: Number(i.quantity || 0),
+            });
 
             invoiceLinesToInsert.push({
               id: randomUUID(),
@@ -606,6 +644,17 @@ export class TMBillService {
           }
         }
 
+        // Queue for inventory deduction after commit
+        if (deductionLines.length > 0) {
+          pendingInventoryDeductions.push({
+            locationId: resolvedLocationId,
+            referenceId: order.id,
+            saleTimestamp: order.orderDateTime || new Date(),
+            billNumber: order.tmbillOrderDisplayId || order.tmbillOrderId,
+            lines: deductionLines,
+          });
+        }
+
         // Mark as synced
         await tx.update(tmbillOrders)
           .set({ isSyncedToFinance: true })
@@ -629,5 +678,38 @@ export class TMBillService {
 
       return insertedCount;
     });
+
+    // Trigger post-commit inventory deductions (Track A recipes + Track B direct resale)
+    for (const ded of pendingInventoryDeductions) {
+      try {
+        await deductInventoryForSaleLines({
+          organizationId: this.organizationId,
+          locationId: ded.locationId,
+          referenceId: ded.referenceId,
+          recordedByUserId: userId,
+          saleTimestamp: ded.saleTimestamp,
+          sourceType: "TMBILL_API",
+          providerName: "TMBILL",
+          notesPrefix: `TMBill #${ded.billNumber}`,
+          lines: ded.lines,
+        });
+      } catch (dedErr) {
+        console.warn("[Inventory Deduction Hook Warning] order", ded.referenceId, dedErr instanceof Error ? dedErr.message : dedErr);
+      }
+    }
+
+    // Keep POS dish catalog fresh for any newly arrived TM Bill dishes
+    if (insertedCount > 0) {
+      try {
+        await syncPosDishesFromTMBill({
+          organizationId: this.organizationId,
+          locationId: this.locationId && this.locationId !== "all" ? this.locationId : null,
+        });
+      } catch (syncErr) {
+        console.warn("[POS Mapping Auto-Sync Warning]", syncErr instanceof Error ? syncErr.message : syncErr);
+      }
+    }
+
+    return insertedCount;
   }
 }
