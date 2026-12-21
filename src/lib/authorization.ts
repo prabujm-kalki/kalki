@@ -1,6 +1,8 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import {
+  businessRoles,
+  employeeRoleAssignments,
   employees,
   locationMemberships,
   locationRoleAssignments,
@@ -98,6 +100,48 @@ export async function loadAuthorizationGrants(userId: string) {
     organizationPermissions: organizationPermissionRows,
     locationPermissions: locationPermissionRows,
   } satisfies AuthorizationGrants;
+}
+
+/**
+ * Returns true if the user is an Owner or holds an organization-wide (global) role
+ * without a branch/location restriction.
+ */
+export async function isGlobalUser(userId: string, organizationId?: string): Promise<boolean> {
+  const [ownerRow] = await db
+    .select({ authority: systemAuthorities.authority })
+    .from(systemAuthorities)
+    .where(and(eq(systemAuthorities.userId, userId), eq(systemAuthorities.authority, "OWNER")))
+    .limit(1);
+  if (ownerRow) return true;
+
+  const orgRoleConds = [eq(organizationRoleAssignments.userId, userId)];
+  if (organizationId) {
+    orgRoleConds.push(eq(organizationRoleAssignments.organizationId, organizationId));
+  }
+  const [orgRoleRow] = await db
+    .select({ id: organizationRoleAssignments.id })
+    .from(organizationRoleAssignments)
+    .where(and(...orgRoleConds))
+    .limit(1);
+  if (orgRoleRow) return true;
+
+  const globalBizConds = [
+    eq(employees.userId, userId),
+    eq(employeeRoleAssignments.isActive, true),
+    isNull(businessRoles.locationId),
+  ];
+  if (organizationId) {
+    globalBizConds.push(eq(businessRoles.organizationId, organizationId));
+  }
+  const [globalBizRow] = await db
+    .select({ id: employeeRoleAssignments.id })
+    .from(employeeRoleAssignments)
+    .innerJoin(employees, eq(employeeRoleAssignments.employeeId, employees.id))
+    .innerJoin(businessRoles, eq(employeeRoleAssignments.roleId, businessRoles.id))
+    .where(and(...globalBizConds))
+    .limit(1);
+
+  return Boolean(globalBizRow);
 }
 
 export async function authorizeEmployeeOperation(input: AuthorizationInput) {

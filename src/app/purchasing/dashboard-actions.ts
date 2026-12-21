@@ -715,13 +715,21 @@ export async function fetchPurchaseDashboardData(params?: {
          id: t.id,
          poNumber: `AUTO-${vendorName.split(" ")[0].toUpperCase()}${scheduleTime ? ` (${scheduleTime})` : ""}`,
          vendorName: vendorName,
-         date: t.createdAt
-           ? new Date(t.createdAt).toLocaleDateString("en-GB", {
+         date: (ctx.scheduledDate && /^\d{4}-\d{2}-\d{2}$/.test(ctx.scheduledDate))
+           ? new Date(`${ctx.scheduledDate}T12:00:00+05:30`).toLocaleDateString("en-GB", {
+               timeZone: "Asia/Kolkata",
                day: "2-digit",
                month: "short",
                year: "numeric"
              })
-           : "Today",
+           : t.createdAt
+             ? new Date(t.createdAt).toLocaleDateString("en-GB", {
+                 timeZone: "Asia/Kolkata",
+                 day: "2-digit",
+                 month: "short",
+                 year: "numeric"
+               })
+             : "Today",
          itemsCount: 0,
          amount: 0,
          status: routineStatus,

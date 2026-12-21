@@ -12,6 +12,7 @@ export type SessionScope = {
 export type SessionContext = {
   user: { id: string; name: string | null; email: string | null; image?: string | null };
   isOwner: boolean;
+  isGlobalUser?: boolean;
   scopes: SessionScope[];
 };
 

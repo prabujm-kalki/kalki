@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { locations, organizations, authUsers, employees, people } from "@/db/schema";
-import { loadAuthorizationGrants } from "@/lib/authorization";
+import { loadAuthorizationGrants, isGlobalUser } from "@/lib/authorization";
 
 type Actor = { id: string; name?: string | null; email?: string | null } | null;
 
@@ -116,6 +116,8 @@ export async function getSessionContext(actor: Actor) {
     userImage = authRow?.image || null;
   }
 
+  const globalUser = grants.isOwner || (await isGlobalUser(actor.id));
+
   return {
     user: {
       id: actor.id,
@@ -124,6 +126,7 @@ export async function getSessionContext(actor: Actor) {
       image: userImage,
     },
     isOwner: grants.isOwner,
+    isGlobalUser: globalUser,
     scopes,
   };
 }

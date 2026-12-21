@@ -617,7 +617,7 @@ export async function createPurchaseOrder(actor: Actor, input: CreatePOInput) {
   // Only require basic scope access for PO creation. The UI/Routing layer handles the specific "purchasing.orders:create" check.
   await requireScopeAccess(actor, parsed.data, "purchasing.items:create"); 
 
-  const { organizationId, locationId, vendorId, paymentMethod, scheduleId, lines } = parsed.data;
+  const { organizationId, locationId, vendorId, paymentMethod, scheduleId, taskId, lines } = parsed.data;
 
   if (lines.length === 0 && !scheduleId) {
     throw new InventoryServiceError("You must order at least 1 item.", "INVALID_INPUT");
@@ -643,18 +643,78 @@ export async function createPurchaseOrder(actor: Actor, input: CreatePOInput) {
 
   const result = await db.transaction(async (tx) => {
     let po: any = null;
+
+    // Resolve originating routine task (by explicit taskId or active scheduleId) so the PO
+    // preserves the original job date in both its PO number and createdAt date.
+    let sourceTask: { id: string; createdAt: Date; contextData: unknown } | null = null;
+    if (taskId) {
+      const [foundTask] = await tx
+        .select({
+          id: taskInstances.id,
+          createdAt: taskInstances.createdAt,
+          contextData: taskInstances.contextData,
+        })
+        .from(taskInstances)
+        .where(eq(taskInstances.id, taskId))
+        .limit(1);
+      if (foundTask) sourceTask = foundTask;
+    } else if (scheduleId) {
+      const [foundTask] = await tx
+        .select({
+          id: taskInstances.id,
+          createdAt: taskInstances.createdAt,
+          contextData: taskInstances.contextData,
+        })
+        .from(taskInstances)
+        .where(
+          and(
+            inArray(taskInstances.status, ['pending', 'in_progress', 'audit_pending']),
+            sql`${taskInstances.contextData}->>'scheduleId' = ${scheduleId}`
+          )
+        )
+        .limit(1);
+      if (foundTask) sourceTask = foundTask;
+    }
+
+    let jobDate = new Date();
+    let preserveJobTimestamp: Date | undefined = undefined;
+    if (sourceTask) {
+      const taskCtx = (sourceTask.contextData as Record<string, any>) || {};
+      const scheduledDate = typeof taskCtx.scheduledDate === "string" ? taskCtx.scheduledDate : null;
+      if (scheduledDate && /^\d{4}-\d{2}-\d{2}$/.test(scheduledDate)) {
+        const taskIstDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(sourceTask.createdAt);
+        if (taskIstDate === scheduledDate) {
+          jobDate = sourceTask.createdAt;
+        } else {
+          jobDate = new Date(`${scheduledDate}T12:00:00+05:30`);
+        }
+        const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+        if (scheduledDate !== todayIst) {
+          preserveJobTimestamp = jobDate;
+        }
+      } else {
+        jobDate = sourceTask.createdAt;
+        const taskIstDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(sourceTask.createdAt);
+        const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+        if (taskIstDate !== todayIst) {
+          preserveJobTimestamp = jobDate;
+        }
+      }
+    }
     
     if (lines.length > 0) {
       // 1. Get vendor details for the PO number
       const [vendorRec] = await tx.select().from(vendors).where(eq(vendors.id, vendorId));
       const shortCode = vendorRec?.shortCode || "PO";
 
-      // 2. Format date
-      const now = new Date();
-      const dd = String(now.getDate()).padStart(2, '0');
-      const mm = String(now.getMonth() + 1).padStart(2, '0');
-      const yyyy = now.getFullYear();
-      const dateString = `${dd}_${mm}_${yyyy}`;
+      // 2. Format date in IST using the original job date (or today if standalone PO)
+      const istParts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(jobDate).split("-");
+      const dateString = `${istParts[2]}_${istParts[1]}_${istParts[0]}`;
 
       // 3. Get sequence number
       const likePattern = `${shortCode}-${dateString}-%`;
@@ -711,6 +771,7 @@ export async function createPurchaseOrder(actor: Actor, input: CreatePOInput) {
         reviewRoleId,
         billReviewRoleId: reviewRoleId, // Default bill reviewer is the manager
         createdByUserId: actor.id,
+        ...(preserveJobTimestamp ? { createdAt: preserveJobTimestamp } : {}),
       }).returning();
 
       const poLines = lines.map(line => ({
@@ -736,21 +797,23 @@ export async function createPurchaseOrder(actor: Actor, input: CreatePOInput) {
       }
     }
     
-    if (scheduleId) {
-      // Find active tasks associated with this schedule directly in the database
+    if (taskId || scheduleId) {
+      const taskFilter = taskId
+        ? eq(taskInstances.id, taskId)
+        : and(
+            inArray(taskInstances.status, ['pending', 'in_progress', 'audit_pending']),
+            sql`${taskInstances.contextData}->>'scheduleId' = ${scheduleId}`
+          );
+
+      // Find active/audit_pending tasks associated with this taskId or schedule
       const activeInstances = await tx.select({
         id: taskInstances.id,
         priority: taskInstances.priority,
       })
       .from(taskInstances)
-      .where(
-        and(
-          inArray(taskInstances.status, ['pending', 'in_progress']),
-          sql`${taskInstances.contextData}->>'scheduleId' = ${scheduleId}`
-        )
-      );
+      .where(taskFilter);
 
-      // Complete active routine purchasing tasks for this schedule
+      // Complete routine purchasing tasks
       for (const t of activeInstances) {
         await tx.update(taskInstances).set({
           status: "completed",

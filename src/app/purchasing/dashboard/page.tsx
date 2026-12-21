@@ -585,6 +585,27 @@ export default function PurchaseDashboardPage() {
     loadData();
   }, [loadData]);
 
+  const handleSkipRoutineTask = async (taskId: string, vendorName: string) => {
+    if (!window.confirm(`Skip routine task for ${vendorName}? This will remove it from the active queue without creating a PO.`)) {
+      return;
+    }
+    try {
+      const res = await fetch(`/api/tasks/${taskId}/skip`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "Skipped from Purchasing Dashboard" }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data?.error || "Failed to skip routine task.");
+        return;
+      }
+      await loadData();
+    } catch (err: any) {
+      alert(err?.message || "Failed to skip routine task.");
+    }
+  };
+
   const formatCurrency = (val: number) => {
     return new Intl.NumberFormat("en-IN", {
       style: "currency",
@@ -1870,7 +1891,48 @@ export default function PurchaseDashboardPage() {
                               </Link>
                             )}
 
-                            {/* Review & Approve Button - For pending_approval POs */}
+                            {/* Global Users Only: Skip stale/unwanted routine task without creating dummy PO */}
+                            {po.isRoutineTask && (session?.isOwner || session?.isGlobalUser) && po.status !== "AUDITED" && po.status !== "CANCELLED" && (
+                              <button
+                                type="button"
+                                onClick={() => handleSkipRoutineTask(po.id, po.vendorName)}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                  backgroundColor: "#ffffff",
+                                  color: "#64748b",
+                                  border: "1px solid #cbd5e1",
+                                  borderRadius: "4px",
+                                  padding: "3px 8px",
+                                  fontSize: "11px",
+                                  fontWeight: 600,
+                                  cursor: "pointer"
+                                }}
+                                title="Skip routine task (Global Users only)"
+                              >
+                                <span>Skip</span>
+                              </button>
+                            )}
+
+                            {/* Global Users Only: Skip stale/unwanted routine task */}
+                    {po.isRoutineTask && (session?.isOwner || session?.isGlobalUser) && po.status !== "AUDITED" && po.status !== "CANCELLED" && (
+                      <button
+                        type="button"
+                        className="mobile-action-btn"
+                        onClick={() => handleSkipRoutineTask(po.id, po.vendorName)}
+                        style={{
+                          gap: "5px",
+                          backgroundColor: "#ffffff",
+                          color: "#64748b",
+                          border: "1px solid #cbd5e1",
+                        }}
+                      >
+                        <span>Skip</span>
+                      </button>
+                    )}
+
+                    {/* Review & Approve Button - For pending_approval POs */}
                             {!po.isRoutineTask && (po.rawStatus === "pending_approval" || po.rawStatus === "pending_review") && (
                               <button
                                 type="button"
@@ -2064,6 +2126,23 @@ export default function PurchaseDashboardPage() {
                         <Zap size={13} />
                         <span>Place PO</span>
                       </Link>
+                    )}
+
+                    {/* Global Users Only: Skip stale/unwanted routine task */}
+                    {po.isRoutineTask && (session?.isOwner || session?.isGlobalUser) && po.status !== "AUDITED" && po.status !== "CANCELLED" && (
+                      <button
+                        type="button"
+                        className="mobile-action-btn"
+                        onClick={() => handleSkipRoutineTask(po.id, po.vendorName)}
+                        style={{
+                          gap: "5px",
+                          backgroundColor: "#ffffff",
+                          color: "#64748b",
+                          border: "1px solid #cbd5e1",
+                        }}
+                      >
+                        <span>Skip</span>
+                      </button>
                     )}
 
                     {/* Review & Approve Button - For pending_approval POs */}
