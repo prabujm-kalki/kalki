@@ -988,10 +988,6 @@ export async function transitionEmployeeLifecycle(
     throw new EmployeeServiceError("DRAFT employees can only transition to ACTIVE", "INVALID_LIFECYCLE_TRANSITION");
   }
 
-  if (current.status === "INACTIVE" && nextStatus === "ACTIVE") {
-    throw new EmployeeServiceError("Inactive employees cannot be reactivated without lifecycle history", "INVALID_LIFECYCLE_TRANSITION");
-  }
-
   return db.transaction(async (tx) => {
     const now = new Date();
     const actorEmployeeRows = await tx.select({ id: employees.id }).from(employees).where(eq(employees.userId, actor.id));

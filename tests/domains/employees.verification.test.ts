@@ -260,7 +260,8 @@ describe("Phase 2 Verification Strengthening", () => {
       const inactive = await transitionEmployeeLifecycle(authorizedActor, e.id, { status: "INACTIVE", separationReason: "R" });
       expect(inactive.status).toBe("INACTIVE");
       
-      await expect(transitionEmployeeLifecycle(authorizedActor, e.id, { status: "ACTIVE", onboardingDeclared: true })).rejects.toMatchObject({ code: "INVALID_LIFECYCLE_TRANSITION" });
+      const reactivated = await transitionEmployeeLifecycle(authorizedActor, e.id, { status: "ACTIVE" });
+      expect(reactivated.status).toBe("ACTIVE");
       
       const exited = await transitionEmployeeLifecycle(authorizedActor, e.id, { status: "EXITED", separationReason: "R" });
       expect(exited.status).toBe("EXITED");

@@ -301,12 +301,12 @@ describe("Employee service", () => {
       status: "INACTIVE",
     });
 
-    await expect(
-      transitionEmployeeLifecycle(authorizedActor, created.id, { status: "ACTIVE" }),
-    ).rejects.toMatchObject({ code: "INVALID_LIFECYCLE_TRANSITION" });
-    await expect(
-      transitionEmployeeLifecycle(authorizedActor, created.id, { status: "ACTIVE" }),
-    ).rejects.toMatchObject({ code: "INVALID_LIFECYCLE_TRANSITION" });
+    const reactivated = await transitionEmployeeLifecycle(authorizedActor, created.id, {
+      status: "ACTIVE",
+    });
+    expect(reactivated).toMatchObject({
+      status: "ACTIVE",
+    });
   });
 
   it("denies unauthorized and cross-scope profile updates", async () => {
