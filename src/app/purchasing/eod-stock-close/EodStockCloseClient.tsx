@@ -58,8 +58,23 @@ export function EodStockCloseClient({
   } | null>(null);
   const [stockValues, setStockValues] = useState<Record<string, string>>({});
   const [prepValues, setPrepValues] = useState<Record<string, string>>({});
+  const [showMissingScheduleIds, setShowMissingScheduleIds] = useState<Record<string, boolean>>({});
   const [scheduleDriven, setScheduleDriven] = useState<boolean>(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const isValidNonNegativeInput = (raw: string | undefined): boolean => {
+    if (raw === undefined) return false;
+    const trimmed = raw.trim();
+    if (trimmed === "") return false;
+    const num = Number(trimmed);
+    return Number.isFinite(num) && num >= 0;
+  };
+
+  const isItemCounted = (item: ItemRow): boolean => {
+    if (isValidNonNegativeInput(stockValues[item.id])) return true;
+    if (item.prepUnit && isValidNonNegativeInput(prepValues[item.id])) return true;
+    return false;
+  };
 
   const loadData = async () => {
     setLoading(true);
@@ -160,6 +175,17 @@ export function EodStockCloseClient({
   };
 
   const handleSubmitSchedule = async (group: ScheduleGroup) => {
+    const missingItems = group.items.filter((item) => !isItemCounted(item));
+    if (missingItems.length > 0) {
+      setShowMissingScheduleIds((prev) => ({ ...prev, [group.scheduleId]: true }));
+      setMessage({
+        type: "error",
+        text: `Please enter a closing stock count (enter 0 if empty) for all ${missingItems.length} remaining ${missingItems.length === 1 ? "item" : "items"} before submitting.`,
+      });
+      return;
+    }
+
+    setShowMissingScheduleIds((prev) => ({ ...prev, [group.scheduleId]: false }));
     setSubmittingScheduleId(group.scheduleId);
     setMessage(null);
 
@@ -270,6 +296,9 @@ export function EodStockCloseClient({
                 isGroupSubmitted ||
                 submittingScheduleId === group.scheduleId ||
                 group.items.length === 0;
+              const countedCount = group.items.filter((item) => isItemCounted(item)).length;
+              const allCounted = group.items.length > 0 && countedCount === group.items.length;
+              const showMissing = Boolean(showMissingScheduleIds[group.scheduleId]) && !isGroupSubmitted;
 
               return (
               <div
@@ -300,6 +329,20 @@ export function EodStockCloseClient({
                     <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
                       {group.frequencyRule} {group.reminderTime ? `@ ${group.reminderTime}` : ""} • {group.items.length} {group.items.length === 1 ? "item" : "items"}
                     </span>
+                    {!isGroupSubmitted && group.items.length > 0 && (
+                      <span
+                        style={{
+                          fontSize: "0.72rem",
+                          fontWeight: 700,
+                          padding: "2px 8px",
+                          borderRadius: "999px",
+                          backgroundColor: allCounted ? "#dcfce7" : "#fef3c7",
+                          color: allCounted ? "#166534" : "#92400e",
+                        }}
+                      >
+                        {countedCount} / {group.items.length} counted
+                      </span>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -330,21 +373,41 @@ export function EodStockCloseClient({
                       No items linked to this schedule.
                     </div>
                   ) : (
-                    group.items.map((item) => (
+                    group.items.map((item) => {
+                      const itemCounted = isItemCounted(item);
+                      const isMissingHighlight = showMissing && !itemCounted;
+                      return (
                       <div
                         key={`${group.scheduleId}-${item.id}`}
                         style={{
                           padding: "0.75rem 0.85rem",
                           borderBottom: "1px solid #f1f5f9",
+                          backgroundColor: isMissingHighlight ? "#fef2f2" : undefined,
                           display: "flex",
                           flexDirection: "column",
                           gap: "0.5rem",
                         }}
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
-                          <span style={{ fontWeight: 600, fontSize: "0.9rem", color: "#0f172a" }}>
-                            {item.name}
-                          </span>
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+                            <span style={{ fontWeight: 600, fontSize: "0.9rem", color: "#0f172a" }}>
+                              {item.name}
+                            </span>
+                            {isMissingHighlight && (
+                              <span
+                                style={{
+                                  fontSize: "0.68rem",
+                                  fontWeight: 700,
+                                  color: "#b91c1c",
+                                  backgroundColor: "#fee2e2",
+                                  padding: "1px 6px",
+                                  borderRadius: "999px",
+                                }}
+                              >
+                                Required (enter 0 if empty)
+                              </span>
+                            )}
+                          </div>
                           <span
                             style={{
                               fontSize: "0.72rem",
@@ -372,13 +435,13 @@ export function EodStockCloseClient({
                             onChange={(e) =>
                               setStockValues((prev) => ({ ...prev, [item.id]: e.target.value }))
                             }
-                            placeholder="0"
+                            placeholder="Count"
                             style={{
                               width: "95px",
                               minHeight: "42px",
                               padding: "0.4rem 0.6rem",
                               borderRadius: "8px",
-                              border: "1px solid #cbd5e1",
+                              border: isMissingHighlight ? "1.5px solid #ef4444" : "1px solid #cbd5e1",
                               fontSize: "16px",
                               fontWeight: 600,
                               backgroundColor: isGroupSubmitted ? "#f1f5f9" : "#ffffff",
@@ -402,13 +465,13 @@ export function EodStockCloseClient({
                                 onChange={(e) =>
                                   setPrepValues((prev) => ({ ...prev, [item.id]: e.target.value }))
                                 }
-                                placeholder="0"
+                                placeholder="Count"
                                 style={{
                                   width: "95px",
                                   minHeight: "42px",
                                   padding: "0.4rem 0.6rem",
                                   borderRadius: "8px",
-                                  border: "1px solid #cbd5e1",
+                                  border: isMissingHighlight ? "1.5px solid #ef4444" : "1px solid #cbd5e1",
                                   fontSize: "16px",
                                   fontWeight: 600,
                                   backgroundColor: isGroupSubmitted ? "#f1f5f9" : "#ffffff",
@@ -434,20 +497,26 @@ export function EodStockCloseClient({
                           )}
                         </div>
                       </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
                 {group.items.length > 0 && (
                   <div
                     style={{
                       display: "flex",
-                      justifyContent: "flex-end",
+                      justifyContent: "space-between",
                       alignItems: "center",
                       padding: "0.75rem 1rem",
                       backgroundColor: "#f8fafc",
                       borderTop: "1px solid #e2e8f0",
                     }}
                   >
+                    <span style={{ fontSize: "0.78rem", fontWeight: 600, color: allCounted ? "#166534" : "#64748b" }}>
+                      {isGroupSubmitted
+                        ? `${group.items.length} items submitted`
+                        : `${countedCount} / ${group.items.length} items counted`}
+                    </span>
                     <button
                       type="button"
                       onClick={() => handleSubmitSchedule(group)}
