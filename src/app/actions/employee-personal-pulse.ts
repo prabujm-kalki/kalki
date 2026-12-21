@@ -340,13 +340,15 @@ export async function fetchEmployeePersonalPulse(params?: {
         id: instance.id,
         title: ctx.title || definition?.title || "Task",
         priority: (definition?.priority ? priorityMap[definition.priority] : undefined) || "NORMAL",
-        status: (instance.status === "completed" || Boolean(ctx.closingStockSubmittedAt)
+        status: (instance.status === "completed"
           ? "COMPLETED"
           : isOverdue
             ? "OVERDUE"
             : instance.escalationLevel && instance.escalationLevel > 0
               ? "ESCALATED"
-              : (instance.status?.toUpperCase() as any)) || "PENDING",
+              : Boolean(ctx.closingStockSubmittedAt)
+                ? "COMPLETED"
+                : (instance.status?.toUpperCase() as any)) || "PENDING",
         dueAt: instance.dueAt ? instance.dueAt.toISOString() : null,
         dueText,
         actionUrl,

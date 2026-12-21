@@ -1915,24 +1915,7 @@ export default function PurchaseDashboardPage() {
                               </button>
                             )}
 
-                            {/* Global Users Only: Skip stale/unwanted routine task */}
-                    {po.isRoutineTask && (session?.isOwner || session?.isGlobalUser) && po.status !== "AUDITED" && po.status !== "CANCELLED" && (
-                      <button
-                        type="button"
-                        className="mobile-action-btn"
-                        onClick={() => handleSkipRoutineTask(po.id, po.vendorName)}
-                        style={{
-                          gap: "5px",
-                          backgroundColor: "#ffffff",
-                          color: "#64748b",
-                          border: "1px solid #cbd5e1",
-                        }}
-                      >
-                        <span>Skip</span>
-                      </button>
-                    )}
-
-                    {/* Review & Approve Button - For pending_approval POs */}
+                            {/* Review & Approve Button - For pending_approval POs */}
                             {!po.isRoutineTask && (po.rawStatus === "pending_approval" || po.rawStatus === "pending_review") && (
                               <button
                                 type="button"
