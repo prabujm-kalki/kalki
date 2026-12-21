@@ -65,10 +65,11 @@ export function InventorySettingsClient() {
     setSaving(true);
     setMessage(null);
     try {
+      const { isLocationOverride: _ignored, ...settingsPayload } = settings;
       await apiSend("/api/inventory/settings", "PUT", {
+        ...settingsPayload,
         organizationId: selected.organizationId,
         locationId: applyOrgWide ? null : selected.locationId,
-        ...settings,
         inventoryStartDate: settings.inventoryStartDate || null,
       });
       setMessage({ tone: "success", text: `Saved inventory settings (${applyOrgWide ? "org-wide default" : selected.locationName}).` });
