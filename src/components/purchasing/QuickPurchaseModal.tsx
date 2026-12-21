@@ -288,6 +288,9 @@ export function QuickPurchaseModal({
         borderRadius: "12px",
         width: "100%",
         maxWidth: "520px",
+        maxHeight: "calc(100vh - 2rem)",
+        display: "flex",
+        flexDirection: "column",
         boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.3), 0 10px 10px -5px rgba(0, 0, 0, 0.2)",
         border: "1px solid var(--border-color, #e2e8f0)",
         overflow: "hidden"
@@ -299,7 +302,8 @@ export function QuickPurchaseModal({
           justifyContent: "space-between",
           alignItems: "center",
           borderBottom: "1px solid var(--border-color, #e2e8f0)",
-          background: "linear-gradient(135deg, rgba(234, 88, 12, 0.08) 0%, rgba(249, 115, 22, 0.02) 100%)"
+          background: "linear-gradient(135deg, rgba(234, 88, 12, 0.08) 0%, rgba(249, 115, 22, 0.02) 100%)",
+          flexShrink: 0
         }}>
           <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
             <div style={{
@@ -351,7 +355,25 @@ export function QuickPurchaseModal({
             </p>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} style={{ padding: "1.25rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
+          <form
+            onSubmit={handleSubmit}
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              flex: 1,
+              minHeight: 0,
+              overflow: "hidden"
+            }}
+          >
+            <div style={{
+              padding: "1.25rem",
+              display: "flex",
+              flexDirection: "column",
+              gap: "1rem",
+              overflowY: "auto",
+              flex: 1,
+              minHeight: 0
+            }}>
             {/* Item Selector */}
             <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
               <label style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text-color)" }}>
@@ -712,9 +734,18 @@ export function QuickPurchaseModal({
                 <span>{policyError}</span>
               </div>
             )}
+            </div>
 
             {/* Actions Footer */}
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.5rem" }}>
+            <div style={{
+              display: "flex",
+              justifyContent: "flex-end",
+              gap: "0.75rem",
+              padding: "0.85rem 1.25rem",
+              borderTop: "1px solid var(--border-color, #e2e8f0)",
+              background: "var(--surface-color, #ffffff)",
+              flexShrink: 0
+            }}>
               <button
                 type="button"
                 onClick={onClose}
