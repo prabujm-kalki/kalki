@@ -597,7 +597,7 @@ export async function fetchPurchaseDashboardData(params?: {
         or(
           inArray(taskInstances.status, ["pending", "in_progress", "audit_pending"]),
           and(
-            inArray(taskInstances.status, ["completed", "cancelled"]),
+            inArray(taskInstances.status, ["completed", "cancelled", "skipped"]),
             gte(taskInstances.createdAt, sevenDaysAgo)
           )
         ),
@@ -605,8 +605,11 @@ export async function fetchPurchaseDashboardData(params?: {
           ? sql`${taskInstances.contextData}->>'locationId' = ${locationId}`
           : undefined
       ))
-      .orderBy(desc(taskInstances.createdAt))
-      .limit(10);
+      .orderBy(
+        sql`CASE WHEN ${taskInstances.status} IN ('pending', 'in_progress', 'audit_pending') THEN 0 ELSE 1 END`,
+        desc(taskInstances.createdAt)
+      )
+      .limit(30);
 
     // Execute all queries in parallel
     const [
@@ -701,7 +704,7 @@ export async function fetchPurchaseDashboardData(params?: {
        let routineStatus: RecentPurchaseItem["status"] = "CYCLE STARTED";
        if (t.status === "completed") {
          routineStatus = "AUDITED";
-       } else if (t.status === "cancelled") {
+       } else if (t.status === "cancelled" || t.status === "skipped") {
          routineStatus = "CANCELLED";
        } else if (ctx.closingStockSubmittedAt) {
          routineStatus = "ASSESSMENT PENDING";

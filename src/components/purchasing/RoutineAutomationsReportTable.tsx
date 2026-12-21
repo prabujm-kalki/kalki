@@ -52,6 +52,8 @@ export function RoutineAutomationsReportTable({ rows, tenantParams, initialSelec
               const vendorName = ctx.vendorName || "Routine Vendor";
               const isAuditPending = rt.status === "audit_pending";
               const isCompleted = rt.status === "completed";
+              const isSkipped = rt.status === "skipped";
+              const isCancelled = rt.status === "cancelled";
               const isMissed = rt.status === "pending" && rt.dueAt && new Date(rt.dueAt) < new Date();
               const isInProgress = rt.status === "in_progress";
 
@@ -68,6 +70,18 @@ export function RoutineAutomationsReportTable({ rows, tenantParams, initialSelec
                 statusBadge = (
                   <span style={{ padding: "3px 10px", borderRadius: "99px", backgroundColor: "#dcfce7", color: "#16a34a", fontSize: "11px", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: "4px" }}>
                     <CheckCircle2 size={12} /> {ctx.escalated ? "Audited & Cleared" : "Completed"}
+                  </span>
+                );
+              } else if (isSkipped) {
+                statusBadge = (
+                  <span style={{ padding: "3px 10px", borderRadius: "99px", backgroundColor: "#f1f5f9", color: "#475569", fontSize: "11px", fontWeight: 700, display: "inline-block" }}>
+                    Skipped
+                  </span>
+                );
+              } else if (isCancelled) {
+                statusBadge = (
+                  <span style={{ padding: "3px 10px", borderRadius: "99px", backgroundColor: "#fee2e2", color: "#dc2626", fontSize: "11px", fontWeight: 700, display: "inline-block" }}>
+                    Cancelled
                   </span>
                 );
               } else if (isAuditPending) {
