@@ -48,7 +48,7 @@ export interface EmployeeDashboardPulse {
     id: string;
     title: string;
     priority: "HIGH" | "MEDIUM" | "LOW" | "NORMAL";
-    status: "PENDING" | "IN_PROGRESS" | "COMPLETED" | "OVERDUE";
+    status: "PENDING" | "IN_PROGRESS" | "ESCALATED" | "COMPLETED" | "OVERDUE";
     dueAt?: string | null;
     dueText?: string | null;
     actionUrl?: string | null;
@@ -290,7 +290,8 @@ export async function fetchEmployeePersonalPulse(params?: {
       const dueTime = instance.dueAt ? new Date(instance.dueAt).getTime() : null;
       const scheduledDateStr: string | undefined = ctx.scheduledDate;
       const isPastScheduledDate = Boolean(scheduledDateStr && scheduledDateStr < istDateStr);
-      const isOverdue = (dueTime ? dueTime < now : false) || isPastScheduledDate;
+      const isMaxEscalated = instance.status === "audit_pending";
+      const isOverdue = isMaxEscalated || (dueTime ? dueTime < now : isPastScheduledDate);
 
       let dueText: string | null = null;
       if (instance.dueAt) {
@@ -300,14 +301,7 @@ export async function fetchEmployeePersonalPulse(params?: {
         const yesterdayIST = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(
           new Date(now - 24 * 60 * 60 * 1000)
         );
-        if (isPastScheduledDate && scheduledDateStr) {
-          const shortSchedDate = new Intl.DateTimeFormat("en-IN", {
-            timeZone: "Asia/Kolkata",
-            day: "2-digit",
-            month: "short",
-          }).format(new Date(`${scheduledDateStr}T00:00:00+05:30`));
-          dueText = `${shortSchedDate}, ${timeStr}`;
-        } else if (dueDateIST === todayIST) {
+        if (dueDateIST === todayIST) {
           dueText = timeStr;
         } else if (dueDateIST === yesterdayIST) {
           dueText = `Yesterday, ${timeStr}`;
@@ -319,7 +313,9 @@ export async function fetchEmployeePersonalPulse(params?: {
           }).format(new Date(instance.dueAt));
           dueText = `${shortDate}, ${timeStr}`;
         }
-        if (instance.escalationLevel && instance.escalationLevel > 0) {
+        if (isMaxEscalated) {
+          dueText = `${dueText} • Max Escalated (Level ${instance.escalationLevel || 3})`;
+        } else if (instance.escalationLevel && instance.escalationLevel > 0) {
           dueText = `${dueText} • Escalated (Level ${instance.escalationLevel})`;
         }
       }
@@ -344,11 +340,13 @@ export async function fetchEmployeePersonalPulse(params?: {
         id: instance.id,
         title: ctx.title || definition?.title || "Task",
         priority: (definition?.priority ? priorityMap[definition.priority] : undefined) || "NORMAL",
-        status: (instance.status === "completed"
+        status: (instance.status === "completed" || Boolean(ctx.closingStockSubmittedAt)
           ? "COMPLETED"
           : isOverdue
             ? "OVERDUE"
-            : (instance.status?.toUpperCase() as any)) || "PENDING",
+            : instance.escalationLevel && instance.escalationLevel > 0
+              ? "ESCALATED"
+              : (instance.status?.toUpperCase() as any)) || "PENDING",
         dueAt: instance.dueAt ? instance.dueAt.toISOString() : null,
         dueText,
         actionUrl,

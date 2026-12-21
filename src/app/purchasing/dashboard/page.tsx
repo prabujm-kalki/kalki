@@ -593,7 +593,7 @@ export default function PurchaseDashboardPage() {
     }).format(val);
   };
 
-  const getStatusCapsule = (status: string) => {
+  const getStatusCapsule = (status: string, escalationLevel?: number) => {
     const s = status.toUpperCase();
     if (s === "COMPLETED") {
       return (
@@ -745,7 +745,7 @@ export default function PurchaseDashboardPage() {
         </span>
       );
     }
-    if (s === "ESCALATED") {
+    if (s === "MAX ESCALATED") {
       return (
         <span style={{
           padding: "3px 10px",
@@ -766,7 +766,32 @@ export default function PurchaseDashboardPage() {
             backgroundColor: "#dc2626",
             display: "inline-block"
           }} />
-          Escalated
+          Max Escalated
+        </span>
+      );
+    }
+    if (s === "ESCALATED") {
+      return (
+        <span style={{
+          padding: "3px 10px",
+          borderRadius: "99px",
+          backgroundColor: "#ffedd5",
+          color: "#ea580c",
+          border: "1px solid #fed7aa",
+          fontSize: "11px",
+          fontWeight: 700,
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "5px"
+        }}>
+          <span style={{
+            width: "6px",
+            height: "6px",
+            borderRadius: "50%",
+            backgroundColor: "#ea580c",
+            display: "inline-block"
+          }} />
+          {escalationLevel ? `Escalated (L${escalationLevel})` : "Escalated"}
         </span>
       );
     }
@@ -1789,14 +1814,14 @@ export default function PurchaseDashboardPage() {
 
                         {/* Status Capsule */}
                         <td className="table-cell" style={{ whiteSpace: "nowrap" }}>
-                          {getStatusCapsule(po.status)}
+                          {getStatusCapsule(po.status, po.escalationLevel)}
                         </td>
 
                         {/* Actions */}
                         <td className="table-cell" style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                           <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "flex-end", gap: "6px" }}>
                             {/* Ongoing Routine Task: Get Closing Stock (before closing stock is submitted, including escalated tasks) */}
-                            {po.isRoutineTask && (po.status === "CYCLE STARTED" || po.status === "ESCALATED") && po.actionUrl && (
+                            {po.isRoutineTask && (po.status === "CYCLE STARTED" || po.status === "ESCALATED" || po.status === "MAX ESCALATED") && po.actionUrl && (
                               <Link
                                 href={po.actionUrl}
                                 style={{
@@ -2002,11 +2027,11 @@ export default function PurchaseDashboardPage() {
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <span style={{ fontSize: "14px", fontWeight: 600, color: "#1e293b" }}>{po.vendorName}</span>
-                    <div>{getStatusCapsule(po.status)}</div>
+                    <div>{getStatusCapsule(po.status, po.escalationLevel)}</div>
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: "8px", paddingTop: "8px", borderTop: "1px dashed #f1f5f9" }}>
                     {/* Routine Task Assess Button */}
-                    {po.isRoutineTask && (po.status === "CYCLE STARTED" || po.status === "ESCALATED") && po.actionUrl && (
+                    {po.isRoutineTask && (po.status === "CYCLE STARTED" || po.status === "ESCALATED" || po.status === "MAX ESCALATED") && po.actionUrl && (
                       <Link
                         href={po.actionUrl}
                         className="mobile-action-btn"

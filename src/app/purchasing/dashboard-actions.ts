@@ -60,8 +60,9 @@ export interface RecentPurchaseItem {
   date: string;
   itemsCount: number;
   amount: number;
-  status: "IN TRANSIT" | "RECEIVED" | "AWAITING AUDIT" | "AUDITED" | "COMPLETED" | "OVERDUE" | "DRAFT" | "PENDING APPROVAL" | "DELAYED" | "PARTIALLY RECEIVED" | "SENT" | "APPROVED" | "REJECTED" | "CANCELLED" | "CYCLE STARTED" | "ESCALATED" | "ASSESSMENT PENDING";
+  status: "IN TRANSIT" | "RECEIVED" | "AWAITING AUDIT" | "AUDITED" | "COMPLETED" | "OVERDUE" | "DRAFT" | "PENDING APPROVAL" | "DELAYED" | "PARTIALLY RECEIVED" | "SENT" | "APPROVED" | "REJECTED" | "CANCELLED" | "CYCLE STARTED" | "ESCALATED" | "MAX ESCALATED" | "ASSESSMENT PENDING";
   rawStatus: string;
+  escalationLevel?: number;
   publicToken?: string | null;
   poDeliveryMethod?: string | null;
   poWhatsappPreference?: string | null;
@@ -581,6 +582,7 @@ export async function fetchPurchaseDashboardData(params?: {
       .select({
         id: taskInstances.id,
         status: taskInstances.status,
+        escalationLevel: taskInstances.escalationLevel,
         dueAt: taskInstances.dueAt,
         createdAt: taskInstances.createdAt,
         completedAt: taskInstances.completedAt,
@@ -704,6 +706,8 @@ export async function fetchPurchaseDashboardData(params?: {
        } else if (ctx.closingStockSubmittedAt) {
          routineStatus = "ASSESSMENT PENDING";
        } else if (t.status === "audit_pending") {
+         routineStatus = "MAX ESCALATED";
+       } else if ((t.escalationLevel || 0) > 0) {
          routineStatus = "ESCALATED";
        }
 
@@ -722,6 +726,7 @@ export async function fetchPurchaseDashboardData(params?: {
          amount: 0,
          status: routineStatus,
          rawStatus: t.status,
+         escalationLevel: t.escalationLevel || 0,
          publicToken: null,
          poDeliveryMethod: null,
          poWhatsappPreference: null,

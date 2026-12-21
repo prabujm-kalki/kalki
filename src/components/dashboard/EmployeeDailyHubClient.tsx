@@ -214,37 +214,46 @@ export function EmployeeDailyHubClient({
           <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
             {assignedTasks.map((task) => {
               const isOverdue = task.status === "OVERDUE";
+              const isEscalated = (task.status as string) === "ESCALATED";
               const isUpcoming = (task.status as string) === "UPCOMING";
               const isCompleted = task.status === "COMPLETED";
 
               const cardBg = isOverdue
                 ? "#fff5f5"
-                : isUpcoming
-                  ? "#f8fafc"
-                  : isCompleted
+                : isEscalated
+                  ? "#fff7ed"
+                  : isUpcoming
                     ? "#f8fafc"
-                    : "#f0fdf4";
+                    : isCompleted
+                      ? "#f8fafc"
+                      : "#f0fdf4";
               const cardBorder = isOverdue
                 ? "#fca5a5"
-                : isUpcoming
-                  ? "#cbd5e1"
-                  : isCompleted
-                    ? "#e2e8f0"
-                    : "#86efac";
+                : isEscalated
+                  ? "#fdba74"
+                  : isUpcoming
+                    ? "#cbd5e1"
+                    : isCompleted
+                      ? "#e2e8f0"
+                      : "#86efac";
               const accentColor = isOverdue
                 ? "#ef4444"
-                : isUpcoming
-                  ? "#94a3b8"
-                  : isCompleted
-                    ? "#64748b"
-                    : "#16a34a";
+                : isEscalated
+                  ? "#ea580c"
+                  : isUpcoming
+                    ? "#94a3b8"
+                    : isCompleted
+                      ? "#64748b"
+                      : "#16a34a";
               const subTextColor = isOverdue
                 ? "#dc2626"
-                : isUpcoming
-                  ? "#64748b"
-                  : isCompleted
+                : isEscalated
+                  ? "#c2410c"
+                  : isUpcoming
                     ? "#64748b"
-                    : "#15803d";
+                    : isCompleted
+                      ? "#64748b"
+                      : "#15803d";
 
               return (
                 <div
@@ -277,11 +286,13 @@ export function EmployeeDailyHubClient({
                       <div style={{ fontSize: "0.78rem", color: subTextColor, fontWeight: 600, marginTop: "2px" }}>
                         {isOverdue
                           ? `Overdue (${task.dueText || "Past due"})`
-                          : isUpcoming
-                            ? task.dueText || "Upcoming"
-                            : isCompleted
-                              ? `Completed (${task.dueText || "Today"})`
-                              : `Due Now: ${task.dueText || "Today"}`}
+                          : isEscalated
+                            ? `Escalated (${task.dueText || "Due soon"})`
+                            : isUpcoming
+                              ? task.dueText || "Upcoming"
+                              : isCompleted
+                                ? `Completed (${task.dueText || "Today"})`
+                                : `Due Now: ${task.dueText || "Today"}`}
                         {task.priority === "HIGH" ? " • High Priority" : ""}
                       </div>
                     </div>
@@ -309,9 +320,11 @@ export function EmployeeDailyHubClient({
                       style={{
                         background: isOverdue
                           ? "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)"
-                          : isCompleted
-                            ? "#64748b"
-                            : "linear-gradient(135deg, #16a34a 0%, #15803d 100%)",
+                          : isEscalated
+                            ? "linear-gradient(135deg, #f97316 0%, #ea580c 100%)"
+                            : isCompleted
+                              ? "#64748b"
+                              : "linear-gradient(135deg, #16a34a 0%, #15803d 100%)",
                         color: "#ffffff",
                         padding: "0.45rem 0.9rem",
                         borderRadius: "8px",
