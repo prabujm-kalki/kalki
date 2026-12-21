@@ -18,6 +18,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - **Save configurations**: Always persist user configurations (mappings, preferences) so they don't have to repeat manual work.
 - **Production-readiness**: Evaluate every feature against real-world scenarios (multiple locations, changing integrations, dirty data, etc). Do not just solve for the immediate test case.
 - **Customer Experience**: Optimize for the end-user. Minimize repetitive, confusing, or error-prone manual tasks.
+- **Deep Root-Cause Analysis**: Whenever the user reports an issue or shares information, go deep into the code, verify the logic against industry standards, clearly identify the root-cause bug and expected result, and propose/apply the proper fix.
 
 ## 2. UI & Styling Rules
 - **No Tailwind**: NEVER use Tailwind CSS classes (e.g. `flex`, `p-4`, `text-center`). The project uses Vanilla CSS.

@@ -764,10 +764,10 @@ export default function PurchaseDashboardPage() {
             width: "6px",
             height: "6px",
             borderRadius: "50%",
-            backgroundColor: "#d97706",
+            backgroundColor: isPending ? "#d97706" : "#2563eb",
             display: "inline-block"
           }} />
-          Assessment Pending
+          {isPending ? "Assessment Pending" : "Cycle Started"}
         </span>
       );
     }
@@ -1770,8 +1770,8 @@ export default function PurchaseDashboardPage() {
                         {/* Actions */}
                         <td className="table-cell" style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                           <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "flex-end", gap: "6px" }}>
-                            {/* Ongoing Routine Task: Direct Assessment Action Button */}
-                            {po.isRoutineTask && po.actionUrl && (
+                            {/* Ongoing Routine Task: Get Closing Stock (only before closing stock is submitted) */}
+                            {po.isRoutineTask && po.status === "CYCLE STARTED" && po.actionUrl && (
                               <Link
                                 href={po.actionUrl}
                                 style={{
@@ -1795,8 +1795,8 @@ export default function PurchaseDashboardPage() {
                               </Link>
                             )}
 
-                            {/* Audited Routine: Direct Place PO Button */}
-                            {po.status === "AUDITED" && (
+                            {/* Assessment Pending / Audited Routine: Direct Place PO Button */}
+                            {(po.status === "ASSESSMENT PENDING" || po.status === "AUDITED") && (
                               <Link
                                 href={po.actionUrl || `/purchasing/purchase-orders/create?vendorName=${encodeURIComponent(po.vendorName)}&taskId=${po.id}${selected?.organizationId ? `&organizationId=${selected.organizationId}` : ""}${selected?.locationId ? `&locationId=${selected.locationId}` : ""}`}
                                 style={{
@@ -1813,7 +1813,7 @@ export default function PurchaseDashboardPage() {
                                   cursor: "pointer",
                                   boxShadow: "0 1px 2px rgba(124, 58, 39, 0.25)"
                                 }}
-                                title="Place Purchase Order for this audited stock"
+                                title="Place Purchase Order for this stock"
                               >
                                 <Zap size={12} />
                                 <span>Place PO</span>
@@ -1981,7 +1981,7 @@ export default function PurchaseDashboardPage() {
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: "8px", paddingTop: "8px", borderTop: "1px dashed #f1f5f9" }}>
                     {/* Routine Task Assess Button */}
-                    {po.isRoutineTask && po.actionUrl && (
+                    {po.isRoutineTask && po.status === "CYCLE STARTED" && po.actionUrl && (
                       <Link
                         href={po.actionUrl}
                         className="mobile-action-btn"
@@ -1995,6 +1995,24 @@ export default function PurchaseDashboardPage() {
                       >
                         <Zap size={13} />
                         <span>Get Closing Stock</span>
+                      </Link>
+                    )}
+
+                    {/* Assessment Pending / Audited Routine: Direct Place PO Button */}
+                    {(po.status === "ASSESSMENT PENDING" || po.status === "AUDITED") && (
+                      <Link
+                        href={po.actionUrl || `/purchasing/purchase-orders/create?vendorName=${encodeURIComponent(po.vendorName)}&taskId=${po.id}${selected?.organizationId ? `&organizationId=${selected.organizationId}` : ""}${selected?.locationId ? `&locationId=${selected.locationId}` : ""}`}
+                        className="mobile-action-btn"
+                        style={{
+                          gap: "5px",
+                          backgroundColor: "#7c3a27",
+                          color: "#ffffff",
+                          textDecoration: "none",
+                          boxShadow: "0 1px 2px rgba(124, 58, 39, 0.25)"
+                        }}
+                      >
+                        <Zap size={13} />
+                        <span>Place PO</span>
                       </Link>
                     )}
 
