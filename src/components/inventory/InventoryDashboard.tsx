@@ -619,7 +619,7 @@ export function InventoryDashboard() {
           ]}
           onResetFilters={() => { setSearchQuery(""); setStatusFilter("ALL"); setVendorFilter("ALL"); setUnitFilter("ALL"); }}
           defaultPageSize={10}
-          pageSizeOptions={[10, 25, 50]}
+          pageSizeOptions={[10, 25, 50, 100]}
           emptyMessage="No tracked inventory items match your filters."
         />
       )}
@@ -664,7 +664,7 @@ export function InventoryDashboard() {
             ]}
             onResetFilters={() => { setAlertSearch(""); setAlertSeverityFilter("ALL"); }}
             defaultPageSize={10}
-            pageSizeOptions={[10, 25, 50]}
+            pageSizeOptions={[10, 25, 50, 100]}
             emptyMessage="All tracked items are currently above minimum stock."
             columns={[
               { key: "itemName", header: "Item", sortValue: (a) => a.itemName, render: (a) => <strong>{a.itemName}</strong> },
@@ -729,7 +729,7 @@ export function InventoryDashboard() {
             ]}
             onResetFilters={() => { setVarianceSearch(""); setVarianceDirFilter("ALL"); }}
             defaultPageSize={10}
-            pageSizeOptions={[10, 25, 50]}
+            pageSizeOptions={[10, 25, 50, 100]}
             emptyMessage="No sales deductions or consumption movements in the last 7 days."
             columns={[
               { key: "itemName", header: "Item", sortValue: (v) => v.itemName, render: (v) => <strong>{v.itemName}</strong> },

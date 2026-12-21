@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { suggestStockModeForDish } from "../mapping.service";
+import { scorePosMappingCandidate, suggestStockModeForDish } from "../mapping.service";
 import { convertQuantity } from "../uom";
 import { normalizeDishTitle } from "../ledger-core";
 import { computeVarianceReport } from "../variance.service";
@@ -76,5 +76,27 @@ describe("Phase 1 Integration: Two-Track TM Bill Dish Mapping & Deduction Math",
     expect(soda.theoreticalUsage).toBe(19);
     expect(soda.receiptQty).toBe(48);
     expect(soda.wasteQty).toBe(2);
+  });
+
+  it("prioritizes exact normalizedTitle over reused TM Bill item IDs", () => {
+    const loc = "loc-avalpoondurai";
+    const candidates = [
+      { locationId: null, externalItemId: "4377819", normalizedTitle: "parotta (veg gravy)", stockMode: "RECIPE" },
+      { locationId: null, externalItemId: "4377819", normalizedTitle: "parotta (non veg gravy)", stockMode: "RECIPE" },
+      { locationId: null, externalItemId: "2111010", normalizedTitle: "tandoori 1/2", stockMode: "RECIPE" },
+      { locationId: null, externalItemId: "2111010", normalizedTitle: "roti", stockMode: "RECIPE" },
+    ];
+
+    const nonVegQuery = { locationId: loc, externalItemId: "4377819", normalizedTitle: "parotta (non veg gravy)" };
+    const nonVegWinner = [...candidates].sort(
+      (a, b) => scorePosMappingCandidate(b, nonVegQuery) - scorePosMappingCandidate(a, nonVegQuery),
+    )[0];
+    expect(nonVegWinner.normalizedTitle).toBe("parotta (non veg gravy)");
+
+    const rotiQuery = { locationId: loc, externalItemId: "2111010", normalizedTitle: "roti" };
+    const rotiWinner = [...candidates].sort(
+      (a, b) => scorePosMappingCandidate(b, rotiQuery) - scorePosMappingCandidate(a, rotiQuery),
+    )[0];
+    expect(rotiWinner.normalizedTitle).toBe("roti");
   });
 });

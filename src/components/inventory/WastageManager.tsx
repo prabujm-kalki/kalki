@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
 import { useSessionView } from "@/components/AppShell";
+import { FilterBar, TablePagination } from "@/components/DataTable";
 import { StatusMessage } from "@/components/StatusMessage";
 import { apiGet, apiSend } from "@/lib/api";
 import { InventoryNav } from "./InventoryNav";
@@ -36,6 +37,11 @@ export function WastageManager() {
   const [quantity, setQuantity] = useState("");
   const [reasonCode, setReasonCode] = useState("SPOILAGE");
   const [notes, setNotes] = useState("");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [reasonFilter, setReasonFilter] = useState("ALL");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const loadData = useCallback(async () => {
     if (!selected) return;
@@ -109,6 +115,20 @@ export function WastageManager() {
     }
   }
 
+  const filteredLogs = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return logs.filter((l) => {
+      if (statusFilter !== "ALL" && l.status !== statusFilter) return false;
+      if (reasonFilter !== "ALL" && l.reasonCode !== reasonFilter) return false;
+      if (q && !l.itemName.toLowerCase().includes(q) && !(l.notes || "").toLowerCase().includes(q) && !l.businessDate.includes(q)) return false;
+      return true;
+    });
+  }, [logs, search, statusFilter, reasonFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredLogs.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedLogs = filteredLogs.slice((safePage - 1) * pageSize, safePage * pageSize);
+
   if (!selected) return <StatusMessage tone="empty">Select a location to manage wastage logs.</StatusMessage>;
 
   return (
@@ -181,37 +201,79 @@ export function WastageManager() {
         </div>
       </form>
 
-      <div className="kalki-card kalki-card--p-none" style={{ overflowX: "auto" }}>
+      <FilterBar
+        searchQuery={search}
+        onSearchChange={(val) => { setSearch(val); setCurrentPage(1); }}
+        searchPlaceholder="Search item, notes, or date…"
+        filters={[
+          {
+            key: "status",
+            label: "Status",
+            value: statusFilter,
+            onChange: (val) => { setStatusFilter(val); setCurrentPage(1); },
+            options: [
+              { label: "All Statuses", value: "ALL" },
+              { label: "Pending Approval", value: "PENDING_APPROVAL" },
+              { label: "Approved", value: "APPROVED" },
+              { label: "Rejected", value: "REJECTED" },
+            ],
+          },
+          {
+            key: "reason",
+            label: "Reason",
+            value: reasonFilter,
+            onChange: (val) => { setReasonFilter(val); setCurrentPage(1); },
+            options: [
+              { label: "All Reasons", value: "ALL" },
+              { label: "Spoilage", value: "SPOILAGE" },
+              { label: "Damage", value: "DAMAGE" },
+              { label: "Expiry", value: "EXPIRY" },
+              { label: "Kitchen Error", value: "KITCHEN_ERROR" },
+              { label: "Staff Meal", value: "STAFF_MEAL" },
+              { label: "Pilferage", value: "PILFERAGE" },
+              { label: "Other", value: "OTHER" },
+            ],
+          },
+        ]}
+        onResetFilters={() => { setSearch(""); setStatusFilter("ALL"); setReasonFilter("ALL"); setCurrentPage(1); }}
+      />
+
+      <div className="kalki-card kalki-card--p-none" style={{ overflow: "hidden" }}>
         {loading ? (
           <div style={{ padding: "1.5rem" }}><StatusMessage tone="loading">Loading wastage logs…</StatusMessage></div>
-        ) : logs.length === 0 ? (
-          <div style={{ padding: "1.5rem" }}><StatusMessage tone="empty">No wastage logged yet.</StatusMessage></div>
+        ) : filteredLogs.length === 0 ? (
+          <div style={{ padding: "1.5rem" }}><StatusMessage tone="empty">{logs.length === 0 ? "No wastage logged yet." : "No wastage logs match your filters."}</StatusMessage></div>
         ) : (
-          <table className="kalki-table" style={{ width: "100%", fontSize: "0.82rem" }}>
-            <thead><tr><th>Date</th><th>Item</th><th>Qty</th><th>Value (₹)</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
-            <tbody>
-              {logs.map((l) => (
-                <tr key={l.id}>
-                  <td>{l.businessDate}</td>
-                  <td><strong>{l.itemName}</strong>{l.notes ? <div style={{ fontSize: "0.72rem", color: "#64748b" }}>{l.notes}</div> : null}</td>
-                  <td style={{ color: "#dc2626", fontWeight: 700 }}>−{Number(l.quantity)} {l.unitOfMeasure}</td>
-                  <td>₹{Number(l.totalValue).toFixed(0)}</td>
-                  <td>{l.reasonCode}</td>
-                  <td><strong style={{ fontSize: "0.74rem", color: l.status === "APPROVED" ? "#059669" : l.status === "REJECTED" ? "#dc2626" : "#d97706" }}>{l.status}</strong></td>
-                  <td>
-                    {l.status === "PENDING_APPROVAL" ? (
-                      <div style={{ display: "inline-flex", gap: "0.3rem" }}>
-                        <button type="button" className="kalki-button kalki-button--primary" style={{ padding: "0.25rem 0.5rem", fontSize: "0.72rem", background: "#059669" }} onClick={() => void handleReview(l.id, "APPROVE")}><ThumbsUp size={12} /></button>
-                        <button type="button" className="kalki-button kalki-button--danger" style={{ padding: "0.25rem 0.5rem", fontSize: "0.72rem" }} onClick={() => void handleReview(l.id, "REJECT")}><ThumbsDown size={12} /></button>
-                      </div>
-                    ) : (
-                      <span style={{ color: "#94a3b8", fontSize: "0.74rem" }}>—</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <>
+            <div style={{ overflowX: "auto" }}>
+              <table className="kalki-table" style={{ width: "100%", fontSize: "0.82rem" }}>
+                <thead><tr><th>Date</th><th>Item</th><th>Qty</th><th>Value (₹)</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>
+                  {pagedLogs.map((l) => (
+                    <tr key={l.id}>
+                      <td>{l.businessDate}</td>
+                      <td><strong>{l.itemName}</strong>{l.notes ? <div style={{ fontSize: "0.72rem", color: "#64748b" }}>{l.notes}</div> : null}</td>
+                      <td style={{ color: "#dc2626", fontWeight: 700 }}>−{Number(l.quantity)} {l.unitOfMeasure}</td>
+                      <td>₹{Number(l.totalValue).toFixed(0)}</td>
+                      <td>{l.reasonCode}</td>
+                      <td><strong style={{ fontSize: "0.74rem", color: l.status === "APPROVED" ? "#059669" : l.status === "REJECTED" ? "#dc2626" : "#d97706" }}>{l.status}</strong></td>
+                      <td>
+                        {l.status === "PENDING_APPROVAL" ? (
+                          <div style={{ display: "inline-flex", gap: "0.3rem" }}>
+                            <button type="button" className="kalki-button kalki-button--primary" style={{ padding: "0.25rem 0.5rem", fontSize: "0.72rem", background: "#059669" }} onClick={() => void handleReview(l.id, "APPROVE")}><ThumbsUp size={12} /></button>
+                            <button type="button" className="kalki-button kalki-button--danger" style={{ padding: "0.25rem 0.5rem", fontSize: "0.72rem" }} onClick={() => void handleReview(l.id, "REJECT")}><ThumbsDown size={12} /></button>
+                          </div>
+                        ) : (
+                          <span style={{ color: "#94a3b8", fontSize: "0.74rem" }}>—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <TablePagination totalItems={filteredLogs.length} currentPage={safePage} pageSize={pageSize} onPageChange={setCurrentPage} onPageSizeChange={setPageSize} itemLabel="entries" />
+          </>
         )}
       </div>
     </div>

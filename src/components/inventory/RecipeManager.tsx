@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { AlertTriangle, CheckCircle2, Copy, Printer, Trash2 } from "lucide-react";
 import { useSessionView } from "@/components/AppShell";
+import { FilterBar, TablePagination } from "@/components/DataTable";
 import { StatusMessage } from "@/components/StatusMessage";
 import { apiGet, apiSend } from "@/lib/api";
 import { convertQuantity, getCompatibleUnits } from "@/domains/inventory/uom";
@@ -79,6 +80,11 @@ export function RecipeManager() {
   const [recipeNotes, setRecipeNotes] = useState("");
   const [rawSearch, setRawSearch] = useState("");
   const [recipeSearch, setRecipeSearch] = useState("");
+  const [recipeScopeFilter, setRecipeScopeFilter] = useState("ALL");
+  const [recipeTypeFilter, setRecipeTypeFilter] = useState("ALL");
+  const [recipeReadyFilter, setRecipeReadyFilter] = useState("ALL");
+  const [recipePage, setRecipePage] = useState(1);
+  const [recipePageSize, setRecipePageSize] = useState(10);
   const [lines, setLines] = useState<RecipeLineView[]>([]);
 
   async function refreshAll() {
@@ -140,10 +146,24 @@ export function RecipeManager() {
 
   const filteredRecipes = useMemo(() => {
     const q = recipeSearch.trim().toLowerCase();
-    return recipes.filter(
-      (r) => !q || r.sellableItemName.toLowerCase().includes(q) || r.name.toLowerCase().includes(q),
-    );
-  }, [recipes, recipeSearch]);
+    return recipes.filter((r) => {
+      if (recipeScopeFilter !== "ALL" && r.scope !== recipeScopeFilter) return false;
+      if (recipeTypeFilter === "SUB" && !r.isSubRecipe) return false;
+      if (recipeTypeFilter === "DISH" && r.isSubRecipe) return false;
+      const missingVendor = r.lines.some((l) => l.hasVendorLink === false);
+      if (recipeReadyFilter === "READY" && missingVendor) return false;
+      if (recipeReadyFilter === "MISSING_VENDOR" && !missingVendor) return false;
+      if (q && !r.sellableItemName.toLowerCase().includes(q) && !r.name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [recipes, recipeSearch, recipeScopeFilter, recipeTypeFilter, recipeReadyFilter]);
+
+  const recipeTotalPages = Math.max(1, Math.ceil(filteredRecipes.length / recipePageSize));
+  const safeRecipePage = Math.min(recipePage, recipeTotalPages);
+  const pagedRecipes = useMemo(() => {
+    const start = (safeRecipePage - 1) * recipePageSize;
+    return filteredRecipes.slice(start, start + recipePageSize);
+  }, [filteredRecipes, safeRecipePage, recipePageSize]);
 
   const selectedSellable = sellableItemId ? itemMap.get(sellableItemId) : undefined;
   const sellingPrice = selectedSellable?.currentPrice ? Number(selectedSellable.currentPrice) : 0;
@@ -517,55 +537,118 @@ export function RecipeManager() {
       </div>
 
       {/* Active Recipes List */}
-      <div className="kalki-card kalki-card--p-md">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
+      <div className="kalki-card kalki-card--p-none" style={{ overflow: "hidden" }}>
+        <div style={{ padding: "0.9rem 1rem 0.6rem 1rem" }}>
           <h3 style={{ margin: 0 }}>Configured Recipes ({recipes.length})</h3>
-          <input className="kalki-input" type="search" value={recipeSearch} onChange={(e) => setRecipeSearch(e.target.value)} placeholder="Filter recipes…" style={{ maxWidth: "240px" }} />
         </div>
+        <FilterBar
+          embedded
+          searchQuery={recipeSearch}
+          onSearchChange={(val) => { setRecipeSearch(val); setRecipePage(1); }}
+          searchPlaceholder="Search dish or recipe name…"
+          filters={[
+            {
+              key: "scope",
+              label: "Scope",
+              value: recipeScopeFilter,
+              onChange: (val) => { setRecipeScopeFilter(val); setRecipePage(1); },
+              options: [
+                { label: "All Scopes", value: "ALL" },
+                { label: "All Branches (Org)", value: "ORG_TEMPLATE" },
+                { label: "Branch Override", value: "BRANCH" },
+              ],
+            },
+            {
+              key: "type",
+              label: "Type",
+              value: recipeTypeFilter,
+              onChange: (val) => { setRecipeTypeFilter(val); setRecipePage(1); },
+              options: [
+                { label: "All Types", value: "ALL" },
+                { label: "Dish Recipe", value: "DISH" },
+                { label: "Sub-Recipe / Prep", value: "SUB" },
+              ],
+            },
+            {
+              key: "ready",
+              label: "Readiness",
+              value: recipeReadyFilter,
+              onChange: (val) => { setRecipeReadyFilter(val); setRecipePage(1); },
+              options: [
+                { label: "All", value: "ALL" },
+                { label: "Ready to Deduct", value: "READY" },
+                { label: "Missing Vendor", value: "MISSING_VENDOR" },
+              ],
+            },
+          ]}
+          onResetFilters={() => {
+            setRecipeSearch("");
+            setRecipeScopeFilter("ALL");
+            setRecipeTypeFilter("ALL");
+            setRecipeReadyFilter("ALL");
+            setRecipePage(1);
+          }}
+        />
         {filteredRecipes.length === 0 ? (
-          <StatusMessage tone="empty">No recipes configured yet. Build your first recipe above.</StatusMessage>
+          <div style={{ padding: "1.25rem" }}>
+            <StatusMessage tone="empty">
+              {recipes.length === 0
+                ? "No recipes configured yet. Build your first recipe above."
+                : "No recipes match your active filters."}
+            </StatusMessage>
+          </div>
         ) : (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "0.75rem" }}>
-            {filteredRecipes.map((r) => {
-              const missingVendor = r.lines.some((l) => l.hasVendorLink === false);
-              return (
-                <div key={r.id} style={{ border: "1px solid #e2e8f0", borderRadius: "10px", padding: "0.85rem", background: "#ffffff", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", alignItems: "flex-start" }}>
-                    <div>
-                      <strong style={{ fontSize: "0.92rem", color: "#0f172a" }}>{r.sellableItemName}</strong>
-                      <div style={{ fontSize: "0.74rem", color: "#64748b" }}>
-                        {r.name} · v{r.version ?? 1} · Yield {r.yieldQuantity} · {r.scope === "ORG_TEMPLATE" ? "All Branches" : "Branch Override"}
-                        {r.isSubRecipe ? " · Sub-Recipe" : ""}
+          <>
+            <div style={{ padding: "1rem", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "0.75rem" }}>
+              {pagedRecipes.map((r) => {
+                const missingVendor = r.lines.some((l) => l.hasVendorLink === false);
+                return (
+                  <div key={r.id} style={{ border: "1px solid #e2e8f0", borderRadius: "10px", padding: "0.85rem", background: "#ffffff", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", alignItems: "flex-start" }}>
+                      <div>
+                        <strong style={{ fontSize: "0.92rem", color: "#0f172a" }}>{r.sellableItemName}</strong>
+                        <div style={{ fontSize: "0.74rem", color: "#64748b" }}>
+                          {r.name} · v{r.version ?? 1} · Yield {r.yieldQuantity} · {r.scope === "ORG_TEMPLATE" ? "All Branches" : "Branch Override"}
+                          {r.isSubRecipe ? " · Sub-Recipe" : ""}
+                        </div>
+                      </div>
+                      <span style={{ fontSize: "0.76rem", fontWeight: 700, padding: "2px 8px", borderRadius: "999px", background: (r.foodCostPct ?? 0) > 40 ? "#fee2e2" : (r.foodCostPct ?? 0) > 30 ? "#fffbeb" : "#ecfdf5", color: (r.foodCostPct ?? 0) > 40 ? "#b91c1c" : (r.foodCostPct ?? 0) > 30 ? "#b45309" : "#047857" }}>
+                        ₹{(r.costPerPortion ?? 0).toFixed(2)} {r.foodCostPct ? `(${r.foodCostPct}%)` : ""}
+                      </span>
+                    </div>
+
+                    <ul style={{ margin: 0, paddingLeft: "1.1rem", fontSize: "0.78rem", color: "#334155" }}>
+                      {r.lines.map((l) => (
+                        <li key={l.id ?? l.ingredientItemId}>
+                          {l.ingredientName}: <strong>{l.quantity} {l.unit}</strong>
+                          {Number(l.wastagePercent) > 0 ? ` (+${l.wastagePercent}% waste)` : ""}
+                        </li>
+                      ))}
+                    </ul>
+
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "auto", paddingTop: "0.4rem", borderTop: "1px solid #f1f5f9" }}>
+                      <span style={{ fontSize: "0.72rem", display: "inline-flex", alignItems: "center", gap: "0.25rem", color: missingVendor ? "#d97706" : "#059669", fontWeight: 600 }}>
+                        {missingVendor ? <><AlertTriangle size={12} /> Link ingredient vendor</> : <><CheckCircle2 size={12} /> Ready to auto-deduct</>}
+                      </span>
+                      <div style={{ display: "inline-flex", gap: "0.35rem" }}>
+                        <button type="button" className="kalki-button kalki-button--secondary" style={{ padding: "0.25rem 0.55rem", fontSize: "0.74rem" }} onClick={() => loadRecipeIntoBuilder(r, true)} title="Clone"><Copy size={12} /></button>
+                        <button type="button" className="kalki-button kalki-button--secondary" style={{ padding: "0.25rem 0.55rem", fontSize: "0.74rem" }} onClick={() => loadRecipeIntoBuilder(r, false)}>Edit</button>
+                        <button type="button" className="kalki-button kalki-button--danger" style={{ padding: "0.25rem 0.55rem", fontSize: "0.74rem" }} onClick={() => void handleDeactivate(r.id)}><Trash2 size={12} /></button>
                       </div>
                     </div>
-                    <span style={{ fontSize: "0.76rem", fontWeight: 700, padding: "2px 8px", borderRadius: "999px", background: (r.foodCostPct ?? 0) > 40 ? "#fee2e2" : (r.foodCostPct ?? 0) > 30 ? "#fffbeb" : "#ecfdf5", color: (r.foodCostPct ?? 0) > 40 ? "#b91c1c" : (r.foodCostPct ?? 0) > 30 ? "#b45309" : "#047857" }}>
-                      ₹{(r.costPerPortion ?? 0).toFixed(2)} {r.foodCostPct ? `(${r.foodCostPct}%)` : ""}
-                    </span>
                   </div>
-
-                  <ul style={{ margin: 0, paddingLeft: "1.1rem", fontSize: "0.78rem", color: "#334155" }}>
-                    {r.lines.map((l) => (
-                      <li key={l.id ?? l.ingredientItemId}>
-                        {l.ingredientName}: <strong>{l.quantity} {l.unit}</strong>
-                        {Number(l.wastagePercent) > 0 ? ` (+${l.wastagePercent}% waste)` : ""}
-                      </li>
-                    ))}
-                  </ul>
-
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "auto", paddingTop: "0.4rem", borderTop: "1px solid #f1f5f9" }}>
-                    <span style={{ fontSize: "0.72rem", display: "inline-flex", alignItems: "center", gap: "0.25rem", color: missingVendor ? "#d97706" : "#059669", fontWeight: 600 }}>
-                      {missingVendor ? <><AlertTriangle size={12} /> Link ingredient vendor</> : <><CheckCircle2 size={12} /> Ready to auto-deduct</>}
-                    </span>
-                    <div style={{ display: "inline-flex", gap: "0.35rem" }}>
-                      <button type="button" className="kalki-button kalki-button--secondary" style={{ padding: "0.25rem 0.55rem", fontSize: "0.74rem" }} onClick={() => loadRecipeIntoBuilder(r, true)} title="Clone"><Copy size={12} /></button>
-                      <button type="button" className="kalki-button kalki-button--secondary" style={{ padding: "0.25rem 0.55rem", fontSize: "0.74rem" }} onClick={() => loadRecipeIntoBuilder(r, false)}>Edit</button>
-                      <button type="button" className="kalki-button kalki-button--danger" style={{ padding: "0.25rem 0.55rem", fontSize: "0.74rem" }} onClick={() => void handleDeactivate(r.id)}><Trash2 size={12} /></button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+            <TablePagination
+              totalItems={filteredRecipes.length}
+              currentPage={safeRecipePage}
+              pageSize={recipePageSize}
+              onPageChange={setRecipePage}
+              onPageSizeChange={setRecipePageSize}
+              itemLabel="recipes"
+            />
+          </>
         )}
       </div>
     </div>

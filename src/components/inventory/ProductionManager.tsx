@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Factory } from "lucide-react";
 import { useSessionView } from "@/components/AppShell";
+import { FilterBar, TablePagination } from "@/components/DataTable";
 import { StatusMessage } from "@/components/StatusMessage";
 import { apiGet, apiSend } from "@/lib/api";
 import { InventoryNav } from "./InventoryNav";
@@ -40,6 +41,9 @@ export function ProductionManager() {
   const [multiplier, setMultiplier] = useState("1");
   const [actualYield, setActualYield] = useState("");
   const [notes, setNotes] = useState("");
+  const [search, setSearch] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const loadData = useCallback(async () => {
     if (!selected) return;
@@ -89,6 +93,17 @@ export function ProductionManager() {
     }
   }
 
+  const filteredBatches = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return batches.filter((b) =>
+      !q || b.batchNumber.toLowerCase().includes(q) || b.outputItemName.toLowerCase().includes(q) || b.businessDate.includes(q),
+    );
+  }, [batches, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredBatches.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedBatches = filteredBatches.slice((safePage - 1) * pageSize, safePage * pageSize);
+
   if (!selected) return <StatusMessage tone="empty">Select a location to record batch prep runs.</StatusMessage>;
 
   return (
@@ -136,27 +151,39 @@ export function ProductionManager() {
         </div>
       </form>
 
-      <div className="kalki-card kalki-card--p-none" style={{ overflowX: "auto" }}>
+      <FilterBar
+        searchQuery={search}
+        onSearchChange={(val) => { setSearch(val); setCurrentPage(1); }}
+        searchPlaceholder="Search batch #, item, or date…"
+        onResetFilters={() => { setSearch(""); setCurrentPage(1); }}
+      />
+
+      <div className="kalki-card kalki-card--p-none" style={{ overflow: "hidden" }}>
         {loading ? (
           <div style={{ padding: "1.5rem" }}><StatusMessage tone="loading">Loading production history…</StatusMessage></div>
-        ) : batches.length === 0 ? (
-          <div style={{ padding: "1.5rem" }}><StatusMessage tone="empty">No prep batches recorded yet.</StatusMessage></div>
+        ) : filteredBatches.length === 0 ? (
+          <div style={{ padding: "1.5rem" }}><StatusMessage tone="empty">{batches.length === 0 ? "No prep batches recorded yet." : "No prep batches match your search."}</StatusMessage></div>
         ) : (
-          <table className="kalki-table" style={{ width: "100%", fontSize: "0.82rem" }}>
-            <thead><tr><th>Batch #</th><th>Date</th><th>Output Item</th><th>Planned / Actual</th><th>Input Cost</th><th>Cost / Unit</th></tr></thead>
-            <tbody>
-              {batches.map((b) => (
-                <tr key={b.id}>
-                  <td><strong>{b.batchNumber}</strong></td>
-                  <td>{b.businessDate}</td>
-                  <td><strong>{b.outputItemName}</strong></td>
-                  <td>{Number(b.plannedYield)} / <strong>{Number(b.actualYield)} {b.unitOfMeasure}</strong></td>
-                  <td>₹{Number(b.totalInputCost).toFixed(2)}</td>
-                  <td><strong>₹{Number(b.unitOutputCost).toFixed(2)}</strong></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <>
+            <div style={{ overflowX: "auto" }}>
+              <table className="kalki-table" style={{ width: "100%", fontSize: "0.82rem" }}>
+                <thead><tr><th>Batch #</th><th>Date</th><th>Output Item</th><th>Planned / Actual</th><th>Input Cost</th><th>Cost / Unit</th></tr></thead>
+                <tbody>
+                  {pagedBatches.map((b) => (
+                    <tr key={b.id}>
+                      <td><strong>{b.batchNumber}</strong></td>
+                      <td>{b.businessDate}</td>
+                      <td><strong>{b.outputItemName}</strong></td>
+                      <td>{Number(b.plannedYield)} / <strong>{Number(b.actualYield)} {b.unitOfMeasure}</strong></td>
+                      <td>₹{Number(b.totalInputCost).toFixed(2)}</td>
+                      <td><strong>₹{Number(b.unitOutputCost).toFixed(2)}</strong></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <TablePagination totalItems={filteredBatches.length} currentPage={safePage} pageSize={pageSize} onPageChange={setCurrentPage} onPageSizeChange={setPageSize} itemLabel="batches" />
+          </>
         )}
       </div>
     </div>

@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowLeftRight, CheckCircle2, Send, XCircle } from "lucide-react";
 import { useSessionView } from "@/components/AppShell";
+import { FilterBar, TablePagination } from "@/components/DataTable";
 import { StatusMessage } from "@/components/StatusMessage";
 import { apiGet, apiSend } from "@/lib/api";
 import { InventoryNav } from "./InventoryNav";
@@ -36,6 +37,10 @@ export function TransfersManager() {
   const [vendorItemId, setVendorItemId] = useState("");
   const [qty, setQty] = useState("");
   const [notes, setNotes] = useState("");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const loadData = useCallback(async () => {
     if (!selected) return;
@@ -101,6 +106,26 @@ export function TransfersManager() {
     }
   }
 
+  const filteredTransfers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return transfers.filter((t) => {
+      if (statusFilter !== "ALL" && t.status !== statusFilter) return false;
+      if (q) {
+        const hit =
+          t.transferNumber.toLowerCase().includes(q) ||
+          t.fromLocationName.toLowerCase().includes(q) ||
+          t.toLocationName.toLowerCase().includes(q) ||
+          t.lines.some((l) => l.itemName.toLowerCase().includes(q));
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [transfers, search, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredTransfers.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedTransfers = filteredTransfers.slice((safePage - 1) * pageSize, safePage * pageSize);
+
   if (!selected) return <StatusMessage tone="empty">Select a location to manage inter-branch transfers.</StatusMessage>;
 
   return (
@@ -149,39 +174,66 @@ export function TransfersManager() {
         </div>
       </form>
 
-      <div className="kalki-card kalki-card--p-none" style={{ overflowX: "auto" }}>
+      <FilterBar
+        searchQuery={search}
+        onSearchChange={(val) => { setSearch(val); setCurrentPage(1); }}
+        searchPlaceholder="Search transfer #, branch, or item…"
+        filters={[
+          {
+            key: "status",
+            label: "Status",
+            value: statusFilter,
+            onChange: (val) => { setStatusFilter(val); setCurrentPage(1); },
+            options: [
+              { label: "All Statuses", value: "ALL" },
+              { label: "Requested", value: "REQUESTED" },
+              { label: "Dispatched", value: "DISPATCHED" },
+              { label: "Received", value: "RECEIVED" },
+              { label: "Cancelled", value: "CANCELLED" },
+            ],
+          },
+        ]}
+        onResetFilters={() => { setSearch(""); setStatusFilter("ALL"); setCurrentPage(1); }}
+      />
+
+      <div className="kalki-card kalki-card--p-none" style={{ overflow: "hidden" }}>
         {loading ? (
           <div style={{ padding: "1.5rem" }}><StatusMessage tone="loading">Loading transfers…</StatusMessage></div>
-        ) : transfers.length === 0 ? (
-          <div style={{ padding: "1.5rem" }}><StatusMessage tone="empty">No inter-branch transfers recorded yet.</StatusMessage></div>
+        ) : filteredTransfers.length === 0 ? (
+          <div style={{ padding: "1.5rem" }}><StatusMessage tone="empty">{transfers.length === 0 ? "No inter-branch transfers recorded yet." : "No transfers match your filters."}</StatusMessage></div>
         ) : (
-          <table className="kalki-table" style={{ width: "100%", fontSize: "0.82rem" }}>
-            <thead><tr><th>Transfer #</th><th>Route</th><th>Items</th><th>Status</th><th>Date</th><th>Action</th></tr></thead>
-            <tbody>
-              {transfers.map((t) => (
-                <tr key={t.id}>
-                  <td><strong>{t.transferNumber}</strong></td>
-                  <td>{t.fromLocationName} → <strong>{t.toLocationName}</strong></td>
-                  <td>{t.lines.map((l) => `${l.itemName}: ${Number(l.receivedQty ?? l.dispatchedQty ?? l.requestedQty)} ${l.unitOfMeasure}`).join(", ")}</td>
-                  <td><strong style={{ fontSize: "0.74rem", color: t.status === "RECEIVED" ? "#059669" : t.status === "DISPATCHED" ? "#2563eb" : t.status === "CANCELLED" ? "#dc2626" : "#d97706" }}>{t.status}</strong></td>
-                  <td>{new Date(t.createdAt).toLocaleDateString("en-IN")}</td>
-                  <td>
-                    <div style={{ display: "inline-flex", gap: "0.3rem" }}>
-                      {t.status === "REQUESTED" && t.fromLocationId === selected.locationId && (
-                        <>
-                          <button type="button" className="kalki-button kalki-button--primary" style={{ padding: "0.25rem 0.6rem", fontSize: "0.74rem", display: "inline-flex", alignItems: "center", gap: "0.25rem" }} onClick={() => void handleAction(t.id, "DISPATCH")}><Send size={12} /> Dispatch</button>
-                          <button type="button" className="kalki-button kalki-button--danger" style={{ padding: "0.25rem 0.5rem", fontSize: "0.74rem" }} onClick={() => void handleAction(t.id, "CANCEL")}><XCircle size={12} /></button>
-                        </>
-                      )}
-                      {t.status === "DISPATCHED" && t.toLocationId === selected.locationId && (
-                        <button type="button" className="kalki-button kalki-button--primary" style={{ padding: "0.25rem 0.6rem", fontSize: "0.74rem", background: "#059669", display: "inline-flex", alignItems: "center", gap: "0.25rem" }} onClick={() => void handleAction(t.id, "RECEIVE")}><CheckCircle2 size={12} /> Receive</button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <>
+            <div style={{ overflowX: "auto" }}>
+              <table className="kalki-table" style={{ width: "100%", fontSize: "0.82rem" }}>
+                <thead><tr><th>Transfer #</th><th>Route</th><th>Items</th><th>Status</th><th>Date</th><th>Action</th></tr></thead>
+                <tbody>
+                  {pagedTransfers.map((t) => (
+                    <tr key={t.id}>
+                      <td><strong>{t.transferNumber}</strong></td>
+                      <td>{t.fromLocationName} → <strong>{t.toLocationName}</strong></td>
+                      <td>{t.lines.map((l) => `${l.itemName}: ${Number(l.receivedQty ?? l.dispatchedQty ?? l.requestedQty)} ${l.unitOfMeasure}`).join(", ")}</td>
+                      <td><strong style={{ fontSize: "0.74rem", color: t.status === "RECEIVED" ? "#059669" : t.status === "DISPATCHED" ? "#2563eb" : t.status === "CANCELLED" ? "#dc2626" : "#d97706" }}>{t.status}</strong></td>
+                      <td>{new Date(t.createdAt).toLocaleDateString("en-IN")}</td>
+                      <td>
+                        <div style={{ display: "inline-flex", gap: "0.3rem" }}>
+                          {t.status === "REQUESTED" && t.fromLocationId === selected.locationId && (
+                            <>
+                              <button type="button" className="kalki-button kalki-button--primary" style={{ padding: "0.25rem 0.6rem", fontSize: "0.74rem", display: "inline-flex", alignItems: "center", gap: "0.25rem" }} onClick={() => void handleAction(t.id, "DISPATCH")}><Send size={12} /> Dispatch</button>
+                              <button type="button" className="kalki-button kalki-button--danger" style={{ padding: "0.25rem 0.5rem", fontSize: "0.74rem" }} onClick={() => void handleAction(t.id, "CANCEL")}><XCircle size={12} /></button>
+                            </>
+                          )}
+                          {t.status === "DISPATCHED" && t.toLocationId === selected.locationId && (
+                            <button type="button" className="kalki-button kalki-button--primary" style={{ padding: "0.25rem 0.6rem", fontSize: "0.74rem", background: "#059669", display: "inline-flex", alignItems: "center", gap: "0.25rem" }} onClick={() => void handleAction(t.id, "RECEIVE")}><CheckCircle2 size={12} /> Receive</button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <TablePagination totalItems={filteredTransfers.length} currentPage={safePage} pageSize={pageSize} onPageChange={setCurrentPage} onPageSizeChange={setPageSize} itemLabel="transfers" />
+          </>
         )}
       </div>
     </div>

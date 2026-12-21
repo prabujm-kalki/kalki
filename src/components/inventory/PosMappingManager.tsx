@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ChefHat, CupSoda, Plus, RefreshCw, Search, Sparkles, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { ChefHat, CupSoda, Plus, RefreshCw, Sparkles, X } from "lucide-react";
 import { useSessionView } from "@/components/AppShell";
+import { FilterBar, TablePagination } from "@/components/DataTable";
 import { StatusMessage } from "@/components/StatusMessage";
 import { apiGet, apiSend } from "@/lib/api";
 import { InventoryNav, useInventoryScopeQuery } from "./InventoryNav";
@@ -30,6 +31,27 @@ type MappingRow = {
 type VendorOption = { id: string; name: string };
 type SimilarMatch = { id: string; externalTitle: string; stockMode: string; score: number };
 
+type DisplayMappingRow = MappingRow & {
+  mappingIds: string[];
+  externalItemIds: string[];
+  idBreakdown: string;
+  priceDisplay: string;
+  hasMixedModes: boolean;
+};
+
+const NOISY_GROUPS = new Set(["", "recommended", "favourite", "favorite", "null", "undefined"]);
+
+function normalizeDishKey(title: string) {
+  return title.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function pickBestGroup(names: Array<string | null>): string | null {
+  const clean = names.map((n) => (n || "").trim()).filter(Boolean);
+  if (clean.length === 0) return null;
+  const preferred = clean.filter((n) => !NOISY_GROUPS.has(n.toLowerCase()));
+  return preferred[0] ?? clean[0];
+}
+
 export function PosMappingManager() {
   const { selected } = useSessionView();
   const qs = useInventoryScopeQuery();
@@ -37,9 +59,14 @@ export function PosMappingManager() {
   const [counts, setCounts] = useState({ total: 0, unmapped: 0, recipe: 0, direct: 0, none: 0 });
   const [groups, setGroups] = useState<string[]>([]);
   const [vendors, setVendors] = useState<VendorOption[]>([]);
+  const [viewMode, setViewMode] = useState<"GROUPED" | "ALL_IDS">("GROUPED");
   const [modeFilter, setModeFilter] = useState("ALL");
   const [groupFilter, setGroupFilter] = useState("ALL");
+  const [suggestionFilter, setSuggestionFilter] = useState("ALL");
+  const [sortBy, setSortBy] = useState<"SOLD_DESC" | "NAME_ASC" | "PRICE_DESC" | "PRICE_ASC">("SOLD_DESC");
   const [search, setSearch] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
@@ -65,9 +92,9 @@ export function PosMappingManager() {
       const q = new URLSearchParams({
         organizationId: selected.organizationId,
         locationId: selected.locationId,
-        stockMode: modeFilter,
-        group: groupFilter,
-        search,
+        stockMode: "ALL",
+        group: "ALL",
+        search: "",
       });
       const [mapRes, vRes] = await Promise.all([
         apiGet<{ mappings: MappingRow[]; counts: typeof counts; groups: string[] }>(
@@ -86,11 +113,159 @@ export function PosMappingManager() {
     } finally {
       setLoading(false);
     }
-  }, [selected, modeFilter, groupFilter, search]);
+  }, [selected]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const displayRows = useMemo<DisplayMappingRow[]>(() => {
+    if (viewMode === "ALL_IDS") {
+      return rows.map((r) => ({
+        ...r,
+        productGroupName: pickBestGroup([r.productGroupName]),
+        mappingIds: [r.id],
+        externalItemIds: r.externalItemId ? [r.externalItemId] : [],
+        idBreakdown: r.isManual
+          ? "Manual Entry"
+          : `TM ID: ${r.externalItemId || "—"}`,
+        priceDisplay: r.lastPrice !== null ? `₹${r.lastPrice}` : "—",
+        hasMixedModes: false,
+      }));
+    }
+
+    const buckets = new Map<string, MappingRow[]>();
+    for (const r of rows) {
+      const key = r.internalItemId || normalizeDishKey(r.externalTitle);
+      const list = buckets.get(key) ?? [];
+      list.push(r);
+      buckets.set(key, list);
+    }
+
+    const grouped: DisplayMappingRow[] = [];
+    for (const list of buckets.values()) {
+      const sorted = [...list].sort(
+        (a, b) => (b.soldQty30d ?? 0) - (a.soldQty30d ?? 0),
+      );
+      const primary = sorted[0];
+      const modes = new Set(list.map((r) => r.stockMode));
+      const nonZeroPrices = list
+        .map((r) => r.lastPrice)
+        .filter((p): p is number => p !== null && p > 0);
+      const minPrice = nonZeroPrices.length ? Math.min(...nonZeroPrices) : null;
+      const maxPrice = nonZeroPrices.length ? Math.max(...nonZeroPrices) : null;
+      const extIds = Array.from(
+        new Set(list.map((r) => r.externalItemId).filter((v): v is string => Boolean(v))),
+      );
+      const bestGroup = pickBestGroup(sorted.map((r) => r.productGroupName));
+      const totalSold = list.reduce((sum, r) => sum + Number(r.soldQty30d || 0), 0);
+      const withRecipe = list.find((r) => r.hasRecipe);
+      const withVendor = list.find((r) => r.linkedVendorItem);
+      const suggested =
+        primary.stockMode === "UNMAPPED"
+          ? list.find((r) => r.suggestedMode !== "UNMAPPED")?.suggestedMode ?? "UNMAPPED"
+          : primary.stockMode;
+
+      grouped.push({
+        ...primary,
+        productGroupName: bestGroup,
+        soldQty30d: Number(totalSold.toFixed(3)),
+        lastPrice: maxPrice ?? primary.lastPrice,
+        suggestedMode: suggested,
+        hasRecipe: Boolean(withRecipe),
+        recipeName: withRecipe?.recipeName ?? primary.recipeName,
+        linkedVendorItem: withVendor?.linkedVendorItem ?? primary.linkedVendorItem,
+        isManual: list.every((r) => r.isManual),
+        mappingIds: list.map((r) => r.id),
+        externalItemIds: extIds,
+        idBreakdown: sorted
+          .map(
+            (r) =>
+              `${r.externalItemId || "Manual"} (${r.productGroupName || "—"}, 30d: ${r.soldQty30d}, ${r.stockMode})`,
+          )
+          .join("\n"),
+        priceDisplay:
+          minPrice === null
+            ? "—"
+            : minPrice === maxPrice
+            ? `₹${minPrice}`
+            : `₹${minPrice}–₹${maxPrice}`,
+        hasMixedModes: modes.size > 1,
+      });
+    }
+    return grouped;
+  }, [rows, viewMode]);
+
+  const activeCounts = useMemo(() => {
+    if (viewMode === "ALL_IDS") return counts;
+    return {
+      total: displayRows.length,
+      unmapped: displayRows.filter((r) => r.stockMode === "UNMAPPED").length,
+      recipe: displayRows.filter((r) => r.stockMode === "RECIPE").length,
+      direct: displayRows.filter((r) => r.stockMode === "DIRECT").length,
+      none: displayRows.filter((r) => r.stockMode === "NONE").length,
+    };
+  }, [viewMode, counts, displayRows]);
+
+  const activeGroups = useMemo(() => {
+    const src = viewMode === "GROUPED" ? displayRows : rows;
+    return Array.from(
+      new Set(src.map((r) => r.productGroupName).filter(Boolean) as string[]),
+    ).sort();
+  }, [viewMode, displayRows, rows]);
+
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = displayRows.filter((r) => {
+      if (modeFilter !== "ALL" && r.stockMode !== modeFilter) return false;
+      if (groupFilter !== "ALL" && (r.productGroupName || "") !== groupFilter) return false;
+      if (suggestionFilter === "HAS_SUGGESTION" && r.suggestedMode === "UNMAPPED") return false;
+      if (suggestionFilter === "DIRECT" && r.suggestedMode !== "DIRECT") return false;
+      if (suggestionFilter === "NONE" && r.suggestedMode !== "NONE") return false;
+      if (q) {
+        const matchTitle = r.externalTitle.toLowerCase().includes(q);
+        const matchId = r.externalItemIds.some((id) => id.toLowerCase().includes(q));
+        const matchGroup = (r.productGroupName || "").toLowerCase().includes(q);
+        if (!matchTitle && !matchId && !matchGroup) return false;
+      }
+      return true;
+    });
+    return [...list].sort((a, b) => {
+      if (sortBy === "NAME_ASC") return a.externalTitle.localeCompare(b.externalTitle);
+      if (sortBy === "PRICE_DESC") return (b.lastPrice ?? 0) - (a.lastPrice ?? 0);
+      if (sortBy === "PRICE_ASC") return (a.lastPrice ?? 0) - (b.lastPrice ?? 0);
+      return (b.soldQty30d ?? 0) - (a.soldQty30d ?? 0) || a.externalTitle.localeCompare(b.externalTitle);
+    });
+  }, [displayRows, modeFilter, groupFilter, suggestionFilter, search, sortBy]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedRows = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredRows.slice(start, start + pageSize);
+  }, [filteredRows, safePage, pageSize]);
+
+  const allPageSelected =
+    pagedRows.length > 0 &&
+    pagedRows.every((r) => r.mappingIds.every((id) => selectedIds.includes(id)));
+
+  function togglePageSelection(checked: boolean) {
+    const pageIds = pagedRows.flatMap((r) => r.mappingIds);
+    setSelectedIds((prev) => {
+      if (checked) return Array.from(new Set([...prev, ...pageIds]));
+      const pageSet = new Set(pageIds);
+      return prev.filter((id) => !pageSet.has(id));
+    });
+  }
+
+  function resetAllFilters() {
+    setModeFilter("ALL");
+    setGroupFilter("ALL");
+    setSuggestionFilter("ALL");
+    setSortBy("SOLD_DESC");
+    setSearch("");
+    setCurrentPage(1);
+  }
 
   // Live fuzzy similarity check for manual dish creation
   useEffect(() => {
@@ -153,19 +328,30 @@ export function PosMappingManager() {
     }
   }
 
-  async function handleModeChange(row: MappingRow, nextMode: "UNMAPPED" | "RECIPE" | "DIRECT" | "NONE") {
+  async function handleModeChange(row: DisplayMappingRow, nextMode: "UNMAPPED" | "RECIPE" | "DIRECT" | "NONE") {
     if (!selected) return;
     try {
-      await apiSend("/api/inventory/mapping", "POST", {
-        action: "UPDATE_MAPPING",
-        organizationId: selected.organizationId,
-        locationId: selected.locationId,
-        mappingId: row.id,
-        stockMode: nextMode,
-        createMasterItemIfMissing: true,
-        unitOfMeasure: nextMode === "DIRECT" ? "Bottle" : "NOS",
-      });
-      setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, stockMode: nextMode } : r)));
+      if (row.mappingIds.length > 1) {
+        await apiSend("/api/inventory/mapping", "POST", {
+          action: "BULK_SET_MODE",
+          organizationId: selected.organizationId,
+          locationId: selected.locationId,
+          mappingIds: row.mappingIds,
+          stockMode: nextMode,
+        });
+      } else {
+        await apiSend("/api/inventory/mapping", "POST", {
+          action: "UPDATE_MAPPING",
+          organizationId: selected.organizationId,
+          locationId: selected.locationId,
+          mappingId: row.id,
+          stockMode: nextMode,
+          createMasterItemIfMissing: true,
+          unitOfMeasure: nextMode === "DIRECT" ? "Bottle" : "NOS",
+        });
+      }
+      const idSet = new Set(row.mappingIds);
+      setRows((prev) => prev.map((r) => (idSet.has(r.id) ? { ...r, stockMode: nextMode } : r)));
       void loadData();
     } catch (err) {
       setMessage({ tone: "error", text: err instanceof Error ? err.message : "Failed to update mode" });
@@ -226,7 +412,7 @@ export function PosMappingManager() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
-      <InventoryNav active="MAPPING" counts={{ unmapped: counts.unmapped }} />
+      <InventoryNav active="MAPPING" counts={{ unmapped: activeCounts.unmapped }} />
 
       <div className="kalki-card kalki-card--p-md">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
@@ -252,16 +438,19 @@ export function PosMappingManager() {
         {/* Mode Summary Chips */}
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.85rem" }}>
           {[
-            { key: "ALL", label: `All (${counts.total})`, bg: "#f8fafc", color: "#0f172a" },
-            { key: "UNMAPPED", label: `Unmapped (${counts.unmapped})`, bg: "#fef2f2", color: "#b91c1c" },
-            { key: "RECIPE", label: `Recipe / BOM (${counts.recipe})`, bg: "#eff6ff", color: "#1d4ed8" },
-            { key: "DIRECT", label: `Direct Resale 1:1 (${counts.direct})`, bg: "#ecfdf5", color: "#047857" },
-            { key: "NONE", label: `Ignored (${counts.none})`, bg: "#f1f5f9", color: "#475569" },
+            { key: "ALL", label: `All (${activeCounts.total})`, bg: "#f8fafc", color: "#0f172a" },
+            { key: "UNMAPPED", label: `Unmapped (${activeCounts.unmapped})`, bg: "#fef2f2", color: "#b91c1c" },
+            { key: "RECIPE", label: `Recipe / BOM (${activeCounts.recipe})`, bg: "#eff6ff", color: "#1d4ed8" },
+            { key: "DIRECT", label: `Direct Resale 1:1 (${activeCounts.direct})`, bg: "#ecfdf5", color: "#047857" },
+            { key: "NONE", label: `Ignored (${activeCounts.none})`, bg: "#f1f5f9", color: "#475569" },
           ].map((pill) => (
             <button
               key={pill.key}
               type="button"
-              onClick={() => setModeFilter(pill.key)}
+              onClick={() => {
+                setModeFilter(pill.key);
+                setCurrentPage(1);
+              }}
               style={{
                 padding: "0.35rem 0.8rem",
                 borderRadius: "999px",
@@ -354,153 +543,315 @@ export function PosMappingManager() {
         </form>
       )}
 
-      {/* Search + Group + Bulk Toolbar */}
-      <div className="kalki-card kalki-card--p-sm" style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
-        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", flex: 1 }}>
-          <div style={{ position: "relative", minWidth: "220px", flex: "1 1 220px", maxWidth: "360px" }}>
-            <Search size={15} style={{ position: "absolute", left: "10px", top: "50%", transform: "translateY(-50%)", color: "#94a3b8" }} />
-            <input className="kalki-input" style={{ paddingLeft: "32px", width: "100%" }} placeholder="Search dish name or ID…" value={search} onChange={(e) => setSearch(e.target.value)} />
-          </div>
-          <select className="kalki-select" value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} style={{ minWidth: "160px" }}>
-            <option value="ALL">All Groups</option>
-            {groups.map((g) => <option key={g} value={g}>{g}</option>)}
-          </select>
-        </div>
+      {/* Standard Aligned Filter Bar */}
+      <FilterBar
+        searchQuery={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setCurrentPage(1);
+        }}
+        searchPlaceholder="Search dish name, group, or TM ID…"
+        filters={[
+          {
+            key: "view",
+            label: "View",
+            value: viewMode,
+            onChange: (val) => {
+              setViewMode(val as "GROUPED" | "ALL_IDS");
+              setGroupFilter("ALL");
+              setSelectedIds([]);
+              setCurrentPage(1);
+            },
+            options: [
+              { label: `Grouped by Dish (${displayRows.length === rows.length && viewMode === "ALL_IDS" ? new Set(rows.map((r) => r.internalItemId || normalizeDishKey(r.externalTitle))).size : activeCounts.total})`, value: "GROUPED" },
+              { label: `All TM IDs (${counts.total})`, value: "ALL_IDS" },
+            ],
+            minWidth: "175px",
+          },
+          {
+            key: "group",
+            label: "Group",
+            value: groupFilter,
+            onChange: (val) => {
+              setGroupFilter(val);
+              setCurrentPage(1);
+            },
+            options: [
+              { label: `All Groups (${activeGroups.length})`, value: "ALL" },
+              ...activeGroups.map((g) => ({ label: g, value: g })),
+            ],
+            minWidth: "155px",
+          },
+          {
+            key: "mode",
+            label: "Mode",
+            value: modeFilter,
+            onChange: (val) => {
+              setModeFilter(val);
+              setCurrentPage(1);
+            },
+            options: [
+              { label: `All (${activeCounts.total})`, value: "ALL" },
+              { label: `Unmapped (${activeCounts.unmapped})`, value: "UNMAPPED" },
+              { label: `Recipe / BOM (${activeCounts.recipe})`, value: "RECIPE" },
+              { label: `Direct Resale 1:1 (${activeCounts.direct})`, value: "DIRECT" },
+              { label: `Ignored (${activeCounts.none})`, value: "NONE" },
+            ],
+            minWidth: "155px",
+          },
+          {
+            key: "suggestion",
+            label: "Suggestion",
+            value: suggestionFilter,
+            onChange: (val) => {
+              setSuggestionFilter(val);
+              setCurrentPage(1);
+            },
+            options: [
+              { label: "All Dishes", value: "ALL" },
+              { label: "Has Auto-Suggestion", value: "HAS_SUGGESTION" },
+              { label: "Suggested: Direct 1:1", value: "DIRECT" },
+              { label: "Suggested: Ignore", value: "NONE" },
+            ],
+            minWidth: "160px",
+          },
+          {
+            key: "sort",
+            label: "Sort By",
+            value: sortBy,
+            onChange: (val) => {
+              setSortBy(val as typeof sortBy);
+              setCurrentPage(1);
+            },
+            options: [
+              { label: "30d Sold (High → Low)", value: "SOLD_DESC" },
+              { label: "Dish Name (A → Z)", value: "NAME_ASC" },
+              { label: "Price (High → Low)", value: "PRICE_DESC" },
+              { label: "Price (Low → High)", value: "PRICE_ASC" },
+            ],
+            minWidth: "165px",
+          },
+        ]}
+        hasActiveFilters={
+          Boolean(search.trim()) ||
+          groupFilter !== "ALL" ||
+          modeFilter !== "ALL" ||
+          suggestionFilter !== "ALL" ||
+          sortBy !== "SOLD_DESC"
+        }
+        onResetFilters={resetAllFilters}
+      />
 
-        {selectedIds.length > 0 && (
-          <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", flexWrap: "wrap" }}>
-            <span style={{ fontSize: "0.78rem", fontWeight: 700 }}>{selectedIds.length} selected:</span>
-            <button type="button" className="kalki-button kalki-button--secondary" style={{ fontSize: "0.76rem", padding: "0.3rem 0.6rem" }} onClick={() => void handleBulkSet("RECIPE")}>Recipe</button>
-            <button type="button" className="kalki-button kalki-button--secondary" style={{ fontSize: "0.76rem", padding: "0.3rem 0.6rem" }} onClick={() => void handleBulkSet("DIRECT")}>Direct 1:1</button>
-            <button type="button" className="kalki-button kalki-button--secondary" style={{ fontSize: "0.76rem", padding: "0.3rem 0.6rem" }} onClick={() => void handleBulkSet("NONE")}>Ignore</button>
+      {selectedIds.length > 0 && (
+        <div
+          className="kalki-card kalki-card--p-sm"
+          style={{
+            display: "flex",
+            gap: "0.55rem",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            background: "#eff6ff",
+            borderColor: "#bfdbfe",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap", fontSize: "0.82rem" }}>
+            <strong style={{ color: "#1e3a8a" }}>{selectedIds.length} TM Bill mapping(s) selected</strong>
+            {selectedIds.length < filteredRows.flatMap((r) => r.mappingIds).length && (
+              <button
+                type="button"
+                onClick={() => setSelectedIds(Array.from(new Set(filteredRows.flatMap((r) => r.mappingIds))))}
+                style={{
+                  background: "none",
+                  border: "none",
+                  padding: 0,
+                  color: "#1d4ed8",
+                  fontWeight: 700,
+                  fontSize: "0.8rem",
+                  cursor: "pointer",
+                  textDecoration: "underline",
+                }}
+              >
+                Select all {filteredRows.length} matching
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelectedIds([])}
+              style={{ background: "none", border: "none", padding: 0, color: "#475569", fontSize: "0.78rem", cursor: "pointer" }}
+            >
+              Clear
+            </button>
           </div>
-        )}
-      </div>
+          <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", flexWrap: "wrap" }}>
+            <button type="button" className="kalki-button kalki-button--secondary" style={{ fontSize: "0.76rem", padding: "0.3rem 0.65rem" }} onClick={() => void handleBulkSet("RECIPE")}>Mark Recipe</button>
+            <button type="button" className="kalki-button kalki-button--secondary" style={{ fontSize: "0.76rem", padding: "0.3rem 0.65rem" }} onClick={() => void handleBulkSet("DIRECT")}>Mark Direct 1:1</button>
+            <button type="button" className="kalki-button kalki-button--secondary" style={{ fontSize: "0.76rem", padding: "0.3rem 0.65rem" }} onClick={() => void handleBulkSet("NONE")}>Mark Ignore</button>
+          </div>
+        </div>
+      )}
 
       {/* Table */}
-      <div className="kalki-card kalki-card--p-none" style={{ overflowX: "auto" }}>
+      <div className="kalki-card kalki-card--p-none" style={{ overflow: "hidden" }}>
         {loading ? (
           <div style={{ padding: "1.5rem" }}><StatusMessage tone="loading">Loading TM Bill dishes…</StatusMessage></div>
-        ) : rows.length === 0 ? (
-          <div style={{ padding: "1.5rem" }}><StatusMessage tone="empty">No dishes found. Click &quot;Sync from TM Bill&quot; to pull your menu catalog.</StatusMessage></div>
-        ) : (
-          <table className="kalki-table" style={{ width: "100%", fontSize: "0.83rem" }}>
-            <thead>
-              <tr>
-                <th style={{ width: "36px" }}>
-                  <input
-                    type="checkbox"
-                    checked={selectedIds.length === rows.length && rows.length > 0}
-                    onChange={(e) => setSelectedIds(e.target.checked ? rows.map((r) => r.id) : [])}
-                  />
-                </th>
-                <th>TM Bill Dish Name</th>
-                <th>Group</th>
-                <th>30d Sold</th>
-                <th>Price</th>
-                <th>Tracking Mode</th>
-                <th>Status / Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.slice(0, 150).map((r) => (
-                <tr key={r.id}>
-                  <td>
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.includes(r.id)}
-                      onChange={(e) =>
-                        setSelectedIds((prev) =>
-                          e.target.checked ? [...prev, r.id] : prev.filter((id) => id !== r.id),
-                        )
-                      }
-                    />
-                  </td>
-                  <td>
-                    <strong style={{ color: "#0f172a" }}>{r.externalTitle}</strong>
-                    <div style={{ fontSize: "0.72rem", color: "#64748b" }}>
-                      {r.isManual ? "Manual Entry" : `TM ID: ${r.externalItemId || "—"}`}
-                      {r.stockMode === "UNMAPPED" && r.suggestedMode !== "UNMAPPED" && (
-                        <span style={{ marginLeft: "6px", color: "#2563eb", fontWeight: 600 }}>
-                          • Suggested: {r.suggestedMode}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td style={{ color: "#64748b" }}>{r.productGroupName || "—"}</td>
-                  <td><strong>{r.soldQty30d}</strong></td>
-                  <td>{r.lastPrice !== null ? `₹${r.lastPrice}` : "—"}</td>
-                  <td>
-                    <select
-                      className="kalki-select"
-                      value={r.stockMode}
-                      onChange={(e) => void handleModeChange(r, e.target.value as any)}
-                      style={{
-                        fontSize: "0.78rem",
-                        padding: "0.3rem 0.5rem",
-                        fontWeight: 600,
-                        background:
-                          r.stockMode === "RECIPE"
-                            ? "#eff6ff"
-                            : r.stockMode === "DIRECT"
-                            ? "#ecfdf5"
-                            : r.stockMode === "NONE"
-                            ? "#f1f5f9"
-                            : "#fef2f2",
-                      }}
-                    >
-                      <option value="UNMAPPED">Unmapped</option>
-                      <option value="RECIPE">Recipe / BOM (A)</option>
-                      <option value="DIRECT">Direct Resale 1:1 (B)</option>
-                      <option value="NONE">Ignore / Non-Stock (C)</option>
-                    </select>
-                  </td>
-                  <td>
-                    {r.stockMode === "RECIPE" ? (
-                      <Link
-                        href={`/inventory/recipes${qs}${qs ? "&" : "?"}sellableItemId=${r.internalItemId || ""}`}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "0.3rem",
-                          fontSize: "0.78rem",
-                          fontWeight: 600,
-                          color: r.hasRecipe ? "#059669" : "#d97706",
-                          textDecoration: "none",
-                        }}
-                      >
-                        <ChefHat size={14} /> {r.hasRecipe ? `Configured (${r.recipeName})` : "Build Recipe →"}
-                      </Link>
-                    ) : r.stockMode === "DIRECT" ? (
-                      <Link
-                        href={`/inventory/resale${qs}`}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "0.3rem",
-                          fontSize: "0.78rem",
-                          fontWeight: 600,
-                          color: r.linkedVendorItem ? "#059669" : "#d97706",
-                          textDecoration: "none",
-                        }}
-                      >
-                        <CupSoda size={14} /> {r.linkedVendorItem ? `${r.linkedVendorItem.vendorName}` : "Link Vendor →"}
-                      </Link>
-                    ) : r.stockMode === "NONE" ? (
-                      <span style={{ fontSize: "0.76rem", color: "#64748b" }}>Skipped on sales</span>
-                    ) : (
-                      <span style={{ fontSize: "0.76rem", color: "#b91c1c" }}>Select mode</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        {rows.length > 150 && (
-          <div style={{ padding: "0.75rem 1rem", fontSize: "0.78rem", color: "#64748b", borderTop: "1px solid #e2e8f0" }}>
-            Showing top 150 of {rows.length} dishes (sorted by 30-day sales volume). Use search or group filter to narrow.
+        ) : filteredRows.length === 0 ? (
+          <div style={{ padding: "1.5rem" }}>
+            <StatusMessage tone="empty">
+              {rows.length === 0
+                ? 'No dishes found. Click "Sync from TM Bill" to pull your menu catalog.'
+                : "No dishes match your active filters."}
+            </StatusMessage>
           </div>
+        ) : (
+          <>
+            <div style={{ overflowX: "auto" }}>
+              <table className="kalki-table" style={{ width: "100%", fontSize: "0.83rem" }}>
+                <thead>
+                  <tr>
+                    <th style={{ width: "36px" }}>
+                      <input
+                        type="checkbox"
+                        aria-label="Select all dishes on current page"
+                        checked={allPageSelected}
+                        onChange={(e) => togglePageSelection(e.target.checked)}
+                      />
+                    </th>
+                    <th>TM Bill Dish Name</th>
+                    <th>Group</th>
+                    <th>30d Sold</th>
+                    <th>Price</th>
+                    <th>Tracking Mode</th>
+                    <th>Status / Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedRows.map((r) => {
+                    const rowChecked = r.mappingIds.every((id) => selectedIds.includes(id));
+                    return (
+                    <tr key={r.id}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={rowChecked}
+                          onChange={(e) =>
+                            setSelectedIds((prev) => {
+                              if (e.target.checked) {
+                                return Array.from(new Set([...prev, ...r.mappingIds]));
+                              }
+                              const idSet = new Set(r.mappingIds);
+                              return prev.filter((id) => !idSet.has(id));
+                            })
+                          }
+                        />
+                      </td>
+                      <td>
+                        <strong style={{ color: "#0f172a" }}>{r.externalTitle}</strong>
+                        <div style={{ fontSize: "0.72rem", color: "#64748b", display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }} title={r.idBreakdown}>
+                          {r.isManual ? (
+                            <span>Manual Entry</span>
+                          ) : r.externalItemIds.length > 1 ? (
+                            <>
+                              <span style={{ padding: "1px 6px", borderRadius: "999px", background: "#f1f5f9", color: "#334155", fontWeight: 700, fontSize: "0.68rem" }}>
+                                {r.mappingIds.length} TM IDs
+                              </span>
+                              <span>{r.externalItemIds.join(", ")}</span>
+                            </>
+                          ) : (
+                            <span>TM ID: {r.externalItemId || "—"}</span>
+                          )}
+                          {r.hasMixedModes && (
+                            <span style={{ color: "#b45309", fontWeight: 700 }}>• Mixed modes</span>
+                          )}
+                          {r.stockMode === "UNMAPPED" && r.suggestedMode !== "UNMAPPED" && (
+                            <span style={{ color: "#2563eb", fontWeight: 600 }}>
+                              • Suggested: {r.suggestedMode}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td style={{ color: "#64748b" }}>{r.productGroupName || "—"}</td>
+                      <td><strong>{r.soldQty30d}</strong></td>
+                      <td>{r.priceDisplay}</td>
+                      <td>
+                        <select
+                          className="kalki-select"
+                          value={r.stockMode}
+                          onChange={(e) => void handleModeChange(r, e.target.value as any)}
+                          style={{
+                            width: "auto",
+                            minWidth: "170px",
+                            fontSize: "0.78rem",
+                            padding: "0.3rem 0.5rem",
+                            fontWeight: 600,
+                            background:
+                              r.stockMode === "RECIPE"
+                                ? "#eff6ff"
+                                : r.stockMode === "DIRECT"
+                                ? "#ecfdf5"
+                                : r.stockMode === "NONE"
+                                ? "#f1f5f9"
+                                : "#fef2f2",
+                          }}
+                        >
+                          <option value="UNMAPPED">Unmapped</option>
+                          <option value="RECIPE">Recipe / BOM (A)</option>
+                          <option value="DIRECT">Direct Resale 1:1 (B)</option>
+                          <option value="NONE">Ignore / Non-Stock (C)</option>
+                        </select>
+                      </td>
+                      <td>
+                        {r.stockMode === "RECIPE" ? (
+                          <Link
+                            href={`/inventory/recipes${qs}${qs ? "&" : "?"}sellableItemId=${r.internalItemId || ""}`}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "0.3rem",
+                              fontSize: "0.78rem",
+                              fontWeight: 600,
+                              color: r.hasRecipe ? "#059669" : "#d97706",
+                              textDecoration: "none",
+                            }}
+                          >
+                            <ChefHat size={14} /> {r.hasRecipe ? `Configured (${r.recipeName})` : "Build Recipe →"}
+                          </Link>
+                        ) : r.stockMode === "DIRECT" ? (
+                          <Link
+                            href={`/inventory/resale${qs}`}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "0.3rem",
+                              fontSize: "0.78rem",
+                              fontWeight: 600,
+                              color: r.linkedVendorItem ? "#059669" : "#d97706",
+                              textDecoration: "none",
+                            }}
+                          >
+                            <CupSoda size={14} /> {r.linkedVendorItem ? `${r.linkedVendorItem.vendorName}` : "Link Vendor →"}
+                          </Link>
+                        ) : r.stockMode === "NONE" ? (
+                          <span style={{ fontSize: "0.76rem", color: "#64748b" }}>Skipped on sales</span>
+                        ) : (
+                          <span style={{ fontSize: "0.76rem", color: "#b91c1c" }}>Select mode</span>
+                        )}
+                      </td>
+                    </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <TablePagination
+              totalItems={filteredRows.length}
+              currentPage={safePage}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={setPageSize}
+              itemLabel="dishes"
+            />
+          </>
         )}
       </div>
     </div>

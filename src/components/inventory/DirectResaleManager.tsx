@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { CupSoda, Link2, X } from "lucide-react";
 import { useSessionView } from "@/components/AppShell";
+import { FilterBar, TablePagination } from "@/components/DataTable";
 import { StatusMessage } from "@/components/StatusMessage";
 import { apiGet, apiSend } from "@/lib/api";
 import { InventoryNav, useInventoryScopeQuery } from "./InventoryNav";
@@ -43,6 +44,11 @@ export function DirectResaleManager() {
   const [editing, setEditing] = useState<ResaleRow | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [search, setSearch] = useState("");
+  const [linkFilter, setLinkFilter] = useState("ALL");
+  const [stockFilter, setStockFilter] = useState("ALL");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const [vendorId, setVendorId] = useState("");
   const [unit, setUnit] = useState("Bottle");
@@ -111,6 +117,31 @@ export function DirectResaleManager() {
       setSaving(false);
     }
   }
+
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (linkFilter === "LINKED" && !r.isLinkedToVendor) return false;
+      if (linkFilter === "UNLINKED" && r.isLinkedToVendor) return false;
+      if (stockFilter === "LOW" && !r.isLowStock) return false;
+      if (stockFilter === "HEALTHY" && r.isLowStock) return false;
+      if (q) {
+        const hit =
+          r.externalTitle.toLowerCase().includes(q) ||
+          (r.vendorName || "").toLowerCase().includes(q) ||
+          (r.productGroupName || "").toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [rows, search, linkFilter, stockFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedRows = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredRows.slice(start, start + pageSize);
+  }, [filteredRows, safePage, pageSize]);
 
   if (!selected) return <StatusMessage tone="empty">Select a location to manage direct resale stock.</StatusMessage>;
 
@@ -202,73 +233,120 @@ export function DirectResaleManager() {
         </form>
       )}
 
-      <div className="kalki-card kalki-card--p-none" style={{ overflowX: "auto" }}>
+      <FilterBar
+        searchQuery={search}
+        onSearchChange={(val) => { setSearch(val); setCurrentPage(1); }}
+        searchPlaceholder="Search item, vendor, or group…"
+        filters={[
+          {
+            key: "link",
+            label: "Vendor Link",
+            value: linkFilter,
+            onChange: (val) => { setLinkFilter(val); setCurrentPage(1); },
+            options: [
+              { label: "All Items", value: "ALL" },
+              { label: "Needs Link", value: "UNLINKED" },
+              { label: "Linked", value: "LINKED" },
+            ],
+          },
+          {
+            key: "stock",
+            label: "Stock Status",
+            value: stockFilter,
+            onChange: (val) => { setStockFilter(val); setCurrentPage(1); },
+            options: [
+              { label: "All Stock", value: "ALL" },
+              { label: "Low Stock", value: "LOW" },
+              { label: "Healthy", value: "HEALTHY" },
+            ],
+          },
+        ]}
+        onResetFilters={() => { setSearch(""); setLinkFilter("ALL"); setStockFilter("ALL"); setCurrentPage(1); }}
+      />
+
+      <div className="kalki-card kalki-card--p-none" style={{ overflow: "hidden" }}>
         {loading ? (
           <div style={{ padding: "1.5rem" }}><StatusMessage tone="loading">Loading direct resale items…</StatusMessage></div>
-        ) : rows.length === 0 ? (
+        ) : filteredRows.length === 0 ? (
           <div style={{ padding: "1.5rem" }}>
             <StatusMessage tone="empty">
-              No items marked as Direct Resale yet. Go to <strong>TM Bill Mapping</strong> and switch items like <em>Goli Soda</em>, <em>Water Bottle</em>, and <em>Ice Cream</em> to <strong>Direct Resale 1:1 (B)</strong>.
+              {rows.length === 0 ? (
+                <>No items marked as Direct Resale yet. Go to <strong>TM Bill Mapping</strong> and switch items like <em>Goli Soda</em>, <em>Water Bottle</em>, and <em>Ice Cream</em> to <strong>Direct Resale 1:1 (B)</strong>.</>
+              ) : (
+                "No direct resale items match your filters."
+              )}
             </StatusMessage>
           </div>
         ) : (
-          <table className="kalki-table" style={{ width: "100%", fontSize: "0.83rem" }}>
-            <thead>
-              <tr>
-                <th>Item (TM Bill)</th>
-                <th>Vendor &amp; Pack</th>
-                <th>Cost / Sell</th>
-                <th>Today In / Sold</th>
-                <th>Live Balance</th>
-                <th>Min / Target</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.mappingId}>
-                  <td>
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-                      <CupSoda size={14} color="#059669" />
-                      <strong>{r.externalTitle}</strong>
-                    </div>
-                    <div style={{ fontSize: "0.72rem", color: "#64748b" }}>30d sold: {r.soldQty30d}</div>
-                  </td>
-                  <td>
-                    {r.isLinkedToVendor ? (
-                      <div>
-                        <span style={{ fontWeight: 600 }}>{r.vendorName}</span>
-                        {r.purchaseUnit && r.purchaseUnitConversion ? (
-                          <div style={{ fontSize: "0.72rem", color: "#64748b" }}>1 {r.purchaseUnit} = {r.purchaseUnitConversion} {r.unit}</div>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <span style={{ color: "#b45309", fontWeight: 700, fontSize: "0.76rem" }}>Not linked</span>
-                    )}
-                  </td>
-                  <td>
-                    ₹{r.purchaseCost} / <strong>₹{r.sellingPrice}</strong>
-                  </td>
-                  <td>
-                    <span style={{ color: "#059669", fontWeight: 600 }}>+{r.receiptToday}</span>
-                    {" / "}
-                    <span style={{ color: "#dc2626", fontWeight: 600 }}>−{r.soldToday}</span>
-                  </td>
-                  <td>
-                    <strong style={{ color: r.isLowStock ? "#dc2626" : "#0f172a" }}>
-                      {r.currentBalance} {r.unit || ""}
-                    </strong>
-                  </td>
-                  <td style={{ color: "#64748b" }}>{r.minimumStock} / {r.normalQuantity}</td>
-                  <td>
-                    <button type="button" className="kalki-button kalki-button--secondary" onClick={() => openConfig(r)} style={{ padding: "0.3rem 0.65rem", fontSize: "0.78rem", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
-                      <Link2 size={13} /> {r.isLinkedToVendor ? "Edit" : "Link Vendor"}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <>
+            <div style={{ overflowX: "auto" }}>
+              <table className="kalki-table" style={{ width: "100%", fontSize: "0.83rem" }}>
+                <thead>
+                  <tr>
+                    <th>Item (TM Bill)</th>
+                    <th>Vendor &amp; Pack</th>
+                    <th>Cost / Sell</th>
+                    <th>Today In / Sold</th>
+                    <th>Live Balance</th>
+                    <th>Min / Target</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedRows.map((r) => (
+                    <tr key={r.mappingId}>
+                      <td>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                          <CupSoda size={14} color="#059669" />
+                          <strong>{r.externalTitle}</strong>
+                        </div>
+                        <div style={{ fontSize: "0.72rem", color: "#64748b" }}>30d sold: {r.soldQty30d}</div>
+                      </td>
+                      <td>
+                        {r.isLinkedToVendor ? (
+                          <div>
+                            <span style={{ fontWeight: 600 }}>{r.vendorName}</span>
+                            {r.purchaseUnit && r.purchaseUnitConversion ? (
+                              <div style={{ fontSize: "0.72rem", color: "#64748b" }}>1 {r.purchaseUnit} = {r.purchaseUnitConversion} {r.unit}</div>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <span style={{ color: "#b45309", fontWeight: 700, fontSize: "0.76rem" }}>Not linked</span>
+                        )}
+                      </td>
+                      <td>
+                        ₹{r.purchaseCost} / <strong>₹{r.sellingPrice}</strong>
+                      </td>
+                      <td>
+                        <span style={{ color: "#059669", fontWeight: 600 }}>+{r.receiptToday}</span>
+                        {" / "}
+                        <span style={{ color: "#dc2626", fontWeight: 600 }}>−{r.soldToday}</span>
+                      </td>
+                      <td>
+                        <strong style={{ color: r.isLowStock ? "#dc2626" : "#0f172a" }}>
+                          {r.currentBalance} {r.unit || ""}
+                        </strong>
+                      </td>
+                      <td style={{ color: "#64748b" }}>{r.minimumStock} / {r.normalQuantity}</td>
+                      <td>
+                        <button type="button" className="kalki-button kalki-button--secondary" onClick={() => openConfig(r)} style={{ padding: "0.3rem 0.65rem", fontSize: "0.78rem", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+                          <Link2 size={13} /> {r.isLinkedToVendor ? "Edit" : "Link Vendor"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <TablePagination
+              totalItems={filteredRows.length}
+              currentPage={safePage}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={setPageSize}
+              itemLabel="items"
+            />
+          </>
         )}
       </div>
     </div>

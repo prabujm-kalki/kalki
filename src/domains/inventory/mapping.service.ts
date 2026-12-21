@@ -67,7 +67,15 @@ export async function syncPosDishesFromTMBill(params: {
     SELECT
       oi.tmbill_item_id AS "externalItemId",
       MAX(oi.title) AS "externalTitle",
-      MAX(oi.product_group_name) AS "productGroupName",
+      COALESCE(
+        (MODE() WITHIN GROUP (ORDER BY NULLIF(TRIM(oi.product_group_name), '')))
+          FILTER (
+            WHERE LOWER(TRIM(COALESCE(oi.product_group_name, ''))) NOT IN (
+              '', 'recommended', 'favourite', 'favorite', 'null', 'undefined'
+            )
+          ),
+        MODE() WITHIN GROUP (ORDER BY NULLIF(TRIM(oi.product_group_name), ''))
+      ) AS "productGroupName",
       MAX(oi.price)::text AS "lastPrice",
       MAX(o.order_date_time)::text AS "lastSeenAt",
       COALESCE(
@@ -501,8 +509,35 @@ export async function ensureDirectResaleVendorItem(params: {
 }
 
 /**
- * Resolves a sold POS line to the best matching mapping (location override -> org default;
- * externalItemId exact -> normalizedTitle exact).
+ * Pure priority scorer for matching a sold POS line against candidate mappings.
+ * Exact normalizedTitle (+20) strictly outranks externalItemId-only (+4) because
+ * TM Bill reuses item IDs across different dishes (e.g. Roti vs Tandoori 1/2,
+ * Parotta Veg Gravy vs Parotta Non Veg Gravy).
+ */
+export function scorePosMappingCandidate(
+  candidate: {
+    locationId: string | null;
+    externalItemId: string | null;
+    normalizedTitle: string;
+    stockMode: string;
+  },
+  query: {
+    locationId: string;
+    externalItemId?: string | null;
+    normalizedTitle: string;
+  },
+): number {
+  return (
+    (query.normalizedTitle && candidate.normalizedTitle === query.normalizedTitle ? 20 : 0) +
+    (candidate.locationId === query.locationId ? 10 : 0) +
+    (query.externalItemId && candidate.externalItemId === query.externalItemId ? 4 : 0) +
+    (candidate.stockMode !== "UNMAPPED" ? 1 : 0)
+  );
+}
+
+/**
+ * Resolves a sold POS line to the best matching mapping (exact normalizedTitle ->
+ * location override -> externalItemId fallback).
  */
 export async function resolvePosMappingForSale(params: {
   organizationId: string;
@@ -534,15 +569,10 @@ export async function resolvePosMappingForSale(params: {
 
   if (candidates.length === 0) return null;
 
-  // Priority: location override + externalItemId match > org default + externalItemId > location override + normTitle > org default + normTitle
-  candidates.sort((a, b) => {
-    const score = (m: typeof candidates[number]) =>
-      (m.locationId === locationId ? 10 : 0) +
-      (externalItemId && m.externalItemId === externalItemId ? 5 : 0) +
-      (norm && m.normalizedTitle === norm ? 2 : 0) +
-      (m.stockMode !== "UNMAPPED" ? 1 : 0);
-    return score(b) - score(a);
-  });
+  const query = { locationId, externalItemId, normalizedTitle: norm };
+  candidates.sort(
+    (a, b) => scorePosMappingCandidate(b, query) - scorePosMappingCandidate(a, query),
+  );
 
   return candidates[0];
 }
