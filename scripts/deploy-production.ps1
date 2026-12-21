@@ -61,7 +61,7 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-$remoteCommand = "cd $remoteAppDir && git pull origin main && rm -rf .next && tar -xzf $artifactName && rm -f $artifactName && pm2 restart kalki-web && pm2 status"
+$remoteCommand = "cd $remoteAppDir && git pull origin main && rm -rf .next && tar -xzf $artifactName && rm -f $artifactName && pm2 restart kalki-web kalki-cron && pm2 status"
 ssh -i $sshKeyPath -o BatchMode=yes -o StrictHostKeyChecking=no "${serverUser}@${serverIp}" $remoteCommand
 
 # Cleanup local artifact
