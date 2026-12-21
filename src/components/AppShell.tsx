@@ -198,9 +198,6 @@ function AppShellContent({ children }: { children: ReactNode }) {
             
             {selected && (
               <nav className="kalki-sidebar-nav">
-                <div style={{ padding: '0 1.25rem 0.5rem', fontSize: '0.75rem', textTransform: 'uppercase', color: 'rgba(255,255,255,0.5)' }}>
-                  Modules
-                </div>
                 {APP_MODULES
                   .filter(m => {
                     if (session.isOwner) return true;
