@@ -68,7 +68,7 @@ export async function syncPosDishesFromTMBill(params: {
       oi.tmbill_item_id AS "externalItemId",
       MAX(oi.title) AS "externalTitle",
       COALESCE(
-        (MODE() WITHIN GROUP (ORDER BY NULLIF(TRIM(oi.product_group_name), '')))
+        MODE() WITHIN GROUP (ORDER BY NULLIF(TRIM(oi.product_group_name), ''))
           FILTER (
             WHERE LOWER(TRIM(COALESCE(oi.product_group_name, ''))) NOT IN (
               '', 'recommended', 'favourite', 'favorite', 'null', 'undefined'
@@ -92,7 +92,7 @@ export async function syncPosDishesFromTMBill(params: {
     INNER JOIN tmbill_orders o ON o.id = oi.order_id
     WHERE o.organization_id = ${organizationId}
       ${locFilter}
-    GROUP BY oi.tmbill_item_id, LOWER(REGEXP_REPLACE(TRIM(oi.title), '\s+', ' ', 'g'))
+    GROUP BY oi.tmbill_item_id, LOWER(REGEXP_REPLACE(TRIM(oi.title), '\\s+', ' ', 'g'))
   `);
 
   const discoveredRows = Array.isArray((rowsRes as any).rows)

@@ -57,12 +57,12 @@ export async function GET(req: NextRequest) {
       .orderBy(items.nameEn),
     db.execute<{ normName: string; cnt: number; units: string }>(sql`
       SELECT
-        LOWER(REGEXP_REPLACE(TRIM(name_en), '\s+', ' ', 'g')) AS "normName",
+        LOWER(REGEXP_REPLACE(TRIM(name_en), '\\s+', ' ', 'g')) AS "normName",
         COUNT(*)::int AS cnt,
         STRING_AGG(DISTINCT unit, ', ') AS units
       FROM items
       WHERE organization_id = ${organizationId} AND is_active = true
-      GROUP BY LOWER(REGEXP_REPLACE(TRIM(name_en), '\s+', ' ', 'g'))
+      GROUP BY LOWER(REGEXP_REPLACE(TRIM(name_en), '\\s+', ' ', 'g'))
       HAVING COUNT(*) > 1
       ORDER BY cnt DESC
       LIMIT 30
