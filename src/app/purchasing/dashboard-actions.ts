@@ -1040,6 +1040,27 @@ export async function fetchPurchaseDashboardData(params?: {
       }
     }
 
+    const routineScheduleIds = Array.from(
+      new Set(
+        activeRoutineTasks
+          .map((rt) => (rt.contextData as any)?.scheduleId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    );
+    const routineScheduleLabelMap = new Map<string, string>();
+    if (routineScheduleIds.length > 0) {
+      const { purchaseSchedules } = await import("@/db/schema");
+      const schedLabels = await db
+        .select({ id: purchaseSchedules.id, displayLabel: purchaseSchedules.displayLabel })
+        .from(purchaseSchedules)
+        .where(inArray(purchaseSchedules.id, routineScheduleIds));
+      for (const s of schedLabels) {
+        if (s.displayLabel?.trim()) {
+          routineScheduleLabelMap.set(s.id, s.displayLabel.trim());
+        }
+      }
+    }
+
     for (const rt of activeRoutineTasks) {
       // Completed or cancelled routine tasks belong to the recent activity feed/history, not pending actions
       if (rt.status === "completed" || rt.status === "cancelled") {
@@ -1054,9 +1075,10 @@ export async function fetchPurchaseDashboardData(params?: {
       const isAuditorOrAssigned = rt.assignedRoleId ? userRoleIds.includes(rt.assignedRoleId) : isOwner;
 
       if (isAuditorOrAssigned) {
+        const liveScheduleLabel = ctx.scheduleId ? routineScheduleLabelMap.get(ctx.scheduleId) : undefined;
         pendingTasks.push({
           id: `routine-task-${rt.id}`,
-          title: (typeof ctx.displayLabel === "string" && ctx.displayLabel.trim()) ? ctx.displayLabel.trim() : `Daily Routine Order: ${vendorName}`,
+          title: liveScheduleLabel || (typeof ctx.displayLabel === "string" && ctx.displayLabel.trim()) || `Daily Routine Order: ${vendorName}`,
           description: `Scheduled automated order cycle started. Stock assessment pending submission.`,
           type: "ROUTINE",
           priority: rt.status === "audit_pending" ? "HIGH" : "NORMAL",

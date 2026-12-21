@@ -294,8 +294,30 @@ export async function fetchEmployeePersonalPulse(params?: {
       return true;
     });
 
+    const taskScheduleIds = Array.from(
+      new Set(
+        filteredTaskRows
+          .map(({ instance }) => (instance.contextData as any)?.scheduleId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    );
+    const scheduleLabelMap = new Map<string, string>();
+    if (taskScheduleIds.length > 0) {
+      const { purchaseSchedules } = await import("@/db/schema");
+      const schedLabels = await db
+        .select({ id: purchaseSchedules.id, displayLabel: purchaseSchedules.displayLabel })
+        .from(purchaseSchedules)
+        .where(inArray(purchaseSchedules.id, taskScheduleIds));
+      for (const s of schedLabels) {
+        if (s.displayLabel?.trim()) {
+          scheduleLabelMap.set(s.id, s.displayLabel.trim());
+        }
+      }
+    }
+
     const assignedTasks = filteredTaskRows.map(({ instance, definition }) => {
       const ctx: any = instance.contextData || {};
+      const liveScheduleLabel = ctx.scheduleId ? scheduleLabelMap.get(ctx.scheduleId) : undefined;
       const dueTime = instance.dueAt ? new Date(instance.dueAt).getTime() : null;
       const scheduledDateStr: string | undefined = ctx.scheduledDate;
       const isPastScheduledDate = Boolean(scheduledDateStr && scheduledDateStr < istDateStr);
@@ -347,7 +369,7 @@ export async function fetchEmployeePersonalPulse(params?: {
 
       return {
         id: instance.id,
-        title: (typeof ctx.displayLabel === "string" && ctx.displayLabel.trim()) ? ctx.displayLabel.trim() : (ctx.title || definition?.title || "Task"),
+        title: liveScheduleLabel || (typeof ctx.displayLabel === "string" && ctx.displayLabel.trim()) || ctx.title || definition?.title || "Task",
         priority: (definition?.priority ? priorityMap[definition.priority] : undefined) || "NORMAL",
         status: (instance.status === "completed"
           ? "COMPLETED"

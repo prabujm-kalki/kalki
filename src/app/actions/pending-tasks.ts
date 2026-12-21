@@ -631,6 +631,27 @@ export async function fetchGlobalPendingTasks(params?: {
       .orderBy(desc(taskInstances.dueAt))
       .limit(10);
 
+    const routineScheduleIds = Array.from(
+      new Set(
+        activeRoutineTasks
+          .map(({ instance }) => (instance.contextData as any)?.scheduleId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    );
+    const routineScheduleLabelMap = new Map<string, string>();
+    if (routineScheduleIds.length > 0) {
+      const { purchaseSchedules } = await import("@/db/schema");
+      const schedLabels = await db
+        .select({ id: purchaseSchedules.id, displayLabel: purchaseSchedules.displayLabel })
+        .from(purchaseSchedules)
+        .where(inArray(purchaseSchedules.id, routineScheduleIds));
+      for (const s of schedLabels) {
+        if (s.displayLabel?.trim()) {
+          routineScheduleLabelMap.set(s.id, s.displayLabel.trim());
+        }
+      }
+    }
+
     for (const { instance, definition } of activeRoutineTasks) {
       const ctx: any = instance.contextData || {};
       if (locationId && locationId !== "ALL" && ctx.locationId && ctx.locationId !== locationId) {
@@ -658,11 +679,12 @@ export async function fetchGlobalPendingTasks(params?: {
         }
       }
 
-      const taskTitle = (typeof ctx.displayLabel === "string" && ctx.displayLabel.trim())
-        ? ctx.displayLabel.trim()
-        : ctx.vendorName
+      const liveScheduleLabel = ctx.scheduleId ? routineScheduleLabelMap.get(ctx.scheduleId) : undefined;
+      const taskTitle = liveScheduleLabel
+        || (typeof ctx.displayLabel === "string" && ctx.displayLabel.trim())
+        || (ctx.vendorName
           ? `Stock Assessment: ${ctx.vendorName}`
-          : (ctx.title || definition.title || "Routine Task");
+          : (ctx.title || definition.title || "Routine Task"));
       
       // Format time strictly in Asia/Kolkata (IST) so user sees actual scheduled/due time in their local timezone
       const dueStr = instance.dueAt 
