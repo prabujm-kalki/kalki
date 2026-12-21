@@ -282,6 +282,15 @@ export async function fetchEmployeePersonalPulse(params?: {
       if (instance.status === "completed") {
         return instance.completedAt ? new Date(instance.completedAt) >= startOfTodayIST : false;
       }
+      if (instance.status === "audit_pending") {
+        // Once escalated to audit_pending, only show to the current assigned user/role (auditor/manager),
+        // not the original initialRoleId team who cannot clear an audit_pending task.
+        const isDirectAssignee = instance.assignedUserId === session.user.id;
+        const isAssignedRole = Boolean(
+          instance.assignedRoleId && expandedRoleIds.includes(instance.assignedRoleId)
+        );
+        return isDirectAssignee || isAssignedRole;
+      }
       return true;
     });
 
