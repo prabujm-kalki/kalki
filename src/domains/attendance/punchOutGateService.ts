@@ -7,9 +7,11 @@ import {
   dayCloseRecords,
   employeeRoleAssignments,
   businessRoles,
+  purchaseOrders,
 } from "@/db/schema";
-import { eq, and, inArray, sql, gte, lt } from "drizzle-orm";
+import { eq, ne, or, and, inArray, sql, gte, lt } from "drizzle-orm";
 import { getEodDispatchStatus } from "../../lib/eod-dispatch";
+import { getEodGateAssignments } from "./eodGateAssignments";
 
 export type BlockingTaskSummary = {
   id: string;
@@ -83,7 +85,7 @@ export function evaluatePunchOutGate(
   const blockingTasks: BlockingTaskSummary[] = [];
 
   for (const task of tasks) {
-    if (task.status !== "pending" && task.status !== "in_progress") {
+    if (task.status !== "pending" && task.status !== "in_progress" && task.status !== "overdue") {
       continue;
     }
     const ctx = task.contextData || {};
@@ -218,7 +220,7 @@ export async function checkPunchOutEligibility(params: {
     .where(
       and(
         eq(taskInstances.organizationId, organizationId),
-        inArray(taskInstances.status, ["pending", "in_progress"]),
+        inArray(taskInstances.status, ["pending", "in_progress", "overdue"]),
         sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
         sql`${taskInstances.contextData}->>'blocksPunchOut' = 'true'`
       )
@@ -244,6 +246,133 @@ export async function checkPunchOutEligibility(params: {
     })),
     { disabledTaskTypes }
   );
+
+  // Persistent per-location EOD Gate Assignments (survives across days even after yesterday's task completed)
+  const persistentAssignments = await getEodGateAssignments(organizationId, locationId);
+  const todayStr = getTodayIstDateString();
+  const startOfTodayIst = new Date(`${todayStr}T00:00:00+05:30`);
+  const extraBlockingTasks: BlockingTaskSummary[] = [];
+
+  if (
+    gateConfig.eod_closing_stock &&
+    persistentAssignments.eod_closing_stock?.employeeId === emp.id &&
+    !taskGateResult.blockingTasks.some((b) => b.taskType === "eod_closing_stock")
+  ) {
+    const [doneStockToday] = await db
+      .select({ id: taskInstances.id })
+      .from(taskInstances)
+      .where(
+        and(
+          eq(taskInstances.organizationId, organizationId),
+          eq(taskInstances.status, "completed"),
+          gte(taskInstances.completedAt, startOfTodayIst),
+          sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
+          or(
+            sql`${taskInstances.contextData}->>'taskType' = 'eod_closing_stock'`,
+            sql`${taskInstances.completionData}->>'type' = 'eod_closing_stock'`
+          )!
+        )
+      )
+      .limit(1);
+
+    if (!doneStockToday) {
+      extraBlockingTasks.push({
+        id: "persistent_eod_closing_stock",
+        title: TASK_TYPE_LABELS.eod_closing_stock,
+        taskType: "eod_closing_stock",
+        status: "pending",
+      });
+    }
+  }
+
+  if (
+    gateConfig.po_placed &&
+    persistentAssignments.po_placed?.employeeId === emp.id &&
+    !taskGateResult.blockingTasks.some((b) => b.taskType === "po_placed")
+  ) {
+    const [donePoTaskToday] = await db
+      .select({ id: taskInstances.id })
+      .from(taskInstances)
+      .where(
+        and(
+          eq(taskInstances.organizationId, organizationId),
+          eq(taskInstances.status, "completed"),
+          gte(taskInstances.completedAt, startOfTodayIst),
+          sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
+          or(
+            sql`${taskInstances.contextData}->>'taskType' = 'po_placed'`,
+            sql`${taskInstances.completionData}->>'type' = 'po_placed'`
+          )!
+        )
+      )
+      .limit(1);
+
+    const [poCreatedToday] = donePoTaskToday
+      ? [donePoTaskToday]
+      : await db
+          .select({ id: purchaseOrders.id })
+          .from(purchaseOrders)
+          .where(
+            and(
+              eq(purchaseOrders.organizationId, organizationId),
+              eq(purchaseOrders.locationId, locationId),
+              gte(purchaseOrders.createdAt, startOfTodayIst),
+              ne(purchaseOrders.status, "cancelled"),
+              ne(purchaseOrders.status, "draft")
+            )
+          )
+          .limit(1);
+
+    if (!poCreatedToday) {
+      extraBlockingTasks.push({
+        id: "persistent_po_placed",
+        title: TASK_TYPE_LABELS.po_placed,
+        taskType: "po_placed",
+        status: "pending",
+      });
+    }
+  }
+
+  if (
+    gateConfig.supervisor_cash_flow &&
+    persistentAssignments.supervisor_cash_flow?.employeeId === emp.id &&
+    !taskGateResult.blockingTasks.some((b) => b.taskType === "supervisor_cash_flow")
+  ) {
+    const [closedCashToday] = await db
+      .select({ id: dayCloseRecords.id })
+      .from(dayCloseRecords)
+      .where(
+        and(
+          eq(dayCloseRecords.organizationId, organizationId),
+          eq(dayCloseRecords.locationId, locationId),
+          eq(dayCloseRecords.date, todayStr),
+          eq(dayCloseRecords.status, "CLOSED")
+        )
+      )
+      .limit(1);
+
+    if (!closedCashToday) {
+      extraBlockingTasks.push({
+        id: "persistent_supervisor_cash_flow",
+        title: TASK_TYPE_LABELS.supervisor_cash_flow,
+        taskType: "supervisor_cash_flow",
+        status: "pending",
+      });
+    }
+  }
+
+  const combinedBlockingTasks = [
+    ...taskGateResult.blockingTasks,
+    ...extraBlockingTasks,
+  ];
+  const mergedTaskGateResult: PunchOutEligibilityResult =
+    combinedBlockingTasks.length > 0
+      ? {
+          allowed: false,
+          reason: `Punch-out blocked: Please complete your pending mandatory task(s) first: ${combinedBlockingTasks.map((t) => t.title).join(", ")}`,
+          blockingTasks: combinedBlockingTasks,
+        }
+      : { allowed: true, blockingTasks: [] };
 
   // Cashier EOD Sale Close + WhatsApp PDF & Excel Gate
   if (gateConfig.cashier_eod_sale) {
@@ -300,7 +429,7 @@ export async function checkPunchOutEligibility(params: {
           allowed: false,
           reason: cashierGate.reason,
           blockingTasks: [
-            ...taskGateResult.blockingTasks,
+            ...mergedTaskGateResult.blockingTasks,
             cashierGate.blockingTask,
           ],
         };
@@ -308,7 +437,7 @@ export async function checkPunchOutEligibility(params: {
     }
   }
 
-  return taskGateResult;
+  return mergedTaskGateResult;
 }
 
 export type PunchInEligibilityResult = {

@@ -50,9 +50,26 @@ export async function submitEodClosingStock(params: {
   const suggestedItems = computeSuggestedPoFromClosingStock(entries);
 
   return await db.transaction(async (tx) => {
-    // 1. Complete the staff EOD Closing Stock task if taskId is provided
+    // 1. Complete the staff EOD Closing Stock task (by taskId, or any pending eod_closing_stock task at location)
     let completedTaskId: string | null = null;
-    if (taskId) {
+    let targetTaskId = taskId;
+    if (!targetTaskId) {
+      const [pendingEodTask] = await tx
+        .select({ id: taskInstances.id })
+        .from(taskInstances)
+        .where(
+          and(
+            eq(taskInstances.organizationId, organizationId),
+            inArray(taskInstances.status, ["pending", "in_progress"]),
+            sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
+            sql`${taskInstances.contextData}->>'taskType' = 'eod_closing_stock'`
+          )
+        )
+        .limit(1);
+      if (pendingEodTask) targetTaskId = pendingEodTask.id;
+    }
+
+    if (targetTaskId) {
       const [updated] = await tx
         .update(taskInstances)
         .set({
@@ -67,7 +84,7 @@ export async function submitEodClosingStock(params: {
         })
         .where(
           and(
-            eq(taskInstances.id, taskId),
+            eq(taskInstances.id, targetTaskId),
             eq(taskInstances.organizationId, organizationId)
           )
         )

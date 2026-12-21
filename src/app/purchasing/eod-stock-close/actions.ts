@@ -19,6 +19,11 @@ import {
   submitEodClosingStock,
   type ClosingStockEntry,
 } from "@/domains/purchasing/eodClosingStockService";
+import {
+  getEodGateAssignments,
+  upsertEodGateAssignment,
+  type EodGateTaskType,
+} from "@/domains/attendance/eodGateAssignments";
 
 /**
  * Dynamically resolves the review/approval role for purchasing workflows:
@@ -340,11 +345,18 @@ export async function fetchEodStockCloseData(params: {
     }
   }
 
+  const savedGateMap = await getEodGateAssignments(organizationId, locationId);
+
   return {
     scheduleGroups,
     scheduleDriven: activeSchedules.length > 0,
     dueScheduleCount: dueSchedules.length,
     employees: locEmployees,
+    savedAssignments: {
+      eod_closing_stock: savedGateMap.eod_closing_stock?.employeeId || null,
+      po_placed: savedGateMap.po_placed?.employeeId || null,
+      supervisor_cash_flow: savedGateMap.supervisor_cash_flow?.employeeId || null,
+    },
     activeTask: activeTask
       ? {
           id: activeTask.id,
@@ -375,7 +387,7 @@ export async function assignEodStockClosePerson(params: {
   locationId: string;
   employeeId: string;
   userId: string | null;
-  taskType?: "eod_closing_stock" | "po_placed";
+  taskType?: EodGateTaskType;
 }) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) {
@@ -387,12 +399,26 @@ export async function assignEodStockClosePerson(params: {
     if (!userId) {
       return { success: false as const, error: "Selected employee does not have a linked user account." };
     }
-  const taskType = params.taskType || "eod_closing_stock";
-  const title = taskType === "po_placed" ? "Purchase Order Placed" : "EOD Closing Stock";
-  const actionUrl =
-    taskType === "po_placed"
-      ? "/purchasing/purchase-orders/create"
-      : "/purchasing/eod-stock-close";
+    const taskType: EodGateTaskType = params.taskType || "eod_closing_stock";
+
+    // Persist assignment across days so it never resets to Unassigned tomorrow
+    await upsertEodGateAssignment({
+      organizationId,
+      locationId,
+      taskType,
+      employeeId,
+      userId,
+    });
+
+    if (taskType === "supervisor_cash_flow") {
+      return { success: true as const, taskId: null };
+    }
+
+    const title = taskType === "po_placed" ? "Purchase Order Placed" : "EOD Closing Stock";
+    const actionUrl =
+      taskType === "po_placed"
+        ? "/purchasing/purchase-orders/create"
+        : "/purchasing/eod-stock-close";
 
   // Check if a pending/in_progress task already exists for this location & type
   const existing = await db
