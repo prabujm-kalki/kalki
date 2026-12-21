@@ -1110,6 +1110,22 @@ export async function recordSelfiePunch(payload: {
   }
 }
 
+export async function getPunchOutEligibilityAction(
+  employeeId: string,
+  organizationId: string,
+  locationId: string
+) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("Unauthorized");
+
+  const { checkPunchOutEligibility } = await import("./punchOutGateService");
+  return checkPunchOutEligibility({
+    organizationId,
+    locationId,
+    employeeId,
+  });
+}
+
 export async function getDailyPunchState(employeeId: string, organizationId: string, locationId: string) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) throw new Error("Unauthorized");

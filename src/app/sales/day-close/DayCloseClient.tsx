@@ -24,7 +24,9 @@ import {
   ExternalLink,
   Eye,
   Printer,
-  MessageSquare
+  MessageSquare,
+  FileSpreadsheet,
+  FileText
 } from "lucide-react";
 
 const STANDARD_DENOMINATIONS = [
@@ -104,16 +106,44 @@ export function DayCloseClient() {
   const [ownerPhone, setOwnerPhone] = useState("");
   const [sendingWhatsapp, setSendingWhatsapp] = useState(false);
   const [whatsappStatus, setWhatsappStatus] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
+  const [eodDispatchStatus, setEodDispatchStatus] = useState<{
+    pdfSent: boolean;
+    excelSent: boolean;
+    ownerPhone: string | null;
+  } | null>(null);
 
   useEffect(() => {
     if (!selected?.organizationId) return;
-    fetch(`/api/sales/eod/send-whatsapp?organizationId=${encodeURIComponent(selected.organizationId)}`)
+    const params = new URLSearchParams({
+      organizationId: selected.organizationId,
+      ...(selected.locationId ? { locationId: selected.locationId } : {}),
+      ...(date ? { date } : {}),
+    });
+    fetch(`/api/sales/eod/send-whatsapp?${params.toString()}`)
       .then((r) => r.json())
       .then((d) => {
         if (d?.ownerPhone) setOwnerPhone(d.ownerPhone);
+        if (d?.dispatchStatus) setEodDispatchStatus(d.dispatchStatus);
       })
       .catch(() => {});
-  }, [selected?.organizationId]);
+  }, [selected?.organizationId, selected?.locationId, date]);
+
+  const downloadBase64File = (base64: string, filename: string, mimeType: string) => {
+    const byteChars = atob(base64);
+    const byteNumbers = new Array(byteChars.length);
+    for (let i = 0; i < byteChars.length; i++) {
+      byteNumbers[i] = byteChars.charCodeAt(i);
+    }
+    const blob = new Blob([new Uint8Array(byteNumbers)], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
 
   const handleSendWhatsappReport = async () => {
     if (!selected || !ownerPhone.trim()) {
@@ -125,26 +155,49 @@ export function DayCloseClient() {
     setWhatsappStatus(null);
 
     try {
-      const denominations = Object.entries(counts)
-        .filter(([_, count]) => count > 0)
-        .map(([den, count]) => ({
-          denomination: parseInt(den, 10),
-          count,
-        }));
+      const closedRec = (contextData as any)?.closedRecord;
+      const existingDenoms = (contextData as any)?.existingDenominations;
+      const denominations =
+        Array.isArray(existingDenoms) && existingDenoms.length > 0 && !result
+          ? existingDenoms
+          : Object.entries(counts)
+              .filter(([_, count]) => count > 0)
+              .map(([den, count]) => ({
+                denomination: parseInt(den, 10),
+                count,
+              }));
 
-      const computedCash = denominations.reduce((sum, d) => sum + d.denomination * d.count, 0);
-      const summary = result || {
-        openingCash: contextData?.openingCash || 0,
-        actualDeclaredCash: computedCash,
-        declaredUpi: parsedUpi,
-        cashExpenses: contextData?.cashExpenses || 0,
-        upiExpenses: contextData?.upiExpenses || 0,
-        netCalculatedSales,
-        totalSystemSales: contextData?.systemSales?.total || 0,
-        cashVariance: 0,
-        upiVariance: 0,
-        overallVariance: netCalculatedSales - (contextData?.systemSales?.total || 0),
-      };
+      const computedCash = denominations.reduce(
+        (sum: number, d: { denomination: number; count: number }) => sum + d.denomination * d.count,
+        0
+      );
+      const summary =
+        result ||
+        (closedRec
+          ? {
+              openingCash: Number(closedRec.openingCashBalance || 0),
+              actualDeclaredCash: Number(closedRec.closingCashInHand || 0),
+              declaredUpi: Number(closedRec.declaredUpiAmount || 0),
+              cashExpenses: Number(closedRec.cashExpenses || 0),
+              upiExpenses: Number(closedRec.upiExpenses || 0),
+              netCalculatedSales: Number(closedRec.netCalculatedSales || 0),
+              totalSystemSales: Number(closedRec.systemSales || 0),
+              cashVariance: 0,
+              upiVariance: 0,
+              overallVariance: Number(closedRec.overallVariance || 0),
+            }
+          : {
+              openingCash: contextData?.openingCash || 0,
+              actualDeclaredCash: computedCash,
+              declaredUpi: parsedUpi,
+              cashExpenses: contextData?.cashExpenses || 0,
+              upiExpenses: contextData?.upiExpenses || 0,
+              netCalculatedSales,
+              totalSystemSales: contextData?.systemSales?.total || 0,
+              cashVariance: 0,
+              upiVariance: 0,
+              overallVariance: netCalculatedSales - (contextData?.systemSales?.total || 0),
+            });
 
       const res = await fetch("/api/sales/eod/send-whatsapp", {
         method: "POST",
@@ -152,6 +205,7 @@ export function DayCloseClient() {
         body: JSON.stringify({
           organizationId: selected.organizationId,
           organizationName: selected.organizationName || "Kalki BOS",
+          locationId: selected.locationId,
           locationName: selected.locationName || "Main Location",
           date,
           ownerPhone: ownerPhone.trim(),
@@ -162,34 +216,44 @@ export function DayCloseClient() {
 
       const data = await res.json();
       if (data.success && data.mode === "API_AUTOMATED") {
-        setWhatsappStatus({ type: "success", text: "EOD PDF report sent to owner via WhatsApp!" });
+        setEodDispatchStatus({
+          pdfSent: true,
+          excelSent: true,
+          ownerPhone: ownerPhone.trim(),
+        });
+        setWhatsappStatus({
+          type: "success",
+          text: "EOD PDF & Excel reports sent to owner via WhatsApp! Cashier punch-out is now enabled.",
+        });
       } else if (data.mode === "FALLBACK_DOWNLOAD" && data.pdfBase64) {
-        // Download PDF locally and open WhatsApp Web link
-        const byteChars = atob(data.pdfBase64);
-        const byteNumbers = new Array(byteChars.length);
-        for (let i = 0; i < byteChars.length; i++) {
-          byteNumbers[i] = byteChars.charCodeAt(i);
+        downloadBase64File(
+          data.pdfBase64,
+          data.filename || `EOD-Report-${date}.pdf`,
+          "application/pdf"
+        );
+        if (data.excelBase64) {
+          downloadBase64File(
+            data.excelBase64,
+            data.excelFilename || `EOD-Report-${date}.xlsx`,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          );
         }
-        const blob = new Blob([new Uint8Array(byteNumbers)], { type: "application/pdf" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = data.filename || `EOD-Report-${date}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
 
         const cleanPhone = ownerPhone.replace(/[^0-9]/g, "");
         const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
         const msg = `EOD Report for ${selected.locationName || "Location"} (${date}) - Net Sales: ${formatINR(
           Number(summary.netCalculatedSales || 0)
-        )}. PDF attached.`;
+        )}. EOD PDF & Excel attached.`;
         window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`, "_blank");
 
+        setEodDispatchStatus({
+          pdfSent: true,
+          excelSent: true,
+          ownerPhone: ownerPhone.trim(),
+        });
         setWhatsappStatus({
           type: "info",
-          text: "PDF downloaded & WhatsApp opened. Attach the downloaded PDF to send (configure Meta WhatsApp API in Settings for 1-click auto-send).",
+          text: "PDF & Excel downloaded and WhatsApp opened. Attach both downloaded files to send to the owner. Cashier punch-out is now enabled.",
         });
       } else {
         setWhatsappStatus({ type: "error", text: data.error || "Failed to send WhatsApp report." });
@@ -343,7 +407,8 @@ export function DayCloseClient() {
 
     if (res.success) {
       setResult(res.data);
-      setStep("INPUT");
+      setStep("ENTRY");
+      setWhatsappStatus(null);
       setShowWhatsappModal(true);
     } else {
       setError(res.error || "Failed to close the day.");
@@ -355,6 +420,174 @@ export function DayCloseClient() {
   if (!selected) {
     return <div className="p-8 text-center">Please select a location from the sidebar.</div>;
   }
+
+  const safeLocName = (selected.locationName || "Main_Location").replace(/[^a-zA-Z0-9_-]/g, "_");
+  const isEodDispatched = Boolean(eodDispatchStatus?.pdfSent && eodDispatchStatus?.excelSent);
+
+  const whatsappModalNode = showWhatsappModal ? (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        backgroundColor: "rgba(15, 23, 42, 0.55)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        zIndex: 1000,
+        padding: "1rem",
+      }}
+    >
+      <div
+        className="card"
+        style={{
+          width: "100%",
+          maxWidth: "480px",
+          padding: "1.5rem",
+          background: "#ffffff",
+          borderRadius: "14px",
+          boxShadow: "0 20px 25px -5px rgba(0,0,0,0.15)",
+          textAlign: "left",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", marginBottom: "0.75rem" }}>
+          <div
+            style={{
+              width: "36px",
+              height: "36px",
+              borderRadius: "10px",
+              background: "#dcfce7",
+              color: "#15803d",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <MessageSquare size={20} />
+          </div>
+          <h3 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 700, color: "#0f172a" }}>
+            Send EOD Report to Owner (WhatsApp)
+          </h3>
+        </div>
+
+        <p style={{ margin: "0 0 0.85rem 0", fontSize: "0.9rem", color: "#475569", lineHeight: 1.5 }}>
+          Send the closed EOD report in <strong>PDF &amp; Excel</strong> formats to the owner via WhatsApp. Sending both reports is required before the cashier can punch out.
+        </p>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginBottom: "1rem" }}>
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "0.35rem 0.65rem",
+              borderRadius: "6px",
+              background: "#fef2f2",
+              border: "1px solid #fecaca",
+              color: "#991b1b",
+              fontSize: "0.78rem",
+              fontWeight: 600,
+            }}
+          >
+            <FileText size={14} />
+            EOD-Report-{safeLocName}-{date}.pdf
+          </span>
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "0.35rem 0.65rem",
+              borderRadius: "6px",
+              background: "#f0fdf4",
+              border: "1px solid #bbf7d0",
+              color: "#166534",
+              fontSize: "0.78rem",
+              fontWeight: 600,
+            }}
+          >
+            <FileSpreadsheet size={14} />
+            EOD-Report-{safeLocName}-{date}.xlsx
+          </span>
+        </div>
+
+        <div style={{ marginBottom: "1rem" }}>
+          <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "#334155", marginBottom: "0.35rem" }}>
+            Owner WhatsApp Number (with country code or 10-digit)
+          </label>
+          <input
+            type="tel"
+            value={ownerPhone}
+            onChange={(e) => setOwnerPhone(e.target.value)}
+            placeholder="e.g. 9876543210 or 919876543210"
+            style={{
+              width: "100%",
+              padding: "0.6rem 0.75rem",
+              borderRadius: "8px",
+              border: "1px solid #cbd5e1",
+              fontSize: "0.95rem",
+              outline: "none",
+            }}
+          />
+        </div>
+
+        {whatsappStatus && (
+          <div
+            style={{
+              padding: "0.65rem 0.85rem",
+              borderRadius: "8px",
+              marginBottom: "1rem",
+              fontSize: "0.85rem",
+              background:
+                whatsappStatus.type === "success"
+                  ? "#dcfce7"
+                  : whatsappStatus.type === "info"
+                  ? "#eff6ff"
+                  : "#fee2e2",
+              color:
+                whatsappStatus.type === "success"
+                  ? "#166534"
+                  : whatsappStatus.type === "info"
+                  ? "#1e40af"
+                  : "#991b1b",
+            }}
+          >
+            {whatsappStatus.text}
+          </div>
+        )}
+
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem" }}>
+          <button
+            type="button"
+            onClick={() => {
+              setShowWhatsappModal(false);
+              setWhatsappStatus(null);
+            }}
+            className="kalki-button kalki-button--secondary"
+            style={{ padding: "0.55rem 1rem" }}
+          >
+            Close
+          </button>
+          <button
+            type="button"
+            onClick={handleSendWhatsappReport}
+            disabled={sendingWhatsapp}
+            className="kalki-button kalki-button--primary"
+            style={{
+              padding: "0.55rem 1.25rem",
+              background: "#16a34a",
+              borderColor: "#16a34a",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+            }}
+          >
+            {sendingWhatsapp ? <Loader2 size={16} className="animate-spin" /> : <MessageSquare size={16} />}
+            {sendingWhatsapp ? "Sending PDF & Excel..." : "Send PDF & Excel"}
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
 
   // Preview Step View
   if (step === "PREVIEW") {
@@ -696,26 +929,6 @@ export function DayCloseClient() {
 
             <button
               type="button"
-              onClick={() => setShowWhatsappModal(true)}
-              className="kalki-button kalki-button--secondary"
-              style={{
-                height: "44px",
-                padding: "0 18px",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-                background: "#dcfce7",
-                color: "#15803d",
-                borderColor: "#86efac",
-                fontWeight: 600,
-              }}
-            >
-              <MessageSquare size={16} />
-              Send EOD to Owner (WhatsApp)
-            </button>
-
-            <button
-              type="button"
               onClick={handleSubmit}
               disabled={loading || contextData?.isClosed || (!isBalanced && !varianceReason)}
               className="kalki-button kalki-button--primary"
@@ -836,9 +1049,76 @@ export function DayCloseClient() {
           </div>
         </div>
 
-        <button className="kalki-button kalki-button--secondary" onClick={() => window.location.reload()}>
-          Done / Close Another Day
-        </button>
+        {/* EOD Owner WhatsApp Dispatch Status Banner */}
+        <div
+          style={{
+            padding: "0.9rem 1.1rem",
+            borderRadius: "8px",
+            marginBottom: "1.5rem",
+            textAlign: "left",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "0.75rem",
+            border: isEodDispatched ? "1px solid #86efac" : "1px solid #fcd34d",
+            background: isEodDispatched ? "#f0fdf4" : "#fffbeb",
+            color: isEodDispatched ? "#166534" : "#92400e",
+          }}
+        >
+          <div style={{ fontSize: "0.875rem", fontWeight: 500 }}>
+            {isEodDispatched ? (
+              <>
+                <strong>✓ EOD PDF &amp; Excel sent to Owner</strong>
+                {eodDispatchStatus?.ownerPhone ? ` (${eodDispatchStatus.ownerPhone})` : ""}. Cashier punch-out is now enabled.
+              </>
+            ) : (
+              <>
+                <strong>Action Required:</strong> Send the EOD close <strong>PDF &amp; Excel</strong> reports to the owner via WhatsApp to enable cashier punch-out.
+              </>
+            )}
+          </div>
+        </div>
+
+        <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => {
+              setWhatsappStatus(null);
+              setShowWhatsappModal(true);
+            }}
+            className="kalki-button kalki-button--primary"
+            style={{
+              height: "42px",
+              padding: "0 20px",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              background: "#16a34a",
+              borderColor: "#16a34a",
+              fontWeight: 600,
+            }}
+          >
+            <MessageSquare size={16} />
+            {isEodDispatched ? "Re-send EOD to Owner (WhatsApp)" : "Send EOD to Owner (WhatsApp)"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="kalki-button kalki-button--secondary"
+            style={{ height: "42px", padding: "0 18px", display: "inline-flex", alignItems: "center", gap: "8px" }}
+          >
+            <Printer size={16} />
+            Print / Export EOD Summary
+          </button>
+
+          <button className="kalki-button kalki-button--secondary" style={{ height: "42px" }} onClick={() => window.location.reload()}>
+            Done / Close Another Day
+          </button>
+        </div>
+
+        {whatsappModalNode}
       </div>
     );
   }
@@ -881,9 +1161,25 @@ export function DayCloseClient() {
             <div style={{ marginTop: "1rem", padding: "12px 14px", background: "#fef3c7", border: "1px solid #fde68a", borderRadius: "8px", color: "#92400e", fontSize: "0.85rem", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 <Lock size={16} />
-                <span><strong>Notice:</strong> This date has already been closed and locked in the General Ledger.</span>
+                <span>
+                  <strong>Notice:</strong> This date has already been closed and locked in the General Ledger.
+                  {isEodDispatched ? " (EOD PDF & Excel sent to Owner ✓)" : " (EOD PDF & Excel not yet sent to Owner)"}
+                </span>
               </div>
-              {session?.isOwner && (
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWhatsappStatus(null);
+                    setShowWhatsappModal(true);
+                  }}
+                  className="kalki-button"
+                  style={{ height: "30px", padding: "4px 10px", fontSize: "12px", background: "#16a34a", color: "white", border: "none", display: "inline-flex", alignItems: "center", gap: "6px" }}
+                >
+                  <MessageSquare size={12} />
+                  {isEodDispatched ? "Re-send EOD to Owner (WhatsApp)" : "Send EOD to Owner (WhatsApp)"}
+                </button>
+                {session?.isOwner && (
                 <button
                   type="button"
                   onClick={async () => {
@@ -923,6 +1219,7 @@ export function DayCloseClient() {
                   Super User: Re-open Date & Edit
                 </button>
               )}
+              </div>
             </div>
           )}
         </div>
@@ -1353,132 +1650,7 @@ export function DayCloseClient() {
         );
       })()}
 
-      {showWhatsappModal && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "rgba(15, 23, 42, 0.55)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1000,
-            padding: "1rem",
-          }}
-        >
-          <div
-            className="card"
-            style={{
-              width: "100%",
-              maxWidth: "460px",
-              padding: "1.5rem",
-              background: "#ffffff",
-              borderRadius: "14px",
-              boxShadow: "0 20px 25px -5px rgba(0,0,0,0.15)",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", marginBottom: "0.75rem" }}>
-              <div
-                style={{
-                  width: "36px",
-                  height: "36px",
-                  borderRadius: "10px",
-                  background: "#dcfce7",
-                  color: "#15803d",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <MessageSquare size={20} />
-              </div>
-              <h3 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 700, color: "#0f172a" }}>
-                Send EOD Report to Owner?
-              </h3>
-            </div>
-
-            <p style={{ margin: "0 0 1rem 0", fontSize: "0.9rem", color: "#475569", lineHeight: 1.5 }}>
-              Do you want to send the EOD report as a PDF to the owner in WhatsApp?
-            </p>
-
-            <div style={{ marginBottom: "1rem" }}>
-              <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "#334155", marginBottom: "0.35rem" }}>
-                Owner WhatsApp Number (with country code or 10-digit)
-              </label>
-              <input
-                type="tel"
-                value={ownerPhone}
-                onChange={(e) => setOwnerPhone(e.target.value)}
-                placeholder="e.g. 9876543210 or 919876543210"
-                style={{
-                  width: "100%",
-                  padding: "0.6rem 0.75rem",
-                  borderRadius: "8px",
-                  border: "1px solid #cbd5e1",
-                  fontSize: "0.95rem",
-                  outline: "none",
-                }}
-              />
-            </div>
-
-            {whatsappStatus && (
-              <div
-                style={{
-                  padding: "0.65rem 0.85rem",
-                  borderRadius: "8px",
-                  marginBottom: "1rem",
-                  fontSize: "0.85rem",
-                  background:
-                    whatsappStatus.type === "success"
-                      ? "#dcfce7"
-                      : whatsappStatus.type === "info"
-                      ? "#eff6ff"
-                      : "#fee2e2",
-                  color:
-                    whatsappStatus.type === "success"
-                      ? "#166534"
-                      : whatsappStatus.type === "info"
-                      ? "#1e40af"
-                      : "#991b1b",
-                }}
-              >
-                {whatsappStatus.text}
-              </div>
-            )}
-
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem" }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowWhatsappModal(false);
-                  setWhatsappStatus(null);
-                }}
-                className="kalki-button kalki-button--secondary"
-                style={{ padding: "0.55rem 1rem" }}
-              >
-                No, Close
-              </button>
-              <button
-                type="button"
-                onClick={handleSendWhatsappReport}
-                disabled={sendingWhatsapp}
-                className="kalki-button kalki-button--primary"
-                style={{
-                  padding: "0.55rem 1.25rem",
-                  background: "#16a34a",
-                  borderColor: "#16a34a",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "6px",
-                }}
-              >
-                {sendingWhatsapp ? <Loader2 size={16} className="animate-spin" /> : <MessageSquare size={16} />}
-                {sendingWhatsapp ? "Sending PDF..." : "Yes, Send PDF"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {whatsappModalNode}
     </div>
   );
 }

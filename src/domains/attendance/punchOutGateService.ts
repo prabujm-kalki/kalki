@@ -4,8 +4,12 @@ import {
   taskInstances,
   rawBiometricPunches,
   attendanceRegularizationRequests,
+  dayCloseRecords,
+  employeeRoleAssignments,
+  businessRoles,
 } from "@/db/schema";
 import { eq, and, inArray, sql, gte, lt } from "drizzle-orm";
+import { getEodDispatchStatus } from "../../lib/eod-dispatch";
 
 export type BlockingTaskSummary = {
   id: string;
@@ -121,9 +125,62 @@ export function evaluatePunchOutGate(
 }
 
 /**
+ * Pure evaluator for the Cashier EOD Sale Close + WhatsApp PDF/Excel dispatch gate.
+ */
+export function evaluateCashierEodGate(params: {
+  isCashier: boolean;
+  gateEnabled: boolean;
+  isDayClosed: boolean;
+  pdfSent: boolean;
+  excelSent: boolean;
+}): { blockingTask: BlockingTaskSummary; reason: string } | null {
+  if (!params.isCashier || !params.gateEnabled) {
+    return null;
+  }
+
+  if (!params.isDayClosed) {
+    return {
+      blockingTask: {
+        id: "cashier_eod_sale",
+        title: "Cashier EOD Sale Close",
+        taskType: "cashier_eod_sale",
+        status: "pending",
+      },
+      reason:
+        "Punch-out blocked: Complete Cashier EOD Day Close and send both EOD PDF & Excel reports to the owner via WhatsApp first.",
+    };
+  }
+
+  if (!params.pdfSent || !params.excelSent) {
+    return {
+      blockingTask: {
+        id: "cashier_eod_sale",
+        title: "Send EOD PDF & Excel to Owner (WhatsApp)",
+        taskType: "cashier_eod_sale",
+        status: "in_progress",
+      },
+      reason:
+        "Punch-out blocked: EOD is closed, but you must send both the EOD PDF and Excel reports to the owner via WhatsApp before punching out.",
+    };
+  }
+
+  return null;
+}
+
+function getTodayIstDateString(): string {
+  const now = new Date();
+  const istNow = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+  const y = istNow.getFullYear();
+  const m = String(istNow.getMonth() + 1).padStart(2, "0");
+  const d = String(istNow.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/**
  * Checks whether an employee is eligible to punch out at a location
  * by verifying that no mandatory punch-out-blocking tasks (e.g. EOD Closing Stock
- * for staff, or Purchase Order Placed for supervisor) remain pending.
+ * for staff, Purchase Order Placed for supervisor, or Cashier EOD + WhatsApp PDF/Excel)
+ * remain pending.
  */
 export async function checkPunchOutEligibility(params: {
   organizationId: string;
@@ -136,6 +193,7 @@ export async function checkPunchOutEligibility(params: {
     .select({
       id: employees.id,
       userId: employees.userId,
+      jobTitle: employees.jobTitle,
     })
     .from(employees)
     .where(
@@ -178,7 +236,7 @@ export async function checkPunchOutEligibility(params: {
     ["eod_closing_stock", "po_placed", "cashier_eod_sale", "supervisor_cash_flow"] as const
   ).filter((code) => !gateConfig[code]);
 
-  return evaluatePunchOutGate(
+  const taskGateResult = evaluatePunchOutGate(
     employeeTasks.map((t) => ({
       id: t.id,
       status: t.status,
@@ -186,6 +244,71 @@ export async function checkPunchOutEligibility(params: {
     })),
     { disabledTaskTypes }
   );
+
+  // Cashier EOD Sale Close + WhatsApp PDF & Excel Gate
+  if (gateConfig.cashier_eod_sale) {
+    let isCashier = (emp.jobTitle || "").toLowerCase().includes("cashier");
+
+    if (!isCashier) {
+      const assignedRoles = await db
+        .select({ roleName: businessRoles.name })
+        .from(employeeRoleAssignments)
+        .innerJoin(businessRoles, eq(employeeRoleAssignments.roleId, businessRoles.id))
+        .where(
+          and(
+            eq(employeeRoleAssignments.organizationId, organizationId),
+            eq(employeeRoleAssignments.employeeId, emp.id),
+            eq(employeeRoleAssignments.isActive, true)
+          )
+        );
+      isCashier = assignedRoles.some((r) =>
+        (r.roleName || "").toLowerCase().includes("cashier")
+      );
+    }
+
+    if (isCashier) {
+      const todayStr = getTodayIstDateString();
+      const [closedRow] = await db
+        .select({ id: dayCloseRecords.id })
+        .from(dayCloseRecords)
+        .where(
+          and(
+            eq(dayCloseRecords.organizationId, organizationId),
+            eq(dayCloseRecords.locationId, locationId),
+            eq(dayCloseRecords.date, todayStr),
+            eq(dayCloseRecords.status, "CLOSED")
+          )
+        )
+        .limit(1);
+
+      const dispatch = await getEodDispatchStatus({
+        organizationId,
+        locationId,
+        date: todayStr,
+      });
+
+      const cashierGate = evaluateCashierEodGate({
+        isCashier,
+        gateEnabled: gateConfig.cashier_eod_sale,
+        isDayClosed: Boolean(closedRow),
+        pdfSent: dispatch.pdfSent,
+        excelSent: dispatch.excelSent,
+      });
+
+      if (cashierGate) {
+        return {
+          allowed: false,
+          reason: cashierGate.reason,
+          blockingTasks: [
+            ...taskGateResult.blockingTasks,
+            cashierGate.blockingTask,
+          ],
+        };
+      }
+    }
+  }
+
+  return taskGateResult;
 }
 
 export type PunchInEligibilityResult = {

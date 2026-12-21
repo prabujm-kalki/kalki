@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   evaluatePunchInGate,
   evaluatePunchOutGate,
+  evaluateCashierEodGate,
 } from "./punchOutGateService";
 
 describe("evaluatePunchInGate", () => {
@@ -125,5 +126,74 @@ describe("evaluatePunchOutGate", () => {
 
     expect(res.allowed).toBe(true);
     expect(res.blockingTasks).toHaveLength(0);
+  });
+});
+
+describe("evaluateCashierEodGate", () => {
+  it("allows punch-out for non-cashiers", () => {
+    const res = evaluateCashierEodGate({
+      isCashier: false,
+      gateEnabled: true,
+      isDayClosed: false,
+      pdfSent: false,
+      excelSent: false,
+    });
+    expect(res).toBeNull();
+  });
+
+  it("allows punch-out when gate is disabled in settings", () => {
+    const res = evaluateCashierEodGate({
+      isCashier: true,
+      gateEnabled: false,
+      isDayClosed: false,
+      pdfSent: false,
+      excelSent: false,
+    });
+    expect(res).toBeNull();
+  });
+
+  it("blocks cashier punch-out if EOD day close is not completed", () => {
+    const res = evaluateCashierEodGate({
+      isCashier: true,
+      gateEnabled: true,
+      isDayClosed: false,
+      pdfSent: false,
+      excelSent: false,
+    });
+    expect(res).not.toBeNull();
+    expect(res?.blockingTask.taskType).toBe("cashier_eod_sale");
+    expect(res?.reason).toContain("Complete Cashier EOD Day Close");
+  });
+
+  it("blocks cashier punch-out if EOD is closed but PDF or Excel not sent", () => {
+    const resMissingExcel = evaluateCashierEodGate({
+      isCashier: true,
+      gateEnabled: true,
+      isDayClosed: true,
+      pdfSent: true,
+      excelSent: false,
+    });
+    expect(resMissingExcel).not.toBeNull();
+    expect(resMissingExcel?.reason).toContain("send both the EOD PDF and Excel");
+
+    const resMissingPdf = evaluateCashierEodGate({
+      isCashier: true,
+      gateEnabled: true,
+      isDayClosed: true,
+      pdfSent: false,
+      excelSent: true,
+    });
+    expect(resMissingPdf).not.toBeNull();
+  });
+
+  it("allows cashier punch-out only when EOD is closed and both PDF and Excel are sent", () => {
+    const res = evaluateCashierEodGate({
+      isCashier: true,
+      gateEnabled: true,
+      isDayClosed: true,
+      pdfSent: true,
+      excelSent: true,
+    });
+    expect(res).toBeNull();
   });
 });

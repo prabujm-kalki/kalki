@@ -304,14 +304,15 @@ export async function sendWhatsAppTextMessage(
 }
 
 /**
- * Uploads a PDF buffer to Meta WhatsApp Cloud API and sends it as a document message.
+ * Uploads a document buffer (PDF, Excel, etc.) to Meta WhatsApp Cloud API and sends it as a document message.
  */
 export async function sendWhatsAppDocument(
   mobileNumber: string,
-  pdfBuffer: Buffer,
+  fileBuffer: Buffer,
   filename: string,
   caption: string,
-  organizationId?: string
+  organizationId?: string,
+  mimeType: string = "application/pdf"
 ): Promise<SendWhatsAppTemplateResponse> {
   const { phoneNumberId, apiToken: token } = await getWhatsAppCredentials(organizationId);
 
@@ -328,10 +329,10 @@ export async function sendWhatsAppDocument(
   }
 
   try {
-    // 1. Upload PDF media to Meta Cloud API
+    // 1. Upload document media to Meta Cloud API
     const formData = new FormData();
     formData.append("messaging_product", "whatsapp");
-    const blob = new Blob([new Uint8Array(pdfBuffer)], { type: "application/pdf" });
+    const blob = new Blob([new Uint8Array(fileBuffer)], { type: mimeType });
     formData.append("file", blob, filename);
 
     const mediaRes = await fetch(`https://graph.facebook.com/v19.0/${phoneNumberId}/media`, {

@@ -23,7 +23,8 @@ import {
   recordSelfiePunch,
   getSelfiePunchRoster,
   getDailyPunchState,
-  getAttendanceSettings
+  getAttendanceSettings,
+  getPunchOutEligibilityAction
 } from "@/domains/attendance/actions";
 import { scanForArucoStrict, drawArucoMarker } from "@/lib/aruco";
 import { useSessionView } from "@/components/AppShell";
@@ -66,6 +67,10 @@ export default function SelfiePunchKiosk() {
   const [markerConfidence, setMarkerConfidence] = useState(0);
   const [showMarkerDialog, setShowMarkerDialog] = useState(false);
   const [currentTime, setCurrentTime] = useState("");
+  const [punchOutEligibility, setPunchOutEligibility] = useState<{
+    allowed: boolean;
+    reason?: string;
+  } | null>(null);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const markerCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -203,11 +208,11 @@ export default function SelfiePunchKiosk() {
     async function checkState() {
       if (selectedEmployee && organizationId && locationId) {
         try {
-          const punches = await getDailyPunchState(
-            selectedEmployee.id,
-            organizationId,
-            locationId
-          );
+          const [punches, eligibility] = await Promise.all([
+            getDailyPunchState(selectedEmployee.id, organizationId, locationId),
+            getPunchOutEligibilityAction(selectedEmployee.id, organizationId, locationId).catch(() => ({ allowed: true })),
+          ]);
+          setPunchOutEligibility(eligibility);
           if (punches.length === 0) {
             setAvailableOptions(["PUNCH_IN"]);
           } else {
@@ -1044,32 +1049,42 @@ export default function SelfiePunchKiosk() {
                       Punch IN
                     </button>
                   )}
-                  {availableOptions.includes("PUNCH_OUT") && (
-                    <button
-                      onClick={() => captureAndVerify("PUNCH_OUT")}
-                      disabled={status === "verifying" || (requireWallMarker && !isMarkerDetected)}
-                      title={requireWallMarker && !isMarkerDetected ? "Align camera with physical wall marker to punch" : ""}
-                      style={{
-                        padding: "0.85rem",
-                        borderRadius: "8px",
-                        background: (requireWallMarker && !isMarkerDetected) ? "#cbd5e1" : "#ef4444",
-                        color: "#ffffff",
-                        fontWeight: 700,
-                        fontSize: "0.95rem",
-                        border: "none",
-                        cursor: (requireWallMarker && !isMarkerDetected) ? "not-allowed" : "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: "0.5rem",
-                        opacity: (requireWallMarker && !isMarkerDetected) ? 0.7 : 1,
-                        transition: "all 0.2s ease"
-                      }}
-                    >
-                      <UserCheck size={18} />
-                      Punch OUT
-                    </button>
-                  )}
+                  {availableOptions.includes("PUNCH_OUT") && (() => {
+                    const isPunchOutBlocked = Boolean(punchOutEligibility && !punchOutEligibility.allowed);
+                    const isDisabled = status === "verifying" || (requireWallMarker && !isMarkerDetected) || isPunchOutBlocked;
+                    return (
+                      <button
+                        onClick={() => captureAndVerify("PUNCH_OUT")}
+                        disabled={isDisabled}
+                        title={
+                          isPunchOutBlocked
+                            ? punchOutEligibility?.reason || "Complete mandatory EOD tasks before punching out"
+                            : requireWallMarker && !isMarkerDetected
+                            ? "Align camera with physical wall marker to punch"
+                            : ""
+                        }
+                        style={{
+                          padding: "0.85rem",
+                          borderRadius: "8px",
+                          background: isDisabled ? "#cbd5e1" : "#ef4444",
+                          color: "#ffffff",
+                          fontWeight: 700,
+                          fontSize: "0.95rem",
+                          border: "none",
+                          cursor: isDisabled ? "not-allowed" : "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "0.5rem",
+                          opacity: isDisabled ? 0.7 : 1,
+                          transition: "all 0.2s ease"
+                        }}
+                      >
+                        <UserCheck size={18} />
+                        {isPunchOutBlocked ? "Punch OUT (Locked)" : "Punch OUT"}
+                      </button>
+                    );
+                  })()}
                   {availableOptions.includes("BREAK_IN") && (
                     <button
                       onClick={() => captureAndVerify("BREAK_IN")}
@@ -1105,6 +1120,22 @@ export default function SelfiePunchKiosk() {
                     >
                       Break OUT
                     </button>
+                  )}
+                  {availableOptions.includes("PUNCH_OUT") && punchOutEligibility && !punchOutEligibility.allowed && (
+                    <div
+                      style={{
+                        gridColumn: "1 / -1",
+                        padding: "0.65rem 0.85rem",
+                        borderRadius: "8px",
+                        background: "#fffbeb",
+                        border: "1px solid #fcd34d",
+                        color: "#92400e",
+                        fontSize: "0.82rem",
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      <strong>Punch OUT Locked:</strong> {punchOutEligibility.reason}
+                    </div>
                   )}
                 </>
               )}
