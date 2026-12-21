@@ -6,7 +6,7 @@ import { useSessionView } from "@/components/AppShell";
 import {
   upsertEvent,
   updateEventStatus,
-  generateEventSalesInvoice,
+  finalizeAndBillEvent,
 } from "./actions";
 import { HallConfig, CateringComboConfig } from "@/app/settings/events/EventsSettingsClient";
 import { AudienceSelectorModal, DisplayItem } from "@/components/crm/AudienceSelectorModal";
@@ -64,8 +64,14 @@ export interface EventItemData {
   timeSlot: string;
   guaranteedPax: number;
   expectedPax: number;
+  actualPax?: number | null;
   pricePerPax: string | number;
   hallRent: string | number;
+  cleaningFee?: string | number;
+  acRatePerHour?: string | number;
+  acHours?: string | number;
+  acCharge?: string | number;
+  finalizedAt?: string | null;
   status: string;
   contactName: string;
   contactPhone: string;
@@ -84,12 +90,15 @@ export interface EventItemData {
     id: string;
     totalFoodCost: string | number;
     hallRentAmount: string | number;
+    cleaningCharge?: string | number;
+    acCharge?: string | number;
     discountAmount: string | number;
     grandTotal: string | number;
     advancePaid: string | number;
     balanceDue: string | number;
     paymentStatus: string;
     invoiceId?: string | null;
+    advanceReceiptId?: string | null;
   } | null;
 }
 
@@ -222,8 +231,24 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
   const [formComboId, setFormComboId] = useState<string>("");
   const [formPricePerPax, setFormPricePerPax] = useState<number>(0);
   const [formHallRent, setFormHallRent] = useState<number>(0);
+  const [formCleaningFee, setFormCleaningFee] = useState<number>(0);
+  const [formAcRatePerHour, setFormAcRatePerHour] = useState<number>(1500);
+  const [formAcHours, setFormAcHours] = useState<number>(2);
   const [formAdvance, setFormAdvance] = useState<number>(0);
-  const [formAdvancePaymentMethod, setFormAdvancePaymentMethod] = useState<"CASH" | "UPI">("CASH");
+  const [formAdvancePaymentMethod, setFormAdvancePaymentMethod] = useState<"CASH" | "UPI" | "NEFT">("CASH");
+
+  // Function-Date Finalization & Billing Modal State
+  const [finalizeModalEvent, setFinalizeModalEvent] = useState<EventItemData | null>(null);
+  const [finActualPax, setFinActualPax] = useState<number>(100);
+  const [finPricePerPax, setFinPricePerPax] = useState<number>(0);
+  const [finHallRent, setFinHallRent] = useState<number>(0);
+  const [finCleaningFee, setFinCleaningFee] = useState<number>(0);
+  const [finAcRatePerHour, setFinAcRatePerHour] = useState<number>(1500);
+  const [finAcHours, setFinAcHours] = useState<number>(2);
+  const [finAcCharge, setFinAcCharge] = useState<number>(3000);
+  const [finDiscount, setFinDiscount] = useState<number>(0);
+  const [finFinalPayment, setFinFinalPayment] = useState<number>(0);
+  const [finFinalPaymentMethod, setFinFinalPaymentMethod] = useState<"CASH" | "UPI" | "NEFT">("CASH");
   const [formStatus, setFormStatus] = useState<string>("ENQUIRY");
   const [formContactName, setFormContactName] = useState("");
   const [formContactPhone, setFormContactPhone] = useState("");
@@ -397,12 +422,15 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
     setFormFunctionType("WEDDING");
     setFormDate(dateStr || new Date().toISOString().slice(0, 10));
     setFormTimeSlot("MORNING");
-    setFormPax(100);
-    setFormExpectedPax(120);
+    setFormPax(150);
+    setFormExpectedPax(150);
     setFormHallId(halls[0]?.id || "");
     setFormComboId(combos[0]?.id || "");
     setFormPricePerPax(combos[0] ? Number(combos[0].basePricePerPax) : 350);
     setFormHallRent(halls[0] ? Number(halls[0].baseRent) : 15000);
+    setFormCleaningFee(halls[0] ? Number(halls[0].cleaningFee) : 1500);
+    setFormAcRatePerHour(halls[0]?.acRatePerHour ? Number(halls[0].acRatePerHour) : 1500);
+    setFormAcHours(2);
     setFormAdvance(0);
     setFormAdvancePaymentMethod("CASH");
     setFormStatus("ENQUIRY");
@@ -425,8 +453,14 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
     setFormComboId(ev.comboId || "");
     setFormPricePerPax(Number(ev.pricePerPax));
     setFormHallRent(Number(ev.hallRent));
+    setFormCleaningFee(Number(ev.cleaningFee || ev.financials?.cleaningCharge || 0));
+    setFormAcRatePerHour(Number(ev.acRatePerHour || 1500));
+    setFormAcHours(Number(ev.acHours || 0));
     setFormAdvance(ev.financials ? Number(ev.financials.advancePaid) : 0);
-    setFormAdvancePaymentMethod((ev.advancePaymentMethod?.toUpperCase() === "UPI" ? "UPI" : "CASH") as "CASH" | "UPI");
+    const advMethod = ev.advancePaymentMethod?.toUpperCase();
+    setFormAdvancePaymentMethod(
+      advMethod === "UPI" ? "UPI" : advMethod === "NEFT" ? "NEFT" : "CASH"
+    );
     setFormStatus(ev.status);
     setFormContactName(ev.contactName);
     setFormContactPhone(ev.contactPhone);
@@ -463,6 +497,10 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
         comboId: formComboId || null,
         pricePerPax: Number(formPricePerPax),
         hallRent: Number(formHallRent),
+        cleaningFee: Number(formCleaningFee),
+        acRatePerHour: Number(formAcRatePerHour),
+        acHours: Number(formAcHours),
+        acCharge: Number(formAcHours) * Number(formAcRatePerHour),
         advancePaid: formStatus === "BOOKED_PAID" ? Number(formAdvance) : 0,
         advancePaymentMethod: formStatus === "BOOKED_PAID" ? formAdvancePaymentMethod : undefined,
         status: formStatus,
@@ -517,24 +555,61 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
     }
   };
 
-  const handleBillEvent = async (eventId: string) => {
-    if (!selected?.organizationId || !selected?.locationId || !session?.user?.id) return;
+  const openFinalizeModal = (ev: EventItemData) => {
+    const rate = Number(ev.acRatePerHour || 1500);
+    const hrs = Number(ev.acHours || 2);
+    const acChg = Number(ev.acCharge || ev.financials?.acCharge || rate * hrs);
+    const cleanFee = Number(ev.cleaningFee || ev.financials?.cleaningCharge || 0);
+    setFinActualPax(ev.actualPax ?? ev.expectedPax ?? ev.guaranteedPax);
+    setFinPricePerPax(Number(ev.pricePerPax || 0));
+    setFinHallRent(Number(ev.hallRent || ev.financials?.hallRentAmount || 0));
+    setFinCleaningFee(cleanFee);
+    setFinAcRatePerHour(rate);
+    setFinAcHours(hrs);
+    setFinAcCharge(acChg);
+    setFinDiscount(Number(ev.financials?.discountAmount || 0));
+    setFinFinalPayment(0);
+    setFinFinalPaymentMethod("CASH");
+    setSelectedEventDetail(null);
+    setFinalizeModalEvent(ev);
+  };
+
+  const handleFinalizeAndBill = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!finalizeModalEvent || !selected?.organizationId || !selected?.locationId || !session?.user?.id) return;
+    setIsSubmitting(true);
     try {
-      const res = await generateEventSalesInvoice({
-        eventId,
+      const res = await finalizeAndBillEvent({
+        eventId: finalizeModalEvent.id,
         organizationId: selected.organizationId,
         locationId: selected.locationId,
         userId: session.user.id,
+        actualPax: Number(finActualPax),
+        pricePerPax: Number(finPricePerPax),
+        hallRent: Number(finHallRent),
+        cleaningFee: Number(finCleaningFee),
+        acRatePerHour: Number(finAcRatePerHour),
+        acHours: Number(finAcHours),
+        acCharge: Number(finAcCharge),
+        discountAmount: Number(finDiscount),
+        finalPaymentAmount: Number(finFinalPayment),
+        finalPaymentMethod: finFinalPaymentMethod,
       });
 
       if (res.success) {
-        setActionNotice(`Invoice ${res.invoiceNumber} generated! Strictly segregated to B2B Catering channel.`);
+        setFinalizeModalEvent(null);
+        const invLabel = "invoiceNumber" in res && res.invoiceNumber ? res.invoiceNumber : "Final Invoice";
+        setActionNotice(`Final Bill ${invLabel} generated & advance receipt allocated!`);
         setTimeout(() => setActionNotice(null), 6000);
         window.location.reload();
+      } else {
+        alert("error" in res && res.error ? res.error : "Failed to generate final bill");
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Error generating invoice";
+      const msg = err instanceof Error ? err.message : "Error finalizing event";
       alert(msg);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -1226,9 +1301,14 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                 </div>
               </div>
               <div>
-                <span style={{ color: "#71717a" }}>Guaranteed Pax:</span>
+                <span style={{ color: "#71717a" }}>
+                  {selectedEventDetail.finalizedAt ? "Actual Pax (Finalized):" : "Tentative Pax:"}
+                </span>
                 <div style={{ fontWeight: 600, color: "#18181b" }}>
-                  {selectedEventDetail.guaranteedPax} Pax (Expected: {selectedEventDetail.expectedPax})
+                  {selectedEventDetail.actualPax ?? selectedEventDetail.expectedPax} Pax
+                  {selectedEventDetail.actualPax && selectedEventDetail.expectedPax !== selectedEventDetail.actualPax
+                    ? ` (Tentative: ${selectedEventDetail.expectedPax})`
+                    : ""}
                 </div>
               </div>
               <div>
@@ -1248,15 +1328,33 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
             {/* Financial Summary */}
             <div style={{ marginTop: "1.25rem", padding: "1rem", backgroundColor: "#fafafa", borderRadius: "8px", border: "1px solid #e4e4e7" }}>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.88rem", marginBottom: "0.35rem" }}>
-                <span style={{ color: "#52525b" }}>Food Cost ({selectedEventDetail.guaranteedPax} Pax @ ₹{Number(selectedEventDetail.pricePerPax)}):</span>
+                <span style={{ color: "#52525b" }}>
+                  Food Cost ({selectedEventDetail.actualPax ?? selectedEventDetail.expectedPax} Pax @ ₹{Number(selectedEventDetail.pricePerPax)}
+                  {!selectedEventDetail.finalizedAt ? " — Est." : ""}):
+                </span>
                 <strong>₹{Number(selectedEventDetail.financials?.totalFoodCost || 0).toLocaleString()}</strong>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.88rem", marginBottom: "0.35rem" }}>
                 <span style={{ color: "#52525b" }}>Hall Rent:</span>
                 <strong>₹{Number(selectedEventDetail.financials?.hallRentAmount || 0).toLocaleString()}</strong>
               </div>
+              {Number(selectedEventDetail.financials?.cleaningCharge || selectedEventDetail.cleaningFee || 0) > 0 && (
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.88rem", marginBottom: "0.35rem" }}>
+                  <span style={{ color: "#52525b" }}>Cleaning / Dining Charge:</span>
+                  <strong>₹{Number(selectedEventDetail.financials?.cleaningCharge || selectedEventDetail.cleaningFee || 0).toLocaleString()}</strong>
+                </div>
+              )}
+              {Number(selectedEventDetail.financials?.acCharge || selectedEventDetail.acCharge || 0) > 0 && (
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.88rem", marginBottom: "0.35rem" }}>
+                  <span style={{ color: "#52525b" }}>
+                    AC Charge ({Number(selectedEventDetail.acHours || 0)} hrs @ ₹{Number(selectedEventDetail.acRatePerHour || 0)}/hr
+                    {!selectedEventDetail.finalizedAt ? " — Est." : ""}):
+                  </span>
+                  <strong>₹{Number(selectedEventDetail.financials?.acCharge || selectedEventDetail.acCharge || 0).toLocaleString()}</strong>
+                </div>
+              )}
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: "1rem", fontWeight: 700, color: "#18181b", borderTop: "1px solid #e4e4e7", paddingTop: "0.5rem" }}>
-                <span>Total Amount:</span>
+                <span>{selectedEventDetail.finalizedAt ? "Final Total:" : "Estimated Total:"}</span>
                 <span>₹{Number(selectedEventDetail.financials?.grandTotal || 0).toLocaleString()}</span>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem", color: "#047857", marginTop: "0.25rem" }}>
@@ -1333,7 +1431,7 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                     }}
                   >
                     <FileText size={15} />
-                    View Invoice
+                    View Final Bill
                   </a>
                   <a
                     href={`/finance/sales-receivables/receipts?organizationId=${selected?.organizationId || ""}&locationId=${selected?.locationId || ""}&q=${encodeURIComponent(selectedEventDetail.receiptNumber || selectedEventDetail.invoiceNumber || selectedEventDetail.contactName || "")}`}
@@ -1355,25 +1453,47 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                   </a>
                 </div>
               ) : (
-                <button
-                  onClick={() => handleBillEvent(selectedEventDetail.id)}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.4rem",
-                    padding: "0.55rem 1.25rem",
-                    backgroundColor: "#18181b",
-                    color: "#ffffff",
-                    border: "none",
-                    borderRadius: "6px",
-                    fontSize: "0.85rem",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  <FileText size={15} />
-                  Generate B2B Catering Invoice
-                </button>
+                <div style={{ display: "flex", gap: "0.5rem" }}>
+                  {selectedEventDetail.receiptNumber && (
+                    <a
+                      href={`/finance/sales-receivables/receipts?organizationId=${selected?.organizationId || ""}&locationId=${selected?.locationId || ""}&q=${encodeURIComponent(selectedEventDetail.receiptNumber)}`}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.4rem",
+                        padding: "0.55rem 0.9rem",
+                        backgroundColor: "#3b82f6",
+                        color: "#ffffff",
+                        textDecoration: "none",
+                        borderRadius: "6px",
+                        fontSize: "0.85rem",
+                        fontWeight: 600,
+                      }}
+                    >
+                      <Receipt size={15} />
+                      Advance Receipt
+                    </a>
+                  )}
+                  <button
+                    onClick={() => openFinalizeModal(selectedEventDetail)}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "0.4rem",
+                      padding: "0.55rem 1.25rem",
+                      backgroundColor: "#18181b",
+                      color: "#ffffff",
+                      border: "none",
+                      borderRadius: "6px",
+                      fontSize: "0.85rem",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <FileText size={15} />
+                    Finalize Count & Generate Bill
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -1498,12 +1618,16 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
                 <div>
-                  <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "#3f3f46" }}>Guaranteed Pax *</label>
+                  <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "#3f3f46" }}>Tentative Count (Pax) *</label>
                   <input
                     type="number"
                     required
-                    value={formPax}
-                    onChange={(e) => setFormPax(Number(e.target.value))}
+                    value={formExpectedPax}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setFormExpectedPax(val);
+                      setFormPax(val);
+                    }}
                     style={{
                       width: "100%",
                       padding: "0.6rem",
@@ -1515,11 +1639,11 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "#3f3f46" }}>Expected Pax</label>
+                  <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "#3f3f46" }}>Min. Guaranteed Pax</label>
                   <input
                     type="number"
-                    value={formExpectedPax}
-                    onChange={(e) => setFormExpectedPax(Number(e.target.value))}
+                    value={formPax}
+                    onChange={(e) => setFormPax(Number(e.target.value))}
                     style={{
                       width: "100%",
                       padding: "0.6rem",
@@ -1540,7 +1664,11 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                     onChange={(e) => {
                       setFormHallId(e.target.value);
                       const hall = halls.find((h) => h.id === e.target.value);
-                      if (hall) setFormHallRent(Number(hall.baseRent));
+                      if (hall) {
+                        setFormHallRent(Number(hall.baseRent));
+                        setFormCleaningFee(Number(hall.cleaningFee || 0));
+                        setFormAcRatePerHour(Number(hall.acRatePerHour || 1500));
+                      }
                     }}
                     style={{
                       width: "100%",
@@ -1657,7 +1785,7 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
                 <div>
-                  <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "#3f3f46" }}>Price / Pax (₹)</label>
+                  <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "#3f3f46" }}>Confirmed Rate / Plate (₹)</label>
                   <input
                     type="number"
                     value={formPricePerPax}
@@ -1673,31 +1801,100 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: "0.85rem", fontWeight: 600, color: formStatus === "BOOKED_PAID" ? "#047857" : "#71717a" }}>
-                    Advance Paid (₹) {formStatus === "BOOKED_PAID" ? "*" : "(Only enabled on Booked Paid Advance)"}
-                  </label>
+                  <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "#3f3f46" }}>Hall Rent (₹)</label>
                   <input
                     type="number"
-                    min={formStatus === "BOOKED_PAID" ? "1" : "0"}
-                    required={formStatus === "BOOKED_PAID"}
-                    disabled={formStatus !== "BOOKED_PAID"}
-                    value={formAdvance}
-                    onChange={(e) => setFormAdvance(Number(e.target.value))}
-                    placeholder={formStatus === "BOOKED_PAID" ? "Enter advance amount" : "0 (Disabled)"}
+                    value={formHallRent}
+                    onChange={(e) => setFormHallRent(Number(e.target.value))}
                     style={{
                       width: "100%",
                       padding: "0.6rem",
                       borderRadius: "6px",
-                      border: formStatus === "BOOKED_PAID" ? "2px solid #059669" : "1px solid #e4e4e7",
-                      backgroundColor: formStatus === "BOOKED_PAID" ? "#ffffff" : "#f4f4f5",
-                      color: formStatus === "BOOKED_PAID" ? "#0f172a" : "#a1a1aa",
+                      border: "1px solid #d4d4d8",
                       marginTop: "0.25rem",
                       fontSize: "0.9rem",
-                      fontWeight: formStatus === "BOOKED_PAID" ? 700 : 400,
-                      cursor: formStatus === "BOOKED_PAID" ? "text" : "not-allowed",
                     }}
                   />
                 </div>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.75rem" }}>
+                <div>
+                  <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "#3f3f46" }}>Cleaning / Dining Charge (₹)</label>
+                  <input
+                    type="number"
+                    value={formCleaningFee}
+                    onChange={(e) => setFormCleaningFee(Number(e.target.value))}
+                    style={{
+                      width: "100%",
+                      padding: "0.6rem",
+                      borderRadius: "6px",
+                      border: "1px solid #d4d4d8",
+                      marginTop: "0.25rem",
+                      fontSize: "0.9rem",
+                    }}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "#3f3f46" }}>AC Rate / Hr (₹)</label>
+                  <input
+                    type="number"
+                    value={formAcRatePerHour}
+                    onChange={(e) => setFormAcRatePerHour(Number(e.target.value))}
+                    style={{
+                      width: "100%",
+                      padding: "0.6rem",
+                      borderRadius: "6px",
+                      border: "1px solid #d4d4d8",
+                      marginTop: "0.25rem",
+                      fontSize: "0.9rem",
+                    }}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: "0.85rem", fontWeight: 600, color: "#3f3f46" }}>Est. AC Hours</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    value={formAcHours}
+                    onChange={(e) => setFormAcHours(Number(e.target.value))}
+                    style={{
+                      width: "100%",
+                      padding: "0.6rem",
+                      borderRadius: "6px",
+                      border: "1px solid #d4d4d8",
+                      marginTop: "0.25rem",
+                      fontSize: "0.9rem",
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label style={{ fontSize: "0.85rem", fontWeight: 600, color: formStatus === "BOOKED_PAID" ? "#047857" : "#71717a" }}>
+                  Advance Paid (₹) {formStatus === "BOOKED_PAID" ? "*" : "(Only enabled on Booked Paid Advance)"}
+                </label>
+                <input
+                  type="number"
+                  min={formStatus === "BOOKED_PAID" ? "1" : "0"}
+                  required={formStatus === "BOOKED_PAID"}
+                  disabled={formStatus !== "BOOKED_PAID"}
+                  value={formAdvance}
+                  onChange={(e) => setFormAdvance(Number(e.target.value))}
+                  placeholder={formStatus === "BOOKED_PAID" ? "Enter advance amount" : "0 (Disabled)"}
+                  style={{
+                    width: "100%",
+                    padding: "0.6rem",
+                    borderRadius: "6px",
+                    border: formStatus === "BOOKED_PAID" ? "2px solid #059669" : "1px solid #e4e4e7",
+                    backgroundColor: formStatus === "BOOKED_PAID" ? "#ffffff" : "#f4f4f5",
+                    color: formStatus === "BOOKED_PAID" ? "#0f172a" : "#a1a1aa",
+                    marginTop: "0.25rem",
+                    fontSize: "0.9rem",
+                    fontWeight: formStatus === "BOOKED_PAID" ? 700 : 400,
+                    cursor: formStatus === "BOOKED_PAID" ? "text" : "not-allowed",
+                  }}
+                />
               </div>
 
               {/* Advance Payment Mode Selector (Only shown & active when status is BOOKED_PAID) */}
@@ -1716,22 +1913,21 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                   <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "#166534" }}>
                     Advance Payment Mode & Account Routing *
                   </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.6rem" }}>
                     <label
                       onClick={() => setFormAdvancePaymentMethod("CASH")}
                       style={{
                         display: "flex",
                         alignItems: "center",
-                        gap: "0.5rem",
-                        padding: "0.65rem 0.85rem",
+                        gap: "0.4rem",
+                        padding: "0.6rem 0.7rem",
                         borderRadius: "6px",
                         border: formAdvancePaymentMethod === "CASH" ? "2px solid #16a34a" : "1px solid #cbd5e1",
                         backgroundColor: formAdvancePaymentMethod === "CASH" ? "#dcfce7" : "#ffffff",
                         cursor: "pointer",
-                        fontSize: "0.85rem",
+                        fontSize: "0.82rem",
                         fontWeight: 600,
                         color: formAdvancePaymentMethod === "CASH" ? "#14532d" : "#475569",
-                        transition: "all 0.15s ease",
                       }}
                     >
                       <input
@@ -1741,7 +1937,7 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                         onChange={() => setFormAdvancePaymentMethod("CASH")}
                         style={{ cursor: "pointer", accentColor: "#16a34a" }}
                       />
-                      <span>💵 Cash (Cash in Hand - 1110)</span>
+                      <span>💵 Cash (1110)</span>
                     </label>
 
                     <label
@@ -1749,16 +1945,15 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                       style={{
                         display: "flex",
                         alignItems: "center",
-                        gap: "0.5rem",
-                        padding: "0.65rem 0.85rem",
+                        gap: "0.4rem",
+                        padding: "0.6rem 0.7rem",
                         borderRadius: "6px",
                         border: formAdvancePaymentMethod === "UPI" ? "2px solid #2563eb" : "1px solid #cbd5e1",
                         backgroundColor: formAdvancePaymentMethod === "UPI" ? "#dbeafe" : "#ffffff",
                         cursor: "pointer",
-                        fontSize: "0.85rem",
+                        fontSize: "0.82rem",
                         fontWeight: 600,
                         color: formAdvancePaymentMethod === "UPI" ? "#1e40af" : "#475569",
-                        transition: "all 0.15s ease",
                       }}
                     >
                       <input
@@ -1768,13 +1963,39 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                         onChange={() => setFormAdvancePaymentMethod("UPI")}
                         style={{ cursor: "pointer", accentColor: "#2563eb" }}
                       />
-                      <span>📱 UPI (Bank Account - 1130)</span>
+                      <span>📱 UPI (1130)</span>
+                    </label>
+
+                    <label
+                      onClick={() => setFormAdvancePaymentMethod("NEFT")}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.4rem",
+                        padding: "0.6rem 0.7rem",
+                        borderRadius: "6px",
+                        border: formAdvancePaymentMethod === "NEFT" ? "2px solid #7c3aed" : "1px solid #cbd5e1",
+                        backgroundColor: formAdvancePaymentMethod === "NEFT" ? "#ede9fe" : "#ffffff",
+                        cursor: "pointer",
+                        fontSize: "0.82rem",
+                        fontWeight: 600,
+                        color: formAdvancePaymentMethod === "NEFT" ? "#5b21b6" : "#475569",
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="advancePaymentMethod"
+                        checked={formAdvancePaymentMethod === "NEFT"}
+                        onChange={() => setFormAdvancePaymentMethod("NEFT")}
+                        style={{ cursor: "pointer", accentColor: "#7c3aed" }}
+                      />
+                      <span>🏦 NEFT (1130)</span>
                     </label>
                   </div>
                   <div style={{ fontSize: "0.75rem", color: "#15803d" }}>
-                    ✓ Double-entry GL journal entry will automatically debit{" "}
-                    <strong>{formAdvancePaymentMethod === "UPI" ? "1130 / Main Bank Account" : "1110 / Cash in Hand"}</strong>{" "}
-                    and credit <strong>1210 / Accounts Receivable</strong>.
+                    ✓ Records an Advance Receipt today (counted in Day Close) &amp; debits{" "}
+                    <strong>{formAdvancePaymentMethod === "CASH" ? "1110 / Cash in Hand" : "1130 / Main Bank Account"}</strong>.
+                    Final bill is generated on the function date after actual count &amp; AC hours.
                   </div>
                 </div>
               )}
@@ -1815,6 +2036,317 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
           </div>
         </div>
       )}
+
+      {/* FUNCTION-DATE FINALIZATION & BILLING MODAL */}
+      {finalizeModalEvent && (() => {
+        const foodTotal = finActualPax * finPricePerPax;
+        const grandTotal = Math.max(0, foodTotal + finHallRent + finCleaningFee + finAcCharge - finDiscount);
+        const advPaid = Number(finalizeModalEvent.financials?.advancePaid || 0);
+        const netBalance = Math.max(0, grandTotal - advPaid);
+        const remainingAfterPay = Math.max(0, netBalance - finFinalPayment);
+
+        return (
+          <div
+            style={{
+              position: "fixed",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: "rgba(0,0,0,0.55)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 10000,
+              padding: "1rem",
+            }}
+          >
+            <div
+              style={{
+                backgroundColor: "#ffffff",
+                borderRadius: "12px",
+                width: "100%",
+                maxWidth: "580px",
+                padding: "1.75rem",
+                maxHeight: "92vh",
+                overflowY: "auto",
+                boxShadow: "0 20px 25px -5px rgba(0,0,0,0.15)",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
+                <div>
+                  <h2 style={{ fontSize: "1.25rem", fontWeight: 700, color: "#18181b" }}>
+                    Finalize Function &amp; Generate Bill
+                  </h2>
+                  <p style={{ fontSize: "0.82rem", color: "#71717a", marginTop: "0.15rem" }}>
+                    {finalizeModalEvent.title} • Tentative: {finalizeModalEvent.expectedPax} Pax
+                  </p>
+                </div>
+                <button
+                  onClick={() => setFinalizeModalEvent(null)}
+                  style={{ background: "none", border: "none", fontSize: "1.2rem", cursor: "pointer" }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              <form onSubmit={handleFinalizeAndBill} style={{ display: "flex", flexDirection: "column", gap: "0.9rem" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.85rem" }}>
+                  <div>
+                    <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#18181b" }}>
+                      Actual Plate Count (Final Pax) *
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min="1"
+                      value={finActualPax}
+                      onChange={(e) => setFinActualPax(Number(e.target.value))}
+                      style={{
+                        width: "100%",
+                        padding: "0.55rem",
+                        borderRadius: "6px",
+                        border: "2px solid #18181b",
+                        marginTop: "0.25rem",
+                        fontSize: "0.95rem",
+                        fontWeight: 700,
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#3f3f46" }}>
+                      Locked Rate / Plate (₹)
+                    </label>
+                    <input
+                      type="number"
+                      value={finPricePerPax}
+                      onChange={(e) => setFinPricePerPax(Number(e.target.value))}
+                      style={{
+                        width: "100%",
+                        padding: "0.55rem",
+                        borderRadius: "6px",
+                        border: "1px solid #d4d4d8",
+                        marginTop: "0.25rem",
+                        fontSize: "0.9rem",
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.85rem" }}>
+                  <div>
+                    <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#3f3f46" }}>Hall Rent (₹)</label>
+                    <input
+                      type="number"
+                      value={finHallRent}
+                      onChange={(e) => setFinHallRent(Number(e.target.value))}
+                      style={{
+                        width: "100%",
+                        padding: "0.55rem",
+                        borderRadius: "6px",
+                        border: "1px solid #d4d4d8",
+                        marginTop: "0.25rem",
+                        fontSize: "0.9rem",
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#3f3f46" }}>Cleaning / Dining Charge (₹)</label>
+                    <input
+                      type="number"
+                      value={finCleaningFee}
+                      onChange={(e) => setFinCleaningFee(Number(e.target.value))}
+                      style={{
+                        width: "100%",
+                        padding: "0.55rem",
+                        borderRadius: "6px",
+                        border: "1px solid #d4d4d8",
+                        marginTop: "0.25rem",
+                        fontSize: "0.9rem",
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.75rem" }}>
+                  <div>
+                    <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#3f3f46" }}>AC Rate / Hr (₹)</label>
+                    <input
+                      type="number"
+                      value={finAcRatePerHour}
+                      onChange={(e) => {
+                        const r = Number(e.target.value);
+                        setFinAcRatePerHour(r);
+                        setFinAcCharge(r * finAcHours);
+                      }}
+                      style={{
+                        width: "100%",
+                        padding: "0.55rem",
+                        borderRadius: "6px",
+                        border: "1px solid #d4d4d8",
+                        marginTop: "0.25rem",
+                        fontSize: "0.9rem",
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#18181b" }}>Actual AC Hours *</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      value={finAcHours}
+                      onChange={(e) => {
+                        const h = Number(e.target.value);
+                        setFinAcHours(h);
+                        setFinAcCharge(finAcRatePerHour * h);
+                      }}
+                      style={{
+                        width: "100%",
+                        padding: "0.55rem",
+                        borderRadius: "6px",
+                        border: "2px solid #2563eb",
+                        marginTop: "0.25rem",
+                        fontSize: "0.9rem",
+                        fontWeight: 700,
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#3f3f46" }}>Final AC Charge (₹)</label>
+                    <input
+                      type="number"
+                      value={finAcCharge}
+                      onChange={(e) => setFinAcCharge(Number(e.target.value))}
+                      style={{
+                        width: "100%",
+                        padding: "0.55rem",
+                        borderRadius: "6px",
+                        border: "1px solid #d4d4d8",
+                        marginTop: "0.25rem",
+                        fontSize: "0.9rem",
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.75rem" }}>
+                  <div>
+                    <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#3f3f46" }}>Discount (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={finDiscount}
+                      onChange={(e) => setFinDiscount(Number(e.target.value))}
+                      style={{
+                        width: "100%",
+                        padding: "0.55rem",
+                        borderRadius: "6px",
+                        border: "1px solid #d4d4d8",
+                        marginTop: "0.25rem",
+                        fontSize: "0.9rem",
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#047857" }}>Collect Balance Now (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={finFinalPayment}
+                      onChange={(e) => setFinFinalPayment(Number(e.target.value))}
+                      style={{
+                        width: "100%",
+                        padding: "0.55rem",
+                        borderRadius: "6px",
+                        border: "1px solid #059669",
+                        marginTop: "0.25rem",
+                        fontSize: "0.9rem",
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#3f3f46" }}>Payment Mode</label>
+                    <select
+                      value={finFinalPaymentMethod}
+                      onChange={(e) => setFinFinalPaymentMethod(e.target.value as "CASH" | "UPI" | "NEFT")}
+                      style={{
+                        width: "100%",
+                        padding: "0.55rem",
+                        borderRadius: "6px",
+                        border: "1px solid #d4d4d8",
+                        marginTop: "0.25rem",
+                        fontSize: "0.9rem",
+                      }}
+                    >
+                      <option value="CASH">Cash</option>
+                      <option value="UPI">UPI</option>
+                      <option value="NEFT">NEFT / Bank</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Live Summary Box */}
+                <div style={{ padding: "0.9rem 1rem", backgroundColor: "#fafafa", borderRadius: "8px", border: "1px solid #e4e4e7", fontSize: "0.85rem" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.25rem" }}>
+                    <span>Food ({finActualPax} × ₹{finPricePerPax}):</span>
+                    <strong>₹{foodTotal.toLocaleString("en-IN")}</strong>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.25rem" }}>
+                    <span>Hall Rent + Cleaning + AC:</span>
+                    <strong>₹{(finHallRent + finCleaningFee + finAcCharge).toLocaleString("en-IN")}</strong>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, fontSize: "0.95rem", borderTop: "1px solid #e4e4e7", paddingTop: "0.35rem", marginTop: "0.35rem" }}>
+                    <span>Final Bill Total:</span>
+                    <span>₹{grandTotal.toLocaleString("en-IN")}</span>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", color: "#047857", marginTop: "0.2rem" }}>
+                    <span>Less: Advance Already Paid:</span>
+                    <span>- ₹{advPaid.toLocaleString("en-IN")}</span>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", color: "#dc2626", fontWeight: 700, marginTop: "0.2rem" }}>
+                    <span>Balance Due After Settlement:</span>
+                    <span>₹{remainingAfterPay.toLocaleString("en-IN")}</span>
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.5rem" }}>
+                  <button
+                    type="button"
+                    onClick={() => setFinalizeModalEvent(null)}
+                    style={{
+                      padding: "0.6rem 1.1rem",
+                      backgroundColor: "#f4f4f5",
+                      border: "none",
+                      borderRadius: "6px",
+                      cursor: "pointer",
+                      fontSize: "0.85rem",
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    style={{
+                      padding: "0.6rem 1.25rem",
+                      backgroundColor: "#18181b",
+                      color: "#ffffff",
+                      border: "none",
+                      borderRadius: "6px",
+                      cursor: "pointer",
+                      fontSize: "0.85rem",
+                      fontWeight: 600,
+                    }}
+                  >
+                    {isSubmitting ? "Generating Final Bill..." : "Confirm & Generate Final Bill"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* MARKETING HANDOFF AUDIENCE SELECTOR MODAL */}
       {marketingModalOpen && selected?.organizationId && (

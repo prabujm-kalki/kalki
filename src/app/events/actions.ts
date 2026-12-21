@@ -441,6 +441,10 @@ export async function upsertEvent(params: {
   comboId?: string | null;
   pricePerPax?: number;
   hallRent?: number;
+  cleaningFee?: number;
+  acRatePerHour?: number;
+  acHours?: number;
+  acCharge?: number;
   contactName: string;
   contactPhone: string;
   contactEmail?: string;
@@ -450,12 +454,16 @@ export async function upsertEvent(params: {
   status?: string;
   // Financial inputs
   advancePaid?: number;
-  advancePaymentMethod?: "CASH" | "UPI";
+  advancePaymentMethod?: "CASH" | "UPI" | "NEFT" | string;
   discountAmount?: number;
 }) {
-  const pax = params.guaranteedPax || 50;
+  const tentativePax = params.expectedPax || params.guaranteedPax || 50;
+  const pax = params.guaranteedPax || tentativePax;
   let pPerPax = params.pricePerPax || 0;
-  let hRent = params.hallRent || 0;
+  let hRent = params.hallRent ?? 0;
+  let cFee = params.cleaningFee ?? 0;
+  let acRate = params.acRatePerHour ?? 0;
+  const acHoursVal = params.acHours ?? 0;
 
   // Auto-resolve combo pricing tier if comboId specified and pricePerPax not manually set
   if (params.comboId && (!pPerPax || pPerPax === 0)) {
@@ -485,15 +493,20 @@ export async function upsertEvent(params: {
     }
   }
 
-  // Auto-resolve hall rent if hallId specified and hallRent not manually set
-  if (params.hallId && (!hRent || hRent === 0)) {
+  // Auto-resolve hall rent, cleaning fee, and AC rate if hallId specified and not manually set
+  if (params.hallId) {
     const [hall] = await db
       .select()
       .from(eventConfigurations)
       .where(eq(eventConfigurations.id, params.hallId))
       .limit(1);
-    if (hall) hRent = Number(hall.baseRent);
+    if (hall) {
+      if (!hRent || hRent === 0) hRent = Number(hall.baseRent);
+      if (params.cleaningFee === undefined) cFee = Number(hall.cleaningFee);
+      if (params.acRatePerHour === undefined) acRate = Number(hall.acRatePerHour);
+    }
   }
+  const acChargeVal = params.acCharge !== undefined ? params.acCharge : acHoursVal * acRate;
 
   // 1. Customer Handoff & Tagging (CRM integration)
   let customerId: string | null = null;
@@ -556,11 +569,12 @@ export async function upsertEvent(params: {
     }
   }
 
-  const foodCost = pax * pPerPax;
-  const grandTotal = foodCost + hRent - (params.discountAmount || 0);
+  const foodCost = tentativePax * pPerPax;
+  const additionalChargesVal = cFee + acChargeVal;
+  const grandTotal = Math.max(0, foodCost + hRent + additionalChargesVal - (params.discountAmount || 0));
   const advance = params.advancePaid || 0;
   const balance = Math.max(0, grandTotal - advance);
-  const paymentStatus = advance >= grandTotal ? "PAID" : advance > 0 ? "PARTIAL" : "UNPAID";
+  const paymentStatus = advance >= grandTotal && grandTotal > 0 ? "PAID" : advance > 0 ? "PARTIAL" : "UNPAID";
 
   let eventId = params.id;
   const initialStatus = params.status || (advance > 0 ? "BOOKED_PAID" : "ENQUIRY");
@@ -574,11 +588,15 @@ export async function upsertEvent(params: {
         eventDate: new Date(params.eventDate),
         timeSlot: params.timeSlot,
         guaranteedPax: pax,
-        expectedPax: params.expectedPax || pax,
+        expectedPax: tentativePax,
         hallId: params.hallId || null,
         comboId: params.comboId || null,
         pricePerPax: pPerPax.toString(),
         hallRent: hRent.toString(),
+        cleaningFee: cFee.toFixed(2),
+        acRatePerHour: acRate.toFixed(2),
+        acHours: acHoursVal.toFixed(2),
+        acCharge: acChargeVal.toFixed(2),
         contactName: params.contactName,
         contactPhone: params.contactPhone,
         contactEmail: params.contactEmail || null,
@@ -602,6 +620,9 @@ export async function upsertEvent(params: {
       .set({
         totalFoodCost: foodCost.toString(),
         hallRentAmount: hRent.toString(),
+        cleaningCharge: cFee.toFixed(2),
+        acCharge: acChargeVal.toFixed(2),
+        additionalCharges: additionalChargesVal.toFixed(2),
         discountAmount: (params.discountAmount || 0).toString(),
         grandTotal: grandTotal.toString(),
         advancePaid: advance.toString(),
@@ -624,9 +645,13 @@ export async function upsertEvent(params: {
         eventDate: new Date(params.eventDate),
         timeSlot: params.timeSlot,
         guaranteedPax: pax,
-        expectedPax: params.expectedPax || pax,
+        expectedPax: tentativePax,
         pricePerPax: pPerPax.toString(),
         hallRent: hRent.toString(),
+        cleaningFee: cFee.toFixed(2),
+        acRatePerHour: acRate.toFixed(2),
+        acHours: acHoursVal.toFixed(2),
+        acCharge: acChargeVal.toFixed(2),
         status: initialStatus,
         contactName: params.contactName,
         contactPhone: params.contactPhone,
@@ -645,6 +670,9 @@ export async function upsertEvent(params: {
       eventId,
       totalFoodCost: foodCost.toString(),
       hallRentAmount: hRent.toString(),
+      cleaningCharge: cFee.toFixed(2),
+      acCharge: acChargeVal.toFixed(2),
+      additionalCharges: additionalChargesVal.toFixed(2),
       discountAmount: (params.discountAmount || 0).toString(),
       grandTotal: grandTotal.toString(),
       advancePaid: advance.toString(),
@@ -698,18 +726,21 @@ export async function upsertEvent(params: {
     });
   }
 
-  // Automatic Invoice & Receipt Handshake: If advance payment was made, generate invoice & finance receipt immediately
-  if (advance > 0 || initialStatus === "BOOKED_PAID") {
+  // Industry-Standard Advance Receipt Handshake:
+  // At booking time, record the Advance Receipt & GL entry (Cash/UPI/NEFT) WITHOUT generating a premature Final Sales Invoice.
+  // The Final Sales Invoice is generated on the function date once actual plate count & AC hours are finalized.
+  if (advance > 0) {
     try {
-      await generateEventSalesInvoice({
+      await recordEventAdvanceReceipt({
         eventId,
         organizationId: params.organizationId,
         locationId: params.locationId,
         userId: "00000000-0000-0000-0000-000000000000",
+        amount: advance,
         paymentMethod: params.advancePaymentMethod || "CASH",
       });
-    } catch (genErr) {
-      console.error("[upsertEvent Auto-Invoice Error]:", genErr);
+    } catch (advErr) {
+      console.error("[upsertEvent Advance Receipt Error]:", advErr);
     }
   }
 
@@ -825,15 +856,352 @@ export async function updateEventStatus(params: {
 }
 
 // ----------------------------------------------------
-// 4. FINANCIAL HANDSHAKE (Sales Channel Segregation)
+// 4. FINANCIAL HANDSHAKE (Industry-Standard Two-Stage)
 // ----------------------------------------------------
+
+async function ensureEventCustomer(event: typeof events.$inferSelect): Promise<string> {
+  if (event.customerId) return event.customerId;
+  const [c] = await db
+    .insert(customers)
+    .values({
+      organizationId: event.organizationId,
+      name: event.contactName,
+      phone: event.contactPhone,
+      email: event.contactEmail || null,
+    })
+    .returning();
+  await db.update(events).set({ customerId: c.id }).where(eq(events.id, event.id));
+  return c.id;
+}
+
+function normalizeEventPaymentMethod(method?: string): "CASH" | "UPI" | "NEFT" {
+  const upper = String(method || "CASH").toUpperCase();
+  if (upper === "UPI") return "UPI";
+  if (upper === "NEFT" || upper === "BANK" || upper === "BANK_TRANSFER") return "NEFT";
+  return "CASH";
+}
+
+async function createEventReceiptAndJournal(params: {
+  organizationId: string;
+  locationId: string;
+  customerId: string;
+  userId: string;
+  amount: number;
+  paymentMethod: string;
+  referenceNumber: string;
+  notes: string;
+  narration: string;
+}) {
+  const normalizedPaymentMethod = normalizeEventPaymentMethod(params.paymentMethod);
+  const isBankOrDigital = normalizedPaymentMethod === "UPI" || normalizedPaymentMethod === "NEFT";
+  const receiptNumber = `REC-EVT-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`;
+
+  const [receipt] = await db
+    .insert(salesReceipts)
+    .values({
+      organizationId: params.organizationId,
+      locationId: params.locationId,
+      customerId: params.customerId,
+      receiptNumber,
+      receiptDate: new Date(),
+      amount: params.amount.toFixed(2),
+      paymentMethod: normalizedPaymentMethod,
+      referenceNumber: params.referenceNumber,
+      notes: params.notes,
+    })
+    .returning();
+
+  const allAccounts = await db
+    .select()
+    .from(accounts)
+    .where(eq(accounts.organizationId, params.organizationId));
+
+  // Industry standard: Credit "Advance from Customers" (liability) if configured, else fallback to Accounts Receivable
+  const creditAccount =
+    allAccounts.find(
+      (a) =>
+        a.controlAccountType === "CUSTOMER_ADVANCE" ||
+        a.name.toLowerCase().includes("advance from customer") ||
+        a.name.toLowerCase().includes("customer advance")
+    ) ||
+    allAccounts.find(
+      (a) =>
+        a.controlAccountType === "ACCOUNTS_RECEIVABLE" ||
+        a.controlAccountType === "CUSTOMER_RECEIVABLE" ||
+        a.code === "1210" ||
+        a.code === "AR-CTRL" ||
+        a.name.toLowerCase().includes("accounts receivable")
+    );
+
+  const debitAccount = isBankOrDigital
+    ? allAccounts.find(
+        (a) =>
+          a.code === "1130" ||
+          a.code === "BANK-001" ||
+          a.name.toLowerCase().includes("bank") ||
+          a.name.toLowerCase().includes("upi")
+      ) || allAccounts.find((a) => a.controlAccountType === "CASH_AND_BANK")
+    : allAccounts.find(
+        (a) =>
+          a.code === "1110" ||
+          a.code === "CASH-001" ||
+          a.name.toLowerCase().includes("cash in hand") ||
+          a.controlAccountType === "CASH"
+      ) ||
+      allAccounts.find((a) => a.code === "1120" || a.name.toLowerCase().includes("petty cash")) ||
+      allAccounts.find((a) => a.controlAccountType === "CASH_AND_BANK");
+
+  if (creditAccount && debitAccount) {
+    const entryNumber = `JE-REC-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`;
+    const [je] = await db
+      .insert(journalEntries)
+      .values({
+        organizationId: params.organizationId,
+        entryNumber,
+        entryDate: new Date().toISOString().split("T")[0],
+        narration: params.narration,
+        sourceModule: "RECEIVABLES",
+        sourceReferenceId: receipt.id,
+        totalAmount: params.amount.toFixed(2),
+        status: "POSTED",
+        createdById: params.userId,
+      })
+      .returning();
+
+    await db.insert(journalLineItems).values([
+      {
+        journalEntryId: je.id,
+        accountId: debitAccount.id,
+        locationId: params.locationId,
+        partyId: params.customerId,
+        partyType: "CUSTOMER",
+        debit: params.amount.toFixed(2),
+        credit: "0",
+        narration: params.narration,
+      },
+      {
+        journalEntryId: je.id,
+        accountId: creditAccount.id,
+        locationId: params.locationId,
+        partyId: params.customerId,
+        partyType: "CUSTOMER",
+        debit: "0",
+        credit: params.amount.toFixed(2),
+        narration: params.narration,
+      },
+    ]);
+  }
+
+  return receipt;
+}
+
+export async function recordEventAdvanceReceipt(params: {
+  eventId: string;
+  organizationId: string;
+  locationId: string;
+  userId: string;
+  amount: number;
+  paymentMethod?: string;
+}) {
+  const { eventId, organizationId, locationId, userId, amount, paymentMethod = "CASH" } = params;
+  if (amount <= 0) return { success: false, error: "Advance amount must be > 0" };
+
+  const [event] = await db
+    .select()
+    .from(events)
+    .where(and(eq(events.id, eventId), eq(events.organizationId, organizationId)))
+    .limit(1);
+  if (!event) return { success: false, error: "Event not found" };
+
+  const [financial] = await db
+    .select()
+    .from(eventFinancials)
+    .where(eq(eventFinancials.eventId, eventId))
+    .limit(1);
+  if (!financial) return { success: false, error: "Financial record not found" };
+
+  // Idempotent: if an advance receipt already exists for this event, do not duplicate
+  if (financial.advanceReceiptId) {
+    return { success: true, receiptId: financial.advanceReceiptId };
+  }
+
+  const customerId = await ensureEventCustomer(event);
+  const normalizedMethod = normalizeEventPaymentMethod(paymentMethod);
+  const bookingRef = `EVT-${event.id.slice(0, 8).toUpperCase()}`;
+
+  const receipt = await createEventReceiptAndJournal({
+    organizationId,
+    locationId,
+    customerId,
+    userId,
+    amount,
+    paymentMethod: normalizedMethod,
+    referenceNumber: bookingRef,
+    notes: `Booking Advance (${normalizedMethod}) for Event: ${event.title}`,
+    narration: `Event Booking Advance (${normalizedMethod}): ${event.title} (Ref: ${bookingRef})`,
+  });
+
+  await db
+    .update(eventFinancials)
+    .set({ advanceReceiptId: receipt.id, updatedAt: new Date() })
+    .where(eq(eventFinancials.id, financial.id));
+
+  try {
+    revalidatePath("/events");
+    revalidatePath("/finance/sales-receivables/receipts");
+    revalidatePath("/sales/day-close");
+  } catch {
+    // Graceful fallback
+  }
+
+  return { success: true, receiptId: receipt.id, receiptNumber: receipt.receiptNumber };
+}
+
+export async function finalizeAndBillEvent(params: {
+  eventId: string;
+  organizationId: string;
+  locationId: string;
+  userId: string;
+  actualPax: number;
+  pricePerPax: number;
+  hallRent: number;
+  cleaningFee: number;
+  acRatePerHour: number;
+  acHours: number;
+  acCharge: number;
+  discountAmount?: number;
+  finalPaymentAmount?: number;
+  finalPaymentMethod?: "CASH" | "UPI" | "NEFT" | string;
+}) {
+  const {
+    eventId,
+    organizationId,
+    locationId,
+    userId,
+    actualPax,
+    pricePerPax,
+    hallRent,
+    cleaningFee,
+    acRatePerHour,
+    acHours,
+    acCharge,
+    discountAmount = 0,
+    finalPaymentAmount = 0,
+    finalPaymentMethod = "CASH",
+  } = params;
+
+  const [event] = await db
+    .select()
+    .from(events)
+    .where(
+      and(
+        eq(events.id, eventId),
+        eq(events.organizationId, organizationId),
+        eq(events.locationId, locationId)
+      )
+    )
+    .limit(1);
+  if (!event) return { success: false, error: "Event not found" };
+
+  const [financial] = await db
+    .select()
+    .from(eventFinancials)
+    .where(eq(eventFinancials.eventId, eventId))
+    .limit(1);
+  if (!financial) return { success: false, error: "Financial record not found" };
+
+  const foodCost = actualPax * pricePerPax;
+  const additionalCharges = cleaningFee + acCharge;
+  const grandTotal = Math.max(0, foodCost + hallRent + additionalCharges - discountAmount);
+  const previousAdvance = Number(financial.advancePaid || 0);
+  const totalPaid = previousAdvance + Math.max(0, finalPaymentAmount);
+  const balanceDue = Math.max(0, grandTotal - totalPaid);
+  const paymentStatus = balanceDue <= 0 ? "PAID" : totalPaid > 0 ? "PARTIAL" : "UNPAID";
+  const nextStatus = balanceDue <= 0 ? "BOOKED_PAID" : "COMPLETED_PENDING";
+
+  await db
+    .update(events)
+    .set({
+      actualPax,
+      guaranteedPax: actualPax,
+      pricePerPax: pricePerPax.toFixed(2),
+      hallRent: hallRent.toFixed(2),
+      cleaningFee: cleaningFee.toFixed(2),
+      acRatePerHour: acRatePerHour.toFixed(2),
+      acHours: acHours.toFixed(2),
+      acCharge: acCharge.toFixed(2),
+      finalizedAt: new Date(),
+      status: nextStatus,
+      updatedAt: new Date(),
+    })
+    .where(eq(events.id, eventId));
+
+  await db
+    .update(eventFinancials)
+    .set({
+      totalFoodCost: foodCost.toFixed(2),
+      hallRentAmount: hallRent.toFixed(2),
+      cleaningCharge: cleaningFee.toFixed(2),
+      acCharge: acCharge.toFixed(2),
+      additionalCharges: additionalCharges.toFixed(2),
+      discountAmount: discountAmount.toFixed(2),
+      grandTotal: grandTotal.toFixed(2),
+      advancePaid: totalPaid.toFixed(2),
+      balanceDue: balanceDue.toFixed(2),
+      paymentStatus,
+      updatedAt: new Date(),
+    })
+    .where(eq(eventFinancials.id, financial.id));
+
+  const invoiceRes = await generateEventSalesInvoice({
+    eventId,
+    organizationId,
+    locationId,
+    userId,
+    paymentMethod: finalPaymentMethod,
+  });
+
+  if (invoiceRes.success && invoiceRes.invoiceId && finalPaymentAmount > 0) {
+    const customerId = await ensureEventCustomer(event);
+    const normalizedMethod = normalizeEventPaymentMethod(finalPaymentMethod);
+    const finalReceipt = await createEventReceiptAndJournal({
+      organizationId,
+      locationId,
+      customerId,
+      userId,
+      amount: finalPaymentAmount,
+      paymentMethod: normalizedMethod,
+      referenceNumber: invoiceRes.invoiceNumber || `EVT-${eventId.slice(0, 8)}`,
+      notes: `Final Settlement (${normalizedMethod}) for Event: ${event.title}`,
+      narration: `Event Final Settlement (${normalizedMethod}): ${event.title} (Ref: ${invoiceRes.invoiceNumber})`,
+    });
+
+    await db.insert(salesReceiptAllocations).values({
+      receiptId: finalReceipt.id,
+      invoiceId: invoiceRes.invoiceId,
+      amountApplied: finalPaymentAmount.toFixed(2),
+    });
+  }
+
+  try {
+    revalidatePath("/events");
+    revalidatePath("/sales/invoices");
+    revalidatePath("/finance/sales-receivables/receipts");
+    revalidatePath("/finance/sales-receivables/invoices");
+    revalidatePath("/sales/day-close");
+  } catch {
+    // Graceful fallback
+  }
+
+  return invoiceRes;
+}
 
 export async function generateEventSalesInvoice(params: {
   eventId: string;
   organizationId: string;
   locationId: string;
   userId: string;
-  paymentMethod?: "CASH" | "UPI" | string;
+  paymentMethod?: "CASH" | "UPI" | "NEFT" | string;
 }) {
   const { eventId, organizationId, locationId, userId, paymentMethod = "CASH" } = params;
 
@@ -950,110 +1318,83 @@ export async function generateEventSalesInvoice(params: {
     });
   }
 
-  // 6. If Advance Payment exists, generate Finance Receipt and Double-Entry Journal Entry
-  let receiptId: string | null = null;
+  if (Number(financial.cleaningCharge) > 0) {
+    await db.insert(salesInvoiceLines).values({
+      invoiceId: invoice.id,
+      description: `Cleaning / Dining Charge`,
+      unitPrice: financial.cleaningCharge,
+      totalAmount: financial.cleaningCharge,
+      itemId: "00000000-0000-0000-0000-000000000003", // Virtual Cleaning Service Item
+      itemDescription: `Cleaning / Dining Charge`,
+      uom: "EVENT",
+      quantity: "1.000",
+      unitRate: financial.cleaningCharge,
+      gstRate: "0.00",
+      taxableAmount: financial.cleaningCharge,
+      lineTotal: financial.cleaningCharge,
+    });
+  }
+
+  if (Number(financial.acCharge) > 0) {
+    const acHrs = Number(event.acHours || 0);
+    const acRate = Number(event.acRatePerHour || 0);
+    const acDesc = acHrs > 0 && acRate > 0 ? `AC Charge (${acHrs} hrs @ ₹${acRate}/hr)` : `AC Charge`;
+    await db.insert(salesInvoiceLines).values({
+      invoiceId: invoice.id,
+      description: acDesc,
+      unitPrice: acHrs > 0 && acRate > 0 ? acRate.toFixed(2) : financial.acCharge,
+      totalAmount: financial.acCharge,
+      itemId: "00000000-0000-0000-0000-000000000004", // Virtual AC Service Item
+      itemDescription: acDesc,
+      uom: acHrs > 0 ? "HR" : "EVENT",
+      quantity: acHrs > 0 ? acHrs.toFixed(3) : "1.000",
+      unitRate: acHrs > 0 && acRate > 0 ? acRate.toFixed(2) : financial.acCharge,
+      gstRate: "0.00",
+      taxableAmount: financial.acCharge,
+      lineTotal: financial.acCharge,
+    });
+  }
+
+  // 6. Allocate existing Advance Receipt (if collected at booking) OR create one if missing
+  let receiptId: string | null = financial.advanceReceiptId || null;
   if (advancePaid > 0) {
     try {
-      const isUpi = String(paymentMethod).toUpperCase() === "UPI";
-      const normalizedPaymentMethod = isUpi ? "UPI" : "CASH";
-      const receiptNumber = `REC-EVT-${Date.now().toString().slice(-6)}`;
-      const [receipt] = await db
-        .insert(salesReceipts)
-        .values({
+      if (receiptId) {
+        const [existingAdvReceipt] = await db
+          .select()
+          .from(salesReceipts)
+          .where(eq(salesReceipts.id, receiptId))
+          .limit(1);
+
+        const amountToAllocate = Math.min(
+          advancePaid,
+          Number(existingAdvReceipt?.amount || advancePaid)
+        );
+        await db.insert(salesReceiptAllocations).values({
+          receiptId,
+          invoiceId: invoice.id,
+          amountApplied: amountToAllocate.toFixed(2),
+        });
+      } else {
+        const normalizedMethod = normalizeEventPaymentMethod(paymentMethod);
+        const receipt = await createEventReceiptAndJournal({
           organizationId,
           locationId,
           customerId,
-          receiptNumber,
-          receiptDate: new Date(),
-          amount: advancePaid.toFixed(2),
-          paymentMethod: normalizedPaymentMethod,
+          userId,
+          amount: advancePaid,
+          paymentMethod: normalizedMethod,
           referenceNumber: invoiceNumber,
-          notes: `Advance payment (${normalizedPaymentMethod}) for Booking: ${event.title} (${invoiceNumber})`,
-        })
-        .returning();
-      receiptId = receipt.id;
+          notes: `Advance payment (${normalizedMethod}) for Booking: ${event.title} (${invoiceNumber})`,
+          narration: `Event Advance Receipt (${normalizedMethod}): ${event.title} (Ref: ${invoiceNumber})`,
+        });
+        receiptId = receipt.id;
 
-      // Allocate advance receipt to this invoice
-      await db.insert(salesReceiptAllocations).values({
-        receiptId: receipt.id,
-        invoiceId: invoice.id,
-        amountApplied: advancePaid.toFixed(2),
-      });
-
-      // Post Double-Entry Journal into General Ledger
-      const allAccounts = await db
-        .select()
-        .from(accounts)
-        .where(eq(accounts.organizationId, organizationId));
-
-      const arAccount = allAccounts.find(
-        (a) =>
-          a.controlAccountType === "ACCOUNTS_RECEIVABLE" ||
-          a.controlAccountType === "CUSTOMER_RECEIVABLE" ||
-          a.code === "1210" ||
-          a.code === "AR-CTRL" ||
-          a.name.toLowerCase().includes("accounts receivable")
-      );
-
-      // Debit account routes strictly to UPI/Bank or Cash in Hand based on cashier selection
-      const debitAccount = isUpi
-        ? allAccounts.find(
-            (a) =>
-              a.code === "1130" ||
-              a.code === "BANK-001" ||
-              a.name.toLowerCase().includes("bank") ||
-              a.name.toLowerCase().includes("upi")
-          ) ||
-          allAccounts.find((a) => a.controlAccountType === "CASH_AND_BANK")
-        : allAccounts.find(
-            (a) =>
-              a.code === "1110" ||
-              a.code === "CASH-001" ||
-              a.name.toLowerCase().includes("cash in hand") ||
-              a.controlAccountType === "CASH"
-          ) ||
-          allAccounts.find((a) => a.code === "1120" || a.name.toLowerCase().includes("petty cash")) ||
-          allAccounts.find((a) => a.controlAccountType === "CASH_AND_BANK");
-
-      if (arAccount && debitAccount) {
-        const entryNumber = `JE-REC-${Date.now().toString().slice(-6)}`;
-        const [je] = await db
-          .insert(journalEntries)
-          .values({
-            organizationId,
-            entryNumber,
-            entryDate: new Date().toISOString().split("T")[0],
-            narration: `Event Advance Receipt (${normalizedPaymentMethod}): ${event.title} (Ref: ${invoiceNumber})`,
-            sourceModule: "RECEIVABLES",
-            sourceReferenceId: receipt.id,
-            totalAmount: advancePaid.toFixed(2),
-            status: "POSTED",
-            createdById: userId,
-          })
-          .returning();
-
-        await db.insert(journalLineItems).values([
-          {
-            journalEntryId: je.id,
-            accountId: debitAccount.id,
-            locationId,
-            partyId: customerId,
-            partyType: "CUSTOMER",
-            debit: advancePaid.toFixed(2),
-            credit: "0",
-            narration: `Advance received via ${normalizedPaymentMethod} for ${event.title}`,
-          },
-          {
-            journalEntryId: je.id,
-            accountId: arAccount.id,
-            locationId,
-            partyId: customerId,
-            partyType: "CUSTOMER",
-            debit: "0",
-            credit: advancePaid.toFixed(2),
-            narration: `AR offset for advance on ${invoiceNumber}`,
-          },
-        ]);
+        await db.insert(salesReceiptAllocations).values({
+          receiptId: receipt.id,
+          invoiceId: invoice.id,
+          amountApplied: advancePaid.toFixed(2),
+        });
       }
     } catch (rcptErr) {
       console.error("[generateEventSalesInvoice Receipt Error]:", rcptErr);

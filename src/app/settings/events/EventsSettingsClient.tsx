@@ -17,6 +17,7 @@ export interface HallConfig {
   capacity: number;
   baseRent: string | number;
   cleaningFee: string | number;
+  acRatePerHour?: string | number;
   cautionDeposit: string | number;
   timeSlots: string[];
   functionTypes: string[];

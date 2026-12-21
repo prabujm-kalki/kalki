@@ -35,6 +35,7 @@ export default async function EventsSettingsPage({
       capacity: h.capacity,
       baseRent: h.baseRent,
       cleaningFee: h.cleaningFee,
+      acRatePerHour: h.acRatePerHour,
       cautionDeposit: h.cautionDeposit,
       timeSlots: Array.isArray(h.timeSlots) ? (h.timeSlots as string[]) : [],
       functionTypes: Array.isArray(h.functionTypes) ? (h.functionTypes as string[]) : [],
