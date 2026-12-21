@@ -11,7 +11,7 @@ import {
   vendorItems,
   itemCategories,
 } from "@/db/schema";
-import { eq, and, inArray, sql, desc, gte } from "drizzle-orm";
+import { eq, ne, and, inArray, sql, desc, gte } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import crypto from "crypto";
@@ -175,7 +175,9 @@ export async function fetchEodStockCloseData(params: {
       .where(
         and(
           eq(items.organizationId, organizationId),
-          eq(items.locationId, locationId)
+          eq(items.locationId, locationId),
+          eq(items.isActive, true),
+          ne(items.itemType, "EXPENSE")
         )
       ),
     db
@@ -294,6 +296,8 @@ export async function fetchEodStockCloseData(params: {
       .where(
         and(
           eq(vendorItems.organizationId, organizationId),
+          eq(vendorItems.locationId, locationId),
+          eq(vendorItems.isActive, true),
           inArray(vendorItems.vendorId, dueVendorIds)
         )
       );
@@ -540,7 +544,14 @@ export async function submitEodStockCloseAction(params: {
           })
           .from(vendorItems)
           .innerJoin(vendors, eq(vendorItems.vendorId, vendors.id))
-          .where(and(eq(vendorItems.organizationId, params.organizationId), inArray(vendorItems.itemId, itemIds))),
+          .where(
+            and(
+              eq(vendorItems.organizationId, params.organizationId),
+              eq(vendorItems.locationId, params.locationId),
+              eq(vendorItems.isActive, true),
+              inArray(vendorItems.itemId, itemIds)
+            )
+          ),
       ]);
 
       const itemMap = new Map(itemRows.map((i) => [i.id, i]));
