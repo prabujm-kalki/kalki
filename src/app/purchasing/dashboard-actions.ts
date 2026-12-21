@@ -375,7 +375,7 @@ export async function fetchPurchaseDashboardData(params?: {
       .leftJoin(organizations, eq(purchaseOrders.organizationId, organizations.id))
       .where(and(...poDateFilters, ...poTenantFilters))
       .orderBy(desc(purchaseOrders.createdAt))
-      .limit(6);
+      .limit(15);
 
     // 12. Pending Deliveries & Follow-ups (Actionable POs)
     const pendingDeliveriesPromise = db
@@ -826,7 +826,18 @@ export async function fetchPurchaseDashboardData(params?: {
       (r) => !(r.status === "AUDITED" && poVendorDateKeys.has(`${r.vendorName.toLowerCase()}__${r.date}`))
     );
 
-    const recentPurchases: RecentPurchaseItem[] = [...filteredRoutineItems, ...standardPurchases];
+    const activeRoutineItems = filteredRoutineItems.filter(
+      (r) => r.status !== "CANCELLED" && r.status !== "AUDITED"
+    );
+    const concludedRoutineItems = filteredRoutineItems.filter(
+      (r) => r.status === "CANCELLED" || r.status === "AUDITED"
+    );
+
+    const recentPurchases: RecentPurchaseItem[] = [
+      ...activeRoutineItems,
+      ...standardPurchases,
+      ...concludedRoutineItems,
+    ];
 
     // Map Pending Deliveries
     const pendingDeliveries: PendingDeliveryItem[] = pendingDeliveriesRaw.map((po) => {
