@@ -428,7 +428,7 @@ export async function getVendorInvoices(actor: Actor, scope: z.infer<typeof scop
   if (!scopeSchema.safeParse(scope).success || !z.string().uuid().safeParse(vendorId).success) {
     throw new FinanceServiceError("Invalid input", "INVALID_INPUT");
   }
-  await requireScopeAccess(actor, scope, employeePermissions.read);
+  await requireScopeAccess(actor, scope);
 
   return await db
     .select()
@@ -448,7 +448,7 @@ export async function getVendorLedger(actor: Actor, scope: z.infer<typeof scopeS
   if (!scopeSchema.safeParse(scope).success || !z.string().uuid().safeParse(vendorId).success) {
     throw new FinanceServiceError("Invalid input", "INVALID_INPUT");
   }
-  await requireScopeAccess(actor, scope, employeePermissions.read);
+  await requireScopeAccess(actor, scope);
 
   const ledgerRows = await db
     .select()
