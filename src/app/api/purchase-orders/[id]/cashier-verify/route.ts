@@ -17,6 +17,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       verifiedLines, 
       cashierBillAmount, 
       cashierPaymentMethod, 
+      sourceAccountId,
       cashierAttachments, 
       calculatedTotal 
     } = await req.json();
@@ -63,13 +64,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         );
     }
 
+    const finalAttachments = Array.isArray(cashierAttachments) ? [...cashierAttachments] : [];
+    if (sourceAccountId) {
+      finalAttachments.push({ type: "SOURCE_ACCOUNT", accountId: sourceAccountId });
+    }
+
     // Update PO status to accounts_pending
     await db.update(purchaseOrders)
       .set({
         status: "accounts_pending",
         cashierBillAmount: Number(cashierBillAmount).toString(),
         cashierPaymentMethod,
-        cashierAttachments: cashierAttachments || null,
+        cashierAttachments: finalAttachments.length > 0 ? finalAttachments : null,
       })
       .where(eq(purchaseOrders.id, id));
 

@@ -67,7 +67,7 @@ const createVendorSchema = scopeSchema.extend({
   paymentTerms: z.enum(Object.keys(PaymentTermsMap) as [string, ...string[]]).nullable().optional(),
   creditDays: z.number().int().min(0).nullable().optional(),
   creditLimitAmount: z.number().min(0).nullable().optional(),
-  poDeliveryMethod: z.enum(["WHATSAPP", "EMAIL", "MANUAL"]).optional().default("WHATSAPP"),
+  poDeliveryMethod: z.enum(["WHATSAPP", "EMAIL", "MANUAL", "NONE"]).optional().default("WHATSAPP"),
   poWhatsappPreference: z.enum(["TEXT_ONLY", "PDF_LINK_ONLY", "TEXT_AND_PDF_LINK"]).optional().default("TEXT_AND_PDF_LINK"),
   expectedDeliveryDays: z.number().int().min(0).max(365).optional().default(2),
 }).strict().refine((data) => {
@@ -119,7 +119,7 @@ const updateVendorSchema = scopeSchema.extend({
   creditDays: z.number().int().min(0).nullable().optional(),
   creditLimitAmount: z.number().min(0).nullable().optional(),
   isActive: z.boolean().optional(),
-  poDeliveryMethod: z.enum(["WHATSAPP", "EMAIL", "MANUAL"]).optional(),
+  poDeliveryMethod: z.enum(["WHATSAPP", "EMAIL", "MANUAL", "NONE"]).optional(),
   poWhatsappPreference: z.enum(["TEXT_ONLY", "PDF_LINK_ONLY", "TEXT_AND_PDF_LINK"]).optional(),
   expectedDeliveryDays: z.number().int().min(0).max(365).nullable().optional(),
 }).strict();

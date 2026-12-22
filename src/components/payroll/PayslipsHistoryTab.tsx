@@ -408,7 +408,9 @@ export function PayslipsHistoryTab() {
                           </select>
                         </div>
                         <div style={{ flex: "1.4 1 180px" }}>
-                          <label style={{ display: "block", marginBottom: "0.4rem", fontSize: "0.8rem", fontWeight: 500 }}>Source Account</label>
+                          <label style={{ display: "block", marginBottom: "0.4rem", fontSize: "0.8rem", fontWeight: 500 }}>
+                            {row.mode === "CASH" ? "Cash Drawer / Till Account" : "Source Bank Account"}
+                          </label>
                           <select
                             className="kalki-input"
                             value={row.accountId}
@@ -419,9 +421,16 @@ export function PayslipsHistoryTab() {
                             }}
                           >
                             <option value="">System Default (Bank/Cash)</option>
-                            {paymentAccounts.map(acc => (
-                              <option key={acc.id} value={acc.id}>{acc.name} ({acc.code})</option>
-                            ))}
+                            {paymentAccounts
+                              .filter(acc => {
+                                if (row.mode === "CASH") {
+                                  return acc.code === "1110" || acc.code === "1120" || acc.name.toLowerCase().includes("cash") || acc.name.toLowerCase().includes("petty");
+                                }
+                                return acc.code === "1130" || acc.name.toLowerCase().includes("bank") || acc.name.toLowerCase().includes("current") || !acc.name.toLowerCase().includes("cash");
+                              })
+                              .map(acc => (
+                                <option key={acc.id} value={acc.id}>{acc.name} ({acc.code})</option>
+                              ))}
                           </select>
                         </div>
                         <div style={{ flex: "1 1 120px" }}>

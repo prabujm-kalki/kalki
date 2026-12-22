@@ -163,10 +163,10 @@ export function VendorForm({
             name="creditLimitAmount" 
             type="number" 
             min="0"
-            required
+            required={derivedCreditDays !== 0}
             disabled={submitting} 
             defaultValue={initialData?.creditLimitAmount} 
-            placeholder="e.g. 150000"
+            placeholder={derivedCreditDays === 0 ? "Optional (No credit)" : "e.g. 150000"}
           />
         </div>
       </KalkiSection>
@@ -183,6 +183,7 @@ export function VendorForm({
             <option value="WHATSAPP">WhatsApp</option>
             <option value="EMAIL">Email</option>
             <option value="MANUAL">Manual</option>
+            <option value="NONE">No Delivery (Off)</option>
           </KalkiSelect>
 
           <KalkiSelect 

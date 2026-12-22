@@ -133,7 +133,8 @@ export async function getDayCloseContext(
         eq(payments.organizationId, organizationId),
         eq(payments.locationId, locationId),
         eq(payments.paymentMode, "CASH"),
-        eq(payments.paymentDate, date)
+        eq(payments.paymentDate, date),
+        sql`(${accounts.code} = '1120' OR LOWER(${accounts.name}) LIKE '%petty cash%')`
       )
     );
 
@@ -472,23 +473,42 @@ export async function closeDay(
         )
       );
 
-    // 3b. Include Today's Vendor / PO Payments made via Cash / Petty Cash
+    // 3b. Include Today's Vendor / PO Payments made via Petty Cash only (exclude Cash in Hand)
     const vendorCashPayments = await tx
       .select({
         id: payments.id,
         amount: payments.amount,
       })
       .from(payments)
+      .leftJoin(
+        journalEntries,
+        and(
+          sql`${journalEntries.sourceReferenceId} = ${payments.id}::text`,
+          eq(journalEntries.organizationId, organizationId)
+        )
+      )
+      .leftJoin(
+        journalLineItems,
+        and(
+          eq(journalLineItems.journalEntryId, journalEntries.id),
+          sql`CAST(${journalLineItems.credit} AS NUMERIC) > 0`
+        )
+      )
+      .leftJoin(accounts, eq(journalLineItems.accountId, accounts.id))
       .where(
         and(
           eq(payments.organizationId, organizationId),
           eq(payments.locationId, locationId),
           eq(payments.paymentMode, "CASH"),
-          eq(payments.paymentDate, date)
+          eq(payments.paymentDate, date),
+          sql`(${accounts.code} = '1120' OR LOWER(${accounts.name}) LIKE '%petty cash%')`
         )
       );
 
+    const seenPaymentIds = new Set<string>();
     for (const vp of vendorCashPayments) {
+      if (seenPaymentIds.has(vp.id)) continue;
+      seenPaymentIds.add(vp.id);
       const amt = parseFloat(vp.amount || "0");
       if (amt > 0) {
         cashExpenses += amt;

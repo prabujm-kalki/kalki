@@ -130,7 +130,7 @@ export async function enqueueInvoiceForFeedback(
       customerPhone: phone,
       billDate: billDateStr,
       billNumber: input.invoiceNumber,
-      orderCategory: (input.orderCategory || "DINE_IN").toUpperCase(),
+      orderCategory: (input.orderCategory || "UNKNOWN").toUpperCase(),
       billAmount: String(input.grandTotal ?? "0.00"),
       status: "PENDING",
     })

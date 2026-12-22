@@ -297,6 +297,9 @@ export async function getFinanceDashboardMetrics(
     eq(purchaseOrders.organizationId, organizationId),
     inArray(purchaseOrders.status, ["received", "audited"])
   ];
+  if (locationId && locationId !== "ALL") {
+    auditConditions.push(eq(purchaseOrders.locationId, locationId));
+  }
   if (isSystemOwner) {
     const ownerOrConds = [
       eq(purchaseOrders.status, 'audited'),
@@ -319,6 +322,9 @@ export async function getFinanceDashboardMetrics(
     eq(purchaseOrders.organizationId, organizationId),
     eq(purchaseOrders.status, "accounts_pending")
   ];
+  if (locationId && locationId !== "ALL") {
+    billsConditions.push(eq(purchaseOrders.locationId, locationId));
+  }
   if (isSystemOwner) {
     const sysOwnerOrConds = [
       isNull(purchaseOrders.billReviewRoleId),

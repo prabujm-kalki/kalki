@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useRouter, useParams, useSearchParams } from "next/navigation";
+import { fetchBankAccounts } from "@/app/finance/banking-actions";
 
 export default function CashierVerifyPage() {
   const router = useRouter();
@@ -18,6 +19,8 @@ export default function CashierVerifyPage() {
   
   const [cashierBillAmount, setCashierBillAmount] = useState("");
   const [cashierPaymentMethod, setCashierPaymentMethod] = useState("CASH");
+  const [accountsList, setAccountsList] = useState<any[]>([]);
+  const [selectedAccountId, setSelectedAccountId] = useState("");
   const [attachments, setAttachments] = useState<{type: string, url: string}[]>([]);
   
   // Dummy states for file uploading in UI
@@ -39,6 +42,16 @@ export default function CashierVerifyPage() {
       const data = await res.json();
       setPo(data.po);
       setVendorName(data.vendorName || "Direct Vendor");
+
+      if (data.po?.organizationId && data.po?.locationId) {
+        fetchBankAccounts(data.po.organizationId, data.po.locationId)
+          .then((accRes) => {
+            if (accRes.success && accRes.data) {
+              setAccountsList(accRes.data);
+            }
+          })
+          .catch(console.error);
+      }
       
       const initializedLines = (data.lines || []).map((l: any) => ({
         ...l,
@@ -55,6 +68,28 @@ export default function CashierVerifyPage() {
   useEffect(() => {
     fetchPODetails();
   }, [fetchPODetails]);
+
+  useEffect(() => {
+    if (accountsList.length === 0 || cashierPaymentMethod === "CREDIT") {
+      setSelectedAccountId("");
+      return;
+    }
+    if (cashierPaymentMethod === "CASH") {
+      const cashAcc =
+        accountsList.find((a: any) => a.code === "1120" || a.name.toLowerCase().includes("petty")) ||
+        accountsList.find((a: any) => a.code === "1110" || a.name.toLowerCase().includes("cash in hand") || a.name.toLowerCase().includes("till"));
+      setSelectedAccountId(cashAcc ? cashAcc.id : "");
+    } else {
+      const bankAcc = accountsList.find(
+        (a: any) => a.code === "1130" || a.name.toLowerCase().includes("bank") || a.name.toLowerCase().includes("current")
+      );
+      setSelectedAccountId(bankAcc ? bankAcc.id : "");
+    }
+  }, [cashierPaymentMethod, accountsList]);
+
+  const selectedAccount = accountsList.find((a: any) => a.id === selectedAccountId);
+  const currentAvailableBalance = selectedAccount ? Number(selectedAccount.balance || 0) : null;
+  const numBillAmount = Number(cashierBillAmount || 0);
 
   const handleRateChange = (index: number, value: string) => {
     const newLines = [...lines];
@@ -109,6 +144,7 @@ export default function CashierVerifyPage() {
           })),
           cashierBillAmount,
           cashierPaymentMethod,
+          sourceAccountId: cashierPaymentMethod !== "CREDIT" ? selectedAccountId || undefined : undefined,
           cashierAttachments: atts,
           calculatedTotal,
         }),
@@ -220,10 +256,51 @@ export default function CashierVerifyPage() {
                 style={{ width: "100%", padding: "8px", borderRadius: "4px", border: "1px solid var(--border-color)" }}
               >
                 <option value="CASH">Cash</option>
-                <option value="CREDIT">Credit</option>
+                <option value="UPI">UPI</option>
                 <option value="NEFT">NEFT</option>
+                <option value="CREDIT">Credit</option>
               </select>
             </div>
+
+            {cashierPaymentMethod !== "CREDIT" && (
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                  <label style={{ fontSize: "14px", fontWeight: 500 }}>
+                    {cashierPaymentMethod === "CASH" ? "Cash Drawer / Till Account" : "Source Bank Account"}
+                  </label>
+                  {currentAvailableBalance !== null && (
+                    <span
+                      style={{
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        color: currentAvailableBalance < 0 || currentAvailableBalance < numBillAmount ? "#dc2626" : "#16a34a",
+                      }}
+                    >
+                      Available: ₹{currentAvailableBalance.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                    </span>
+                  )}
+                </div>
+                <select
+                  value={selectedAccountId}
+                  onChange={(e) => setSelectedAccountId(e.target.value)}
+                  style={{ width: "100%", padding: "8px", borderRadius: "4px", border: "1px solid var(--border-color)" }}
+                >
+                  <option value="">Select account...</option>
+                  {accountsList
+                    .filter((a: any) => {
+                      if (cashierPaymentMethod === "CASH") {
+                        return a.code === "1110" || a.code === "1120" || a.name.toLowerCase().includes("cash") || a.name.toLowerCase().includes("petty");
+                      }
+                      return a.code === "1130" || a.name.toLowerCase().includes("bank") || a.name.toLowerCase().includes("current") || !a.name.toLowerCase().includes("cash");
+                    })
+                    .map((acc: any) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name} ({acc.code}) — Balance: ₹{Number(acc.balance || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
 
             <div style={{ border: "1px dashed var(--border-color)", padding: "12px", borderRadius: "4px", backgroundColor: "var(--background)" }}>
               <label style={{ display: "block", marginBottom: "6px", fontSize: "14px", fontWeight: 500 }}>Attach Bill (Mandatory)</label>

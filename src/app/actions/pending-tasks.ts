@@ -442,8 +442,8 @@ export async function fetchGlobalPendingTasks(params?: {
 
     // Map Cashier Payment Audit Queue (Received / Audited POs)
     for (const po of pendingCashierAudits) {
-      // 1. Check if current user directly holds the billReviewRole (e.g. Cashier)
-      const isRoleAssigned = po.billReviewRoleId ? userRoleIds.includes(po.billReviewRoleId) : false;
+      // 1. Check if current user directly holds the billReviewRole (e.g. Cashier), or if no specific role is assigned
+      const isRoleAssigned = po.billReviewRoleId ? userRoleIds.includes(po.billReviewRoleId) : true;
       
       // 2. Check if the designated role is vacant across the organization
       const isRoleVacant = po.billReviewRoleId ? !occupiedRoleIds.has(po.billReviewRoleId) : true;
