@@ -86,6 +86,7 @@ export default function FeedbackDeskClient({
   const [serviceTags, setServiceTags] = useState<string[]>([]);
   const [ambienceTags, setAmbienceTags] = useState<string[]>([]);
   const [itemRatings, setItemRatings] = useState<Record<number, number>>({});
+  const [discoverySource, setDiscoverySource] = useState<string | null>(null);
   const [voiceNoteUrl, setVoiceNoteUrl] = useState<string | null>(null);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [isUploadingVoice, setIsUploadingVoice] = useState(false);
@@ -125,6 +126,7 @@ export default function FeedbackDeskClient({
         setServiceTags([]);
         setAmbienceTags([]);
         setItemRatings({});
+        setDiscoverySource(null);
         setVoiceNoteUrl(null);
         setIsRecordingVoice(false);
         setRemarks("");
@@ -202,6 +204,7 @@ export default function FeedbackDeskClient({
             service: serviceTags,
             ambience: isDineIn ? ambienceTags : [],
             voiceNoteUrl,
+            discoverySource,
           },
           itemRatings: ratedItems,
           remarks,
@@ -1067,6 +1070,53 @@ export default function FeedbackDeskClient({
                   >
                     <Trash2 size={16} />
                   </button>
+                </div>
+              )}
+
+              {(activeCall.customerInsights?.totalVisits ?? 0) <= 1 && (
+                <div
+                  style={{
+                    marginTop: "0.75rem",
+                    padding: "0.75rem",
+                    borderRadius: "10px",
+                    background: "#f8fafc",
+                    border: "1px solid #e2e8f0",
+                  }}
+                >
+                  <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "#1e293b", marginBottom: "0.5rem" }}>
+                    First-Time Customer: How did they know about us?
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                    {["Instagram", "Highway Board", "Friends", "Other"].map((source) => {
+                      const selected = discoverySource === source;
+                      return (
+                        <label
+                          key={source}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            padding: "6px 10px",
+                            borderRadius: "8px",
+                            border: selected ? "1px solid #2563eb" : "1px solid #cbd5e1",
+                            background: selected ? "#eff6ff" : "#ffffff",
+                            color: selected ? "#1d4ed8" : "#334155",
+                            fontSize: "0.8rem",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            onChange={() => setDiscoverySource(selected ? null : source)}
+                            style={{ accentColor: "#2563eb" }}
+                          />
+                          {source}
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 

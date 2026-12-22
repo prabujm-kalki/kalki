@@ -478,6 +478,7 @@ export async function submitFeedbackRating(input: {
     service?: string[];
     ambience?: string[];
     voiceNoteUrl?: string | null;
+    discoverySource?: string | null;
   };
   itemRatings?: { itemName: string; quantity: string; rating: number }[];
   remarks?: string | null;

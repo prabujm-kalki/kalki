@@ -96,26 +96,25 @@ export async function enqueueInvoiceForFeedback(
     return false;
   }
 
-  // Cooldown period: if customer already completed feedback within cooldownDays, skip
+  // Cooldown period: if customer already has any feedback call within cooldownDays, skip
   if (cooldownDays > 0) {
     const cooldownStart = new Date(input.invoiceDate);
     cooldownStart.setDate(cooldownStart.getDate() - cooldownDays);
     const cooldownStartStr = cooldownStart.toISOString().slice(0, 10);
 
-    const [recentCompleted] = await executor
+    const [recentCall] = await executor
       .select({ id: feedbackCalls.id })
       .from(feedbackCalls)
       .where(
         and(
           eq(feedbackCalls.organizationId, input.organizationId),
           eq(feedbackCalls.customerPhone, phone),
-          eq(feedbackCalls.status, "COMPLETED"),
           gte(feedbackCalls.billDate, cooldownStartStr)
         )
       )
       .limit(1);
 
-    if (recentCompleted) {
+    if (recentCall) {
       return false;
     }
   }
