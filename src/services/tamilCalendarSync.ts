@@ -3,6 +3,8 @@ import {
   getPanchangam,
   tithiNames,
   nakshatraNames,
+  findSankrantisInRange,
+  getSunset,
 } from "@ishubhamx/panchangam-js";
 import { db } from "@/db";
 import {
@@ -27,48 +29,115 @@ import {
 } from "./tamilCalendarEngine";
 
 /**
- * Approximate Tamil Solar Month start dates (Gregorian month 1-12, day).
- * Chithirai (Apr 14), Vaikasi (May 15), Aani (Jun 15), Aadi (Jul 17),
- * Aavani (Aug 17), Purattasi (Sep 17), Aippasi (Oct 18), Karthigai (Nov 17),
- * Margazhi (Dec 16), Thai (Jan 14), Maasi (Feb 13), Panguni (Mar 15).
+ * Sidereal Rashi index (0 = Mesha/Aries .. 11 = Meena/Pisces) to Tamil Solar Month name.
  */
-const TAMIL_SOLAR_MONTHS: { name: string; startMonth: number; startDay: number }[] = [
-  { name: "Thai", startMonth: 1, startDay: 14 },
-  { name: "Maasi", startMonth: 2, startDay: 13 },
-  { name: "Panguni", startMonth: 3, startDay: 15 },
-  { name: "Chithirai", startMonth: 4, startDay: 14 },
-  { name: "Vaikasi", startMonth: 5, startDay: 15 },
-  { name: "Aani", startMonth: 6, startDay: 15 },
-  { name: "Aadi", startMonth: 7, startDay: 17 },
-  { name: "Aavani", startMonth: 8, startDay: 17 },
-  { name: "Purattasi", startMonth: 9, startDay: 17 },
-  { name: "Aippasi", startMonth: 10, startDay: 18 },
-  { name: "Karthigai", startMonth: 11, startDay: 17 },
-  { name: "Margazhi", startMonth: 12, startDay: 16 },
+const RASHI_TO_TAMIL_MONTH: readonly string[] = [
+  "Chithirai", // 0: Mesha
+  "Vaikasi",   // 1: Vrishabha
+  "Aani",      // 2: Mithuna
+  "Aadi",      // 3: Karkata
+  "Aavani",    // 4: Simha
+  "Purattasi", // 5: Kanya
+  "Aippasi",   // 6: Tula
+  "Karthigai", // 7: Vrischika
+  "Margazhi",  // 8: Dhanus
+  "Thai",      // 9: Makara
+  "Maasi",     // 10: Kumbha
+  "Panguni",   // 11: Meena
 ];
 
-export function getTamilSolarDate(year: number, month: number, day: number): {
+export interface TamilMonthBoundary {
+  tamilMonth: string;
+  startDateStr: string;
+  startUtcMs: number;
+}
+
+/**
+ * Computes exact Tamil solar month start dates using Surya Sankranti times
+ * and the Tamil Nadu sunset rule (if Sankranti occurs after sunset in IST,
+ * the month begins on the following Gregorian day).
+ */
+export function buildTamilMonthBoundaries(
+  startYear: number,
+  endYear: number,
+  observer: Observer = new Observer(
+    ERODE_COORDS.latitude,
+    ERODE_COORDS.longitude,
+    0
+  )
+): TamilMonthBoundary[] {
+  const rangeStart = new Date(Date.UTC(startYear - 1, 10, 1));
+  const rangeEnd = new Date(Date.UTC(endYear + 1, 1, 15));
+  const sankrantis = findSankrantisInRange(rangeStart, rangeEnd);
+
+  const boundaries: TamilMonthBoundary[] = [];
+  for (const s of sankrantis) {
+    const tamilMonth = RASHI_TO_TAMIL_MONTH[s.rashi];
+    if (!tamilMonth) continue;
+
+    const exact = new Date(s.exactTime);
+    const istDate = exact.toLocaleDateString("en-CA", {
+      timeZone: ERODE_COORDS.timezone,
+    });
+    const sunset = getSunset(new Date(`${istDate}T06:30:00Z`), observer);
+
+    let startDateStr = istDate;
+    if (sunset && exact.getTime() > sunset.getTime()) {
+      const nextDay = new Date(`${istDate}T00:00:00Z`);
+      nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+      startDateStr = nextDay.toISOString().slice(0, 10);
+    }
+
+    const [sy, sm, sd] = startDateStr.split("-").map(Number);
+    boundaries.push({
+      tamilMonth,
+      startDateStr,
+      startUtcMs: Date.UTC(sy, sm - 1, sd),
+    });
+  }
+
+  boundaries.sort((a, b) => a.startUtcMs - b.startUtcMs);
+  return boundaries;
+}
+
+export function getTamilSolarDateFromBoundaries(
+  year: number,
+  month: number,
+  day: number,
+  boundaries: TamilMonthBoundary[]
+): {
   tamilMonth: string;
   tamilDay: number;
 } {
   const currentUtc = Date.UTC(year, month - 1, day);
-  // Find the latest Tamil month start <= currentUtc
-  let chosen = TAMIL_SOLAR_MONTHS[11]; // Margazhi from previous year
-  let chosenStartUtc = Date.UTC(year - 1, 11, 16);
+  let chosen = boundaries[0];
 
-  for (const tm of TAMIL_SOLAR_MONTHS) {
-    const startUtc = Date.UTC(year, tm.startMonth - 1, tm.startDay);
-    if (startUtc <= currentUtc) {
-      chosen = tm;
-      chosenStartUtc = startUtc;
+  for (const b of boundaries) {
+    if (b.startUtcMs <= currentUtc) {
+      chosen = b;
+    } else {
+      break;
     }
   }
 
-  const diffDays = Math.floor((currentUtc - chosenStartUtc) / 86_400_000) + 1;
+  const diffDays = Math.floor((currentUtc - chosen.startUtcMs) / 86_400_000) + 1;
   return {
-    tamilMonth: chosen.name,
+    tamilMonth: chosen.tamilMonth,
     tamilDay: Math.max(1, diffDays),
   };
+}
+
+export function getTamilSolarDate(
+  year: number,
+  month: number,
+  day: number,
+  observer?: Observer
+): {
+  tamilMonth: string;
+  tamilDay: number;
+} {
+  const boundaries = buildTamilMonthBoundaries(year, year, observer);
+  return getTamilSolarDateFromBoundaries(year, month, day, boundaries);
 }
 
 function formatTimeRangeIST(
@@ -89,7 +158,8 @@ function formatTimeRangeIST(
 export function generateTamilCalendarDay(
   dateStr: string,
   observer: Observer,
-  config: CalendarDemandConfigInput
+  config: CalendarDemandConfigInput,
+  boundaries?: TamilMonthBoundary[]
 ): NewTamilCalendarDayRow {
   const [y, m, d] = dateStr.split("-").map(Number);
   // Use 06:00 IST for sunrise-aligned Panchangam
@@ -113,7 +183,9 @@ export function generateTamilCalendarDay(
   const tamilYear =
     panchangam.samvat?.samvatsara || `Vikram ${panchangam.samvat?.vikram ?? y}`;
 
-  const { tamilMonth, tamilDay } = getTamilSolarDate(y, m, d);
+  const { tamilMonth, tamilDay } = boundaries
+    ? getTamilSolarDateFromBoundaries(y, m, d, boundaries)
+    : getTamilSolarDate(y, m, d, observer);
   const isKariNaal = isKariNaalDay(tamilMonth, tamilDay);
 
   const festivals = Array.isArray(panchangam.festivals)
@@ -219,6 +291,7 @@ export async function syncTamilCalendarRange(
     );
 
   const overriddenSet = new Set(overriddenRows.map((r) => r.gregorianDate));
+  const boundaries = buildTamilMonthBoundaries(startYear, endYear, observer);
 
   const rowsToUpsert: NewTamilCalendarDayRow[] = [];
   const cursor = new Date(Date.UTC(startYear, 0, 1));
@@ -227,7 +300,22 @@ export async function syncTamilCalendarRange(
   while (cursor.getTime() <= endUtc) {
     const dateStr = cursor.toISOString().slice(0, 10);
     if (!overriddenSet.has(dateStr)) {
-      rowsToUpsert.push(generateTamilCalendarDay(dateStr, observer, config));
+      rowsToUpsert.push(
+        generateTamilCalendarDay(dateStr, observer, config, boundaries)
+      );
+    } else {
+      // Preserve manual Muhurtham/festival overrides, but keep Tamil solar month/day accurate
+      const [y, m, d] = dateStr.split("-").map(Number);
+      const { tamilMonth, tamilDay } = getTamilSolarDateFromBoundaries(
+        y,
+        m,
+        d,
+        boundaries
+      );
+      await db
+        .update(tamilCalendarDays)
+        .set({ tamilMonth, tamilDay, updatedAt: new Date() })
+        .where(eq(tamilCalendarDays.gregorianDate, dateStr));
     }
     cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
