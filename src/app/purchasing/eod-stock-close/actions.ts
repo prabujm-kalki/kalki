@@ -662,6 +662,36 @@ export async function submitEodStockCloseAction(params: {
               unitRate: l.rate.toFixed(2),
             }))
           );
+
+          // Link any pending Purchase Schedule PO Queue task for this vendor+location to the new PO
+          const matchingTasks = await db
+            .select({ id: taskInstances.id, completionData: taskInstances.completionData })
+            .from(taskInstances)
+            .where(
+              and(
+                eq(taskInstances.organizationId, params.organizationId),
+                inArray(taskInstances.status, ["pending", "in_progress", "audit_pending"]),
+                sql`${taskInstances.contextData}->>'locationId' = ${params.locationId}`,
+                sql`${taskInstances.contextData}->>'vendorId' = ${vId}`,
+                sql`${taskInstances.contextData}->>'scheduleId' IS NOT NULL`
+              )
+            );
+
+          for (const mt of matchingTasks) {
+            const prevComp = (mt.completionData as Record<string, unknown>) || {};
+            await db
+              .update(taskInstances)
+              .set({
+                status: "completed",
+                completedAt: new Date(),
+                completionData: {
+                  ...prevComp,
+                  poId: newPo.id,
+                  purchaseOrderId: newPo.id,
+                },
+              })
+              .where(eq(taskInstances.id, mt.id));
+          }
         }
       }
     }

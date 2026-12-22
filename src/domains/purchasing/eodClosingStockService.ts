@@ -50,9 +50,32 @@ export async function submitEodClosingStock(params: {
   const suggestedItems = computeSuggestedPoFromClosingStock(entries);
 
   return await db.transaction(async (tx) => {
-    // 1. Complete the staff EOD Closing Stock task (by taskId, or any pending eod_closing_stock task at location)
+    // 1. Complete the staff EOD Closing Stock gate task (only if targetTaskId is an eod_closing_stock task,
+    //    NOT a Purchase Schedule PO Queue task which must stay open until a PO is actually created)
     let completedTaskId: string | null = null;
-    let targetTaskId = taskId;
+    let targetTaskId: string | undefined;
+
+    if (taskId) {
+      const [passedTask] = await tx
+        .select({
+          id: taskInstances.id,
+          contextData: taskInstances.contextData,
+        })
+        .from(taskInstances)
+        .where(
+          and(
+            eq(taskInstances.id, taskId),
+            eq(taskInstances.organizationId, organizationId)
+          )
+        )
+        .limit(1);
+
+      const passedCtx = (passedTask?.contextData as Record<string, unknown>) || {};
+      if (passedTask && passedCtx.taskType === "eod_closing_stock" && !passedCtx.scheduleId) {
+        targetTaskId = passedTask.id;
+      }
+    }
+
     if (!targetTaskId) {
       const [pendingEodTask] = await tx
         .select({ id: taskInstances.id })
