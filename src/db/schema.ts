@@ -1625,6 +1625,7 @@ export const purchaseSchedules = pgTable(
     displayLabel: text("display_label"),
     priority: text("priority").notNull().default("medium"),
     taskDefinitionId: uuid("task_definition_id").references(() => taskDefinitions.id),
+    skipPo: boolean("skip_po").notNull().default(false),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

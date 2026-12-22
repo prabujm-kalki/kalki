@@ -604,8 +604,28 @@ export async function submitEodStockCloseAction(params: {
       }
 
       const istDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+      const vendorIdsForPo = Array.from(byVendor.keys());
+      const skipPoVendorIds = new Set<string>();
+      if (vendorIdsForPo.length > 0) {
+        const skipRows = await db
+          .select({ vendorId: purchaseSchedules.vendorId })
+          .from(purchaseSchedules)
+          .where(
+            and(
+              eq(purchaseSchedules.organizationId, params.organizationId),
+              eq(purchaseSchedules.locationId, params.locationId),
+              eq(purchaseSchedules.isActive, true),
+              eq(purchaseSchedules.skipPo, true),
+              inArray(purchaseSchedules.vendorId, vendorIdsForPo)
+            )
+          );
+        for (const r of skipRows) {
+          skipPoVendorIds.add(r.vendorId);
+        }
+      }
+
       for (const [vId, group] of byVendor.entries()) {
-        if (group.lines.length === 0) continue;
+        if (group.lines.length === 0 || skipPoVendorIds.has(vId)) continue;
         const totalAmount = group.lines.reduce((sum, l) => sum + l.qty * l.rate, 0);
         const cleanPrefix = group.vendorName.replace(/[^A-Za-z0-9]/g, "_").slice(0, 12);
         const poNumber = `${cleanPrefix}-${istDate}-${Math.floor(10 + Math.random() * 90)}`;

@@ -17,6 +17,7 @@ interface ConfigFormProps {
     frequencyRule: string;
     reminderTime: string;
     displayLabel?: string | null;
+    skipPo?: boolean;
     taskDefinitionId: string | null;
   };
   taskDefinitions?: { 
@@ -91,6 +92,7 @@ export default function RoutineConfigForm({ vendors, roles, initialData, taskDef
   const [reminderTime, setReminderTime] = useState(initialData?.reminderTime || "09:00");
   const [displayLabel, setDisplayLabel] = useState(initialData?.displayLabel || "");
   const [priority, setPriority] = useState((initialData as any)?.priority || "medium");
+  const [skipPo, setSkipPo] = useState(Boolean(initialData?.skipPo));
   const [taskDefinitionId, setTaskDefinitionId] = useState(initialData?.taskDefinitionId || "");
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -134,6 +136,7 @@ export default function RoutineConfigForm({ vendors, roles, initialData, taskDef
           reminderTime,
           displayLabel: displayLabel.trim() || null,
           priority,
+          skipPo,
           taskDefinitionId: taskDefinitionId || null,
         }),
       });
@@ -549,6 +552,26 @@ export default function RoutineConfigForm({ vendors, roles, initialData, taskDef
                 </span>
               </div>
             </div>
+          </div>
+
+          {/* EOD / PO Behavior */}
+          <div style={{ marginTop: "8px", padding: "14px 16px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px" }}>
+            <label style={{ display: "flex", alignItems: "flex-start", gap: "10px", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={skipPo}
+                onChange={(e) => setSkipPo(e.target.checked)}
+                style={{ marginTop: "3px", width: "16px", height: "16px", cursor: "pointer" }}
+              />
+              <div>
+                <div style={{ fontSize: "13px", fontWeight: 600, color: "#0f172a" }}>
+                  Tally Only — Do Not Trigger Purchase Order
+                </div>
+                <div style={{ fontSize: "12px", color: "#64748b", marginTop: "2px" }}>
+                  Use this for in-house or service-counter items (e.g., Payasam, Soda) where EOD close is only for sales reconciliation and should not generate a PO.
+                </div>
+              </div>
+            </label>
           </div>
 
         </div>

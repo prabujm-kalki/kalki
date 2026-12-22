@@ -23,6 +23,14 @@ import {
   submitFeedbackRating,
 } from "./actions";
 
+interface CustomerInsights {
+  totalVisits: number;
+  totalBilled: number;
+  last3mVisits: number;
+  last3mBilled: number;
+  favoriteDish: { name: string; count: number } | null;
+}
+
 interface QueueItem {
   id: string;
   customerName: string;
@@ -39,6 +47,7 @@ interface QueueItem {
   serviceRating: number | null;
   ambienceRating: number | null;
   items: { itemName: string; quantity: string }[];
+  customerInsights?: CustomerInsights;
 }
 
 interface QueueData {
@@ -331,6 +340,62 @@ export default function FeedbackDeskClient({
           </div>
         )}
       </div>
+
+      {item.customerInsights && item.customerInsights.totalVisits > 0 && (
+        <div
+          style={{
+            marginTop: "0.6rem",
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "6px",
+            alignItems: "center",
+          }}
+        >
+          <span
+            style={{
+              fontSize: "0.75rem",
+              fontWeight: 600,
+              color: "#334155",
+              background: "#f1f5f9",
+              padding: "3px 8px",
+              borderRadius: "6px",
+            }}
+          >
+            Total: {item.customerInsights.totalVisits}{" "}
+            {item.customerInsights.totalVisits === 1 ? "visit" : "visits"} · ₹
+            {item.customerInsights.totalBilled.toLocaleString("en-IN")}
+          </span>
+          <span
+            style={{
+              fontSize: "0.75rem",
+              fontWeight: 600,
+              color: "#0369a1",
+              background: "#e0f2fe",
+              padding: "3px 8px",
+              borderRadius: "6px",
+            }}
+          >
+            3M: {item.customerInsights.last3mVisits}{" "}
+            {item.customerInsights.last3mVisits === 1 ? "visit" : "visits"} · ₹
+            {item.customerInsights.last3mBilled.toLocaleString("en-IN")}
+          </span>
+          {item.customerInsights.favoriteDish && (
+            <span
+              style={{
+                fontSize: "0.75rem",
+                fontWeight: 600,
+                color: "#9a3412",
+                background: "#ffedd5",
+                padding: "3px 8px",
+                borderRadius: "6px",
+              }}
+            >
+              🍽️ Fav: {item.customerInsights.favoriteDish.name} (×
+              {item.customerInsights.favoriteDish.count})
+            </span>
+          )}
+        </div>
+      )}
 
       {item.items.length > 0 && (
         <div style={{ marginTop: "0.75rem", borderTop: "1px solid #f1f5f9", paddingTop: "0.5rem" }}>

@@ -9,7 +9,7 @@ export async function POST(request: Request) {
     // Default organization for now, replace with actual user's org if needed
     // Assuming the frontend sends it or we get it from session.
     const body = await request.json();
-    const { organizationId, locationId, vendorId, responsibleRoleId, reviewRoleId, billReviewRoleId, frequencyRule, reminderTime, displayLabel, priority, taskDefinitionId } = body;
+    const { organizationId, locationId, vendorId, responsibleRoleId, reviewRoleId, billReviewRoleId, frequencyRule, reminderTime, displayLabel, priority, taskDefinitionId, skipPo } = body;
 
     if (!responsibleRoleId) {
       return NextResponse.json({ error: "Responsible Role is strictly required to prevent orphaned tasks." }, { status: 400 });
@@ -28,6 +28,7 @@ export async function POST(request: Request) {
       displayLabel: typeof displayLabel === "string" && displayLabel.trim() ? displayLabel.trim() : null,
       priority: priority || "medium",
       taskDefinitionId: taskDefinitionId || null,
+      skipPo: Boolean(skipPo),
     }).returning();
 
     return NextResponse.json({ success: true, schedule: newSchedule });

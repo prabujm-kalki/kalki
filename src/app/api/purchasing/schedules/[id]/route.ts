@@ -22,6 +22,7 @@ export async function PUT(
       displayLabel,
       priority,
       taskDefinitionId,
+      skipPo,
     } = body;
 
     if (!responsibleRoleId) {
@@ -45,6 +46,7 @@ export async function PUT(
         displayLabel: normalizedDisplayLabel,
         priority: priority || "medium",
         taskDefinitionId: taskDefinitionId || null,
+        ...(typeof skipPo === "boolean" ? { skipPo } : {}),
         updatedAt: new Date(),
       })
       .where(eq(purchaseSchedules.id, id))

@@ -237,10 +237,106 @@ export async function getFeedbackQueue(organizationId: string, locationId: strin
     }
   }
 
-  const enriched = calls.map((c) => ({
-    ...c,
-    items: linesByInvoice.get(c.salesInvoiceId) ?? [],
-  }));
+  const threeMonthsAgo = new Date(now);
+  threeMonthsAgo.setDate(threeMonthsAgo.getDate() - 90);
+
+  const normalizedPhones = Array.from(
+    new Set(
+      calls
+        .map((c) => normalizePhone(c.customerPhone))
+        .filter((p): p is string => Boolean(p))
+    )
+  );
+
+  type CustomerInsights = {
+    totalVisits: number;
+    totalBilled: number;
+    last3mVisits: number;
+    last3mBilled: number;
+    favoriteDish: { name: string; count: number } | null;
+  };
+
+  const insightsByPhone = new Map<string, CustomerInsights>();
+
+  if (normalizedPhones.length > 0) {
+    const phoneExpr = sql<string>`RIGHT(REGEXP_REPLACE(COALESCE(${customers.phone}, ''), '[^0-9]', '', 'g'), 10)`;
+
+    const [visitStats, dishStats] = await Promise.all([
+      db
+        .select({
+          phoneKey: phoneExpr,
+          totalVisits: sql<number>`COUNT(*)::int`,
+          totalBilled: sql<number>`COALESCE(SUM(${salesInvoices.grandTotal}), 0)::float`,
+          last3mVisits: sql<number>`COUNT(*) FILTER (WHERE ${salesInvoices.invoiceDate} >= ${threeMonthsAgo})::int`,
+          last3mBilled: sql<number>`COALESCE(SUM(${salesInvoices.grandTotal}) FILTER (WHERE ${salesInvoices.invoiceDate} >= ${threeMonthsAgo}), 0)::float`,
+        })
+        .from(salesInvoices)
+        .innerJoin(customers, eq(salesInvoices.customerId, customers.id))
+        .where(
+          and(
+            eq(salesInvoices.organizationId, organizationId),
+            inArray(phoneExpr, normalizedPhones)
+          )
+        )
+        .groupBy(phoneExpr),
+      db
+        .select({
+          phoneKey: phoneExpr,
+          itemName: salesInvoiceLines.itemDescription,
+          orderCount: sql<number>`COUNT(*)::int`,
+          lastOrderedAt: sql<Date>`MAX(${salesInvoices.invoiceDate})`,
+        })
+        .from(salesInvoiceLines)
+        .innerJoin(salesInvoices, eq(salesInvoiceLines.invoiceId, salesInvoices.id))
+        .innerJoin(customers, eq(salesInvoices.customerId, customers.id))
+        .where(
+          and(
+            eq(salesInvoices.organizationId, organizationId),
+            inArray(phoneExpr, normalizedPhones),
+            sql`NULLIF(TRIM(${salesInvoiceLines.itemDescription}), '') IS NOT NULL`
+          )
+        )
+        .groupBy(phoneExpr, salesInvoiceLines.itemDescription)
+        .orderBy(desc(sql`COUNT(*)`), desc(sql`MAX(${salesInvoices.invoiceDate})`)),
+    ]);
+
+    const favDishByPhone = new Map<string, { name: string; count: number }>();
+    for (const row of dishStats) {
+      if (!row.phoneKey || !row.itemName) continue;
+      if (!favDishByPhone.has(row.phoneKey)) {
+        favDishByPhone.set(row.phoneKey, {
+          name: row.itemName.trim(),
+          count: Number(row.orderCount ?? 0),
+        });
+      }
+    }
+
+    for (const row of visitStats) {
+      if (!row.phoneKey) continue;
+      insightsByPhone.set(row.phoneKey, {
+        totalVisits: Number(row.totalVisits ?? 0),
+        totalBilled: Math.round(Number(row.totalBilled ?? 0)),
+        last3mVisits: Number(row.last3mVisits ?? 0),
+        last3mBilled: Math.round(Number(row.last3mBilled ?? 0)),
+        favoriteDish: favDishByPhone.get(row.phoneKey) ?? null,
+      });
+    }
+  }
+
+  const enriched = calls.map((c) => {
+    const phoneKey = normalizePhone(c.customerPhone);
+    return {
+      ...c,
+      items: linesByInvoice.get(c.salesInvoiceId) ?? [],
+      customerInsights: (phoneKey ? insightsByPhone.get(phoneKey) : undefined) ?? {
+        totalVisits: 0,
+        totalBilled: 0,
+        last3mVisits: 0,
+        last3mBilled: 0,
+        favoriteDish: null,
+      },
+    };
+  });
 
   return {
     round1: enriched.filter((c) => c.status === "PENDING" && c.attemptCount === 0),
