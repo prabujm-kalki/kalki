@@ -1,26 +1,105 @@
 import { db } from "@/db";
 import { employees, rawBiometricPunches, shiftDefinitions } from "@/db/schema";
-import { and, eq, gte, lte, isNotNull } from "drizzle-orm";
+import { and, asc, eq, gte, lte, isNotNull } from "drizzle-orm";
+
+const DEFAULT_BUSINESS_TIMEZONE = "Asia/Kolkata";
+
+export type TimeZoneDayContext = {
+  dateStr: string;
+  currentHours: number;
+  currentMinutes: number;
+  currentInMinutes: number;
+  offset: string;
+  startOfDay: Date;
+  endOfDay: Date;
+};
+
+/**
+ * Resolves the wall-clock date, time, UTC offset, and day boundaries for `now`
+ * in the configured IANA timezone (defaults to `BUSINESS_TIMEZONE` or `Asia/Kolkata`).
+ */
+export function getTimeZoneDayContext(
+  now: Date = new Date(),
+  timeZone: string = process.env.BUSINESS_TIMEZONE || DEFAULT_BUSINESS_TIMEZONE
+): TimeZoneDayContext {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+
+  const getPart = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+
+  const dateStr = `${getPart("year")}-${getPart("month")}-${getPart("day")}`;
+  const currentHours = Number(getPart("hour"));
+  const currentMinutes = Number(getPart("minute"));
+  const currentInMinutes = currentHours * 60 + currentMinutes;
+
+  const offsetPart = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    timeZoneName: "longOffset",
+  })
+    .formatToParts(now)
+    .find((p) => p.type === "timeZoneName")?.value;
+
+  const offsetMatch = offsetPart?.match(/GMT([+-]\d{2}:\d{2})/);
+  const offset = offsetMatch ? offsetMatch[1] : "+00:00";
+
+  const startOfDay = new Date(`${dateStr}T00:00:00.000${offset}`);
+  const endOfDay = new Date(`${dateStr}T23:59:59.999${offset}`);
+
+  return {
+    dateStr,
+    currentHours,
+    currentMinutes,
+    currentInMinutes,
+    offset,
+    startOfDay,
+    endOfDay,
+  };
+}
+
+/**
+ * Determines whether an employee's ordered punches for the day leave an open
+ * `PUNCH_IN` at or before `punchOutTimestamp` that still needs an auto punch-out.
+ */
+export function shouldAutoPunchOut(
+  punchesToday: ReadonlyArray<{ punchType: string; punchTimestamp: Date }>,
+  punchOutTimestamp: Date
+): boolean {
+  const inOutPunches = punchesToday.filter(
+    (p) => p.punchType === "PUNCH_IN" || p.punchType === "PUNCH_OUT"
+  );
+  if (inOutPunches.length === 0) return false;
+
+  const lastInOut = inOutPunches[inOutPunches.length - 1];
+  return (
+    lastInOut.punchType === "PUNCH_IN" &&
+    lastInOut.punchTimestamp.getTime() <= punchOutTimestamp.getTime()
+  );
+}
 
 /**
  * Auto Punch-Out Scheduler
  *
  * Runs every minute. For each active shift with `autoPunchOutEnabled = true`
- * and a valid `autoPunchOutTime`, once the current time reaches or passes
- * `autoPunchOutTime` for today, any active employee assigned to that shift
- * who has punched in today (`PUNCH_IN`) but has NOT punched out (`PUNCH_OUT`)
- * is automatically punched out at `autoPunchOutTime`.
+ * and a valid `autoPunchOutTime`, once the current wall-clock time in the
+ * business timezone reaches or passes `autoPunchOutTime` for today, any active
+ * employee assigned to that shift whose latest IN/OUT punch today is an open
+ * `PUNCH_IN` at or before `autoPunchOutTime` is automatically punched out at
+ * `autoPunchOutTime`.
  */
-export async function runAutoPunchOut(now: Date = new Date()) {
-  const currentHours = now.getHours();
-  const currentMinutes = now.getMinutes();
-  const currentInMinutes = currentHours * 60 + currentMinutes;
-
-  const startOfDay = new Date(now);
-  startOfDay.setHours(0, 0, 0, 0);
-
-  const endOfDay = new Date(now);
-  endOfDay.setHours(23, 59, 59, 999);
+export async function runAutoPunchOut(
+  now: Date = new Date(),
+  timeZone: string = process.env.BUSINESS_TIMEZONE || DEFAULT_BUSINESS_TIMEZONE
+) {
+  const { dateStr, currentInMinutes, offset, startOfDay, endOfDay } =
+    getTimeZoneDayContext(now, timeZone);
 
   // 1. Fetch active shifts with auto punch-out enabled
   const shifts = await db
@@ -58,8 +137,9 @@ export async function runAutoPunchOut(now: Date = new Date()) {
     // Only trigger once the configured auto punch-out time has been reached today
     if (currentInMinutes < targetInMinutes) continue;
 
-    const punchOutTimestamp = new Date(now);
-    punchOutTimestamp.setHours(targetH, targetM, 0, 0);
+    const hh = String(targetH).padStart(2, "0");
+    const mm = String(targetM).padStart(2, "0");
+    const punchOutTimestamp = new Date(`${dateStr}T${hh}:${mm}:00.000${offset}`);
 
     // 2. Find active employees assigned to this shift
     const shiftEmployees = await db
@@ -82,6 +162,7 @@ export async function runAutoPunchOut(now: Date = new Date()) {
         .select({
           id: rawBiometricPunches.id,
           punchType: rawBiometricPunches.punchType,
+          punchTimestamp: rawBiometricPunches.punchTimestamp,
         })
         .from(rawBiometricPunches)
         .where(
@@ -90,12 +171,10 @@ export async function runAutoPunchOut(now: Date = new Date()) {
             gte(rawBiometricPunches.punchTimestamp, startOfDay),
             lte(rawBiometricPunches.punchTimestamp, endOfDay)
           )
-        );
+        )
+        .orderBy(asc(rawBiometricPunches.punchTimestamp));
 
-      const hasPunchedIn = punchesToday.some((p) => p.punchType === "PUNCH_IN");
-      const hasPunchedOut = punchesToday.some((p) => p.punchType === "PUNCH_OUT");
-
-      if (hasPunchedIn && !hasPunchedOut) {
+      if (shouldAutoPunchOut(punchesToday, punchOutTimestamp)) {
         await db.insert(rawBiometricPunches).values({
           organizationId: emp.organizationId,
           locationId: emp.locationId,

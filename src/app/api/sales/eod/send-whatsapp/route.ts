@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
-import { organizations } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { organizations, whatsappTemplates } from "@/db/schema";
+import { and, eq } from "drizzle-orm";
 import { generateEodPdfBuffer } from "@/lib/eod-pdf";
 import { generateEodExcelBuffer } from "@/lib/eod-excel";
-import { sendWhatsAppDocument } from "@/lib/whatsapp";
+import { sendWhatsAppDocument, sendWhatsAppTemplateDocument } from "@/lib/whatsapp";
 import { getEodDispatchStatus, recordEodReportDispatch } from "@/lib/eod-dispatch";
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -111,13 +111,58 @@ export async function POST(req: NextRequest) {
     const pdfCaption = `EOD PDF Report for ${locDisplayName} (${date}) — Net Sales: Rs. ${netSalesFormatted}`;
     const excelCaption = `EOD Excel Report for ${locDisplayName} (${date}) — Net Sales: Rs. ${netSalesFormatted}`;
 
-    const pdfWaResult = await sendWhatsAppDocument(
-      ownerPhone,
+    // Resolve configurable EOD template (bypasses Meta's 24-hour customer service window)
+    let eodTemplateName: string | undefined = existingCfg.eodTemplateName?.trim() || undefined;
+    let eodTemplateLang: string = existingCfg.eodTemplateLanguage?.trim() || "en";
+
+    if (!eodTemplateName) {
+      const [approvedTpl] = await db
+        .select({ name: whatsappTemplates.name, language: whatsappTemplates.language })
+        .from(whatsappTemplates)
+        .where(
+          and(
+            eq(whatsappTemplates.organizationId, organizationId),
+            eq(whatsappTemplates.name, "kalki_eod_report"),
+            eq(whatsappTemplates.status, "APPROVED")
+          )
+        )
+        .limit(1);
+      if (approvedTpl) {
+        eodTemplateName = approvedTpl.name;
+        eodTemplateLang = approvedTpl.language || "en";
+      }
+    }
+
+    const sendEodAttachment = async (
+      buffer: Buffer,
+      filename: string,
+      mimeType: string,
+      reportLabel: string,
+      caption: string
+    ) => {
+      if (eodTemplateName) {
+        const tplRes = await sendWhatsAppTemplateDocument(
+          ownerPhone,
+          eodTemplateName,
+          buffer,
+          filename,
+          [reportLabel, locDisplayName, date, netSalesFormatted],
+          organizationId,
+          mimeType,
+          eodTemplateLang
+        );
+        if (tplRes.success) return tplRes;
+        console.warn(`[EOD WhatsApp] Template '${eodTemplateName}' send failed (${tplRes.error}); falling back to direct document.`);
+      }
+      return sendWhatsAppDocument(ownerPhone, buffer, filename, caption, organizationId, mimeType);
+    };
+
+    const pdfWaResult = await sendEodAttachment(
       pdfBuffer,
       pdfFilename,
-      pdfCaption,
-      organizationId,
-      "application/pdf"
+      "application/pdf",
+      "PDF",
+      pdfCaption
     );
 
     let excelWaResult: { success: boolean; messageId?: string; error?: string } = {
@@ -125,13 +170,12 @@ export async function POST(req: NextRequest) {
       error: pdfWaResult.error,
     };
     if (pdfWaResult.success) {
-      excelWaResult = await sendWhatsAppDocument(
-        ownerPhone,
+      excelWaResult = await sendEodAttachment(
         excelBuffer,
         excelFilename,
-        excelCaption,
-        organizationId,
-        XLSX_MIME
+        XLSX_MIME,
+        "Excel",
+        excelCaption
       );
     }
 

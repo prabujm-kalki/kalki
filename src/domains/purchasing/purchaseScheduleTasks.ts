@@ -126,8 +126,8 @@ export async function generateRoutinePurchaseTasks() {
       const completionMins = def.completionTimeMins || 240; 
       const dueAt = new Date(now.getTime() + completionMins * 60 * 1000);
 
-      // Check if we already processed this schedule today
-      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      // Check if we already processed this schedule today (using IST business date)
+      const startOfToday = new Date(`${scheduledDateStr}T00:00:00+05:30`);
       const tasksToday = await tx.select().from(taskInstances)
         .where(and(
           eq(taskInstances.definitionId, defId),
@@ -137,27 +137,40 @@ export async function generateRoutinePurchaseTasks() {
         return; // Already generated or escalated today (prevents ghost tasks if time is edited)
       }
 
-      // Check if there are any existing open tasks for this definition and vendor/schedule
+      // Check if there are any existing open tasks for this definition and vendor/schedule at this location
       const openTasks = await tx.select().from(taskInstances)
         .where(and(
           eq(taskInstances.definitionId, defId),
           inArray(taskInstances.status, ["pending", "in_progress", "overdue", "audit_pending"])
         ));
 
-      const matchedOpen = openTasks.filter(
-        (t) =>
-          (t.contextData as any)?.scheduleId === schedule.id ||
-          (schedule.vendorId && (t.contextData as any)?.vendorId === schedule.vendorId)
-      );
+      const matchedOpen = openTasks.filter((t) => {
+        const ctx = (t.contextData as any) || {};
+        if (ctx.locationId && ctx.locationId !== schedule.locationId) return false;
+        return (
+          ctx.scheduleId === schedule.id ||
+          (schedule.vendorId && ctx.vendorId === schedule.vendorId)
+        );
+      });
 
-      const sameDayOpen = matchedOpen.find((t) => new Date(t.createdAt) >= startOfToday);
+      const sameDayOpen = matchedOpen.find((t) => {
+        const ctx = (t.contextData as any) || {};
+        return ctx.scheduledDate === scheduledDateStr || new Date(t.createdAt) >= startOfToday;
+      });
       if (sameDayOpen) {
         console.warn(`Schedule ${schedule.id} cycle skipped. Task ${sameDayOpen.id} is still open today.`);
         return;
       }
 
       const staleOpenIds = matchedOpen
-        .filter((t) => new Date(t.createdAt) < startOfToday && t.status !== "audit_pending")
+        .filter((t) => {
+          const ctx = (t.contextData as any) || {};
+          const isPreviousDay = ctx.scheduledDate
+            ? ctx.scheduledDate < scheduledDateStr
+            : new Date(t.createdAt) < startOfToday;
+          // Only auto-close previous-day tasks that were never started (no EOD closing stock submitted)
+          return isPreviousDay && !ctx.closingStockSubmittedAt;
+        })
         .map((t) => t.id);
 
       if (staleOpenIds.length > 0) {
