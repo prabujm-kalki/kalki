@@ -175,6 +175,7 @@ export async function fetchEodStockCloseData(params: {
         nameEn: items.nameEn,
         nameTa: items.nameTa,
         nameHi: items.nameHi,
+        imageUrl: items.imageUrl,
         unit: items.unit,
         purchaseUnit: items.purchaseUnit,
         prepUnit: items.prepUnit,
@@ -289,6 +290,7 @@ export async function fetchEodStockCloseData(params: {
       nameEn: string;
       nameTa: string;
       nameHi: string;
+      imageUrl: string | null;
       unit: string | null;
       secondaryUnit: string | null;
       prepUnit: string | null;
@@ -348,6 +350,7 @@ export async function fetchEodStockCloseData(params: {
             nameEn: item.nameEn,
             nameTa: item.nameTa,
             nameHi: item.nameHi,
+            imageUrl: item.imageUrl || null,
             unit: item.unit,
             secondaryUnit: altUnit,
             prepUnit: item.prepUnit || null,

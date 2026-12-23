@@ -19,6 +19,7 @@ export default function CreateItemPage() {
     nameEn: '',
     nameTa: '',
     nameHi: '',
+    imageUrl: '',
     itemType: 'PRODUCT' as 'RAW_MATERIAL' | 'CONSUMABLE' | 'EXPENSE' | 'MENU_ITEM' | 'PRODUCT',
     categoryId: '',
     subcategoryId: '',
@@ -241,6 +242,23 @@ export default function CreateItemPage() {
               value={formData.nameHi} 
               onChange={e => setFormData(p => ({ ...p, nameHi: e.target.value }))}
             />
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '0.75rem' }}>
+              {formData.imageUrl && (
+                <img
+                  src={formData.imageUrl}
+                  alt={formData.nameEn || 'Item preview'}
+                  style={{ width: '42px', height: '42px', borderRadius: '8px', objectFit: 'cover', border: '1px solid #e2e8f0', flexShrink: 0 }}
+                />
+              )}
+              <div style={{ flex: 1 }}>
+                <KalkiInput
+                  label="Item Image URL (Optional)"
+                  placeholder="/images/items/tomato.jpg"
+                  value={formData.imageUrl}
+                  onChange={e => setFormData(p => ({ ...p, imageUrl: e.target.value }))}
+                />
+              </div>
+            </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginTop: '1rem' }}>
             <KalkiSelect

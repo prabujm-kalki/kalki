@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Volume2, Image as ImageIcon } from "lucide-react";
 import {
   fetchEodStockCloseData,
   assignEodStockClosePerson,
@@ -24,6 +25,7 @@ type ItemRow = {
   nameEn?: string;
   nameTa?: string;
   nameHi?: string;
+  imageUrl?: string | null;
   unit: string | null;
   secondaryUnit?: string | null;
   prepUnit?: string | null;
@@ -112,7 +114,37 @@ export function EodStockCloseClient({
   const [showMissingScheduleIds, setShowMissingScheduleIds] = useState<Record<string, boolean>>({});
   const [scheduleDriven, setScheduleDriven] = useState<boolean>(false);
   const [itemLanguage, setItemLanguage] = useState<ItemLanguage>("en");
+  const [speakingItemId, setSpeakingItemId] = useState<string | null>(null);
+  const [brokenImageIds, setBrokenImageIds] = useState<Record<string, boolean>>({});
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const speakItemName = (item: ItemRow) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const text = getLocalizedItemName(item, itemLanguage);
+    if (!text) return;
+    try {
+      const synth = window.speechSynthesis;
+      synth.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      const bcp47 = itemLanguage === "ta" ? "ta-IN" : itemLanguage === "hi" ? "hi-IN" : "en-IN";
+      utterance.lang = bcp47;
+      utterance.rate = 0.92;
+      const voices = synth.getVoices();
+      const matchedVoice =
+        voices.find((v) => v.lang.toLowerCase() === bcp47.toLowerCase()) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith(itemLanguage));
+      if (matchedVoice) {
+        utterance.voice = matchedVoice;
+      }
+      utterance.onstart = () => setSpeakingItemId(item.id);
+      utterance.onend = () => setSpeakingItemId((prev) => (prev === item.id ? null : prev));
+      utterance.onerror = () => setSpeakingItemId((prev) => (prev === item.id ? null : prev));
+      setSpeakingItemId(item.id);
+      synth.speak(utterance);
+    } catch {
+      setSpeakingItemId(null);
+    }
+  };
 
   useEffect(() => {
     try {
@@ -488,6 +520,9 @@ export function EodStockCloseClient({
                     group.items.map((item) => {
                       const itemCounted = isItemCounted(item);
                       const isMissingHighlight = showMissing && !itemCounted;
+                      const localizedName = getLocalizedItemName(item, itemLanguage);
+                      const showImage = Boolean(item.imageUrl && !brokenImageIds[item.id]);
+                      const isSpeaking = speakingItemId === item.id;
                       return (
                       <div
                         key={`${group.scheduleId}-${item.id}`}
@@ -501,10 +536,68 @@ export function EodStockCloseClient({
                         }}
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
-                            <span style={{ fontWeight: 600, fontSize: "0.9rem", color: "#0f172a" }}>
-                              {getLocalizedItemName(item, itemLanguage)}
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", minWidth: 0, flex: 1 }}>
+                            {showImage ? (
+                              <img
+                                src={item.imageUrl!}
+                                alt={localizedName}
+                                loading="lazy"
+                                onError={() =>
+                                  setBrokenImageIds((prev) => ({ ...prev, [item.id]: true }))
+                                }
+                                style={{
+                                  width: "44px",
+                                  height: "44px",
+                                  borderRadius: "8px",
+                                  objectFit: "cover",
+                                  border: "1px solid #e2e8f0",
+                                  backgroundColor: "#f8fafc",
+                                  flexShrink: 0,
+                                }}
+                              />
+                            ) : (
+                              <div
+                                aria-hidden="true"
+                                style={{
+                                  width: "44px",
+                                  height: "44px",
+                                  borderRadius: "8px",
+                                  border: "1px solid #e2e8f0",
+                                  backgroundColor: "#f8fafc",
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  color: "#94a3b8",
+                                  flexShrink: 0,
+                                }}
+                              >
+                                <ImageIcon size={18} />
+                              </div>
+                            )}
+                            <span style={{ fontWeight: 600, fontSize: "0.9rem", color: "#0f172a", wordBreak: "break-word" }}>
+                              {localizedName}
                             </span>
+                            <button
+                              type="button"
+                              onClick={() => speakItemName(item)}
+                              aria-label={`Listen to ${localizedName}`}
+                              title="Listen to item name"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                width: "32px",
+                                height: "32px",
+                                borderRadius: "999px",
+                                border: isSpeaking ? "1px solid #2563eb" : "1px solid #cbd5e1",
+                                backgroundColor: isSpeaking ? "#dbeafe" : "#f8fafc",
+                                color: isSpeaking ? "#1d4ed8" : "#475569",
+                                cursor: "pointer",
+                                flexShrink: 0,
+                              }}
+                            >
+                              <Volume2 size={16} />
+                            </button>
                             {isMissingHighlight && (
                               <span
                                 style={{
