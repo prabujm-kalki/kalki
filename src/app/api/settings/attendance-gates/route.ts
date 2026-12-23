@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { sql } from "drizzle-orm";
+import { businessRoles } from "@/db/schema";
+import { and, eq, sql } from "drizzle-orm";
 import { requireAuthenticatedUser } from "@/lib/authorization";
 import {
   DEFAULT_GATE_RULES_CONFIG,
+  mergeAttendanceGateConfig,
+  normalizeRoleName,
   type AttendanceGateRulesConfig,
 } from "@/domains/attendance/punchOutGateService";
 
@@ -29,23 +32,46 @@ export async function GET(request: Request) {
     }
 
     await ensureTable();
-    const rows = await db.execute(sql`
-      SELECT config FROM attendance_gate_configs
-      WHERE organization_id = ${organizationId}::uuid
-      LIMIT 1
-    `);
+    const [rows, rolesRows] = await Promise.all([
+      db.execute(sql`
+        SELECT config FROM attendance_gate_configs
+        WHERE organization_id = ${organizationId}::uuid
+        LIMIT 1
+      `),
+      db
+        .select({ name: businessRoles.name })
+        .from(businessRoles)
+        .where(
+          and(
+            eq(businessRoles.organizationId, organizationId),
+            eq(businessRoles.isActive, true)
+          )
+        ),
+    ]);
 
     const saved =
       (rows.rows?.[0]?.config as Partial<AttendanceGateRulesConfig>) || {};
-    const config: AttendanceGateRulesConfig = {
-      ...DEFAULT_GATE_RULES_CONFIG,
-      ...saved,
-    };
+    const config = mergeAttendanceGateConfig(saved);
 
-    return NextResponse.json({ config });
+    const roleMap = new Map<string, string>();
+    for (const r of rolesRows) {
+      if (!r.name) continue;
+      const norm = normalizeRoleName(r.name);
+      if (!roleMap.has(norm)) {
+        roleMap.set(norm, norm === "supervisor" ? "Supervisor" : r.name.trim());
+      }
+    }
+    const availableRoles = Array.from(roleMap.values()).sort((a, b) =>
+      a.localeCompare(b)
+    );
+
+    return NextResponse.json({ config, availableRoles });
   } catch (error: any) {
     console.error("Failed to fetch attendance gate config:", error);
-    return NextResponse.json({ config: DEFAULT_GATE_RULES_CONFIG });
+    return NextResponse.json({
+      config: DEFAULT_GATE_RULES_CONFIG,
+      availableRoles: [],
+    });
   }
 }
 
@@ -65,10 +91,7 @@ export async function PUT(request: Request) {
       );
     }
 
-    const merged: AttendanceGateRulesConfig = {
-      ...DEFAULT_GATE_RULES_CONFIG,
-      ...config,
-    };
+    const merged = mergeAttendanceGateConfig(config);
 
     await ensureTable();
     await db.execute(sql`

@@ -36,12 +36,43 @@ export function GeneralSettings() {
   const [message, setMessage] = useState<{type: 'success' | 'error', text: string} | null>(null);
 
   // Pre-Punch Gate Rules Configuration
-  const [gateRules, setGateRules] = useState<Record<string, boolean>>({
+  const [availableGateRoles, setAvailableGateRoles] = useState<string[]>([]);
+  const [gateRules, setGateRules] = useState<Record<string, any>>({
     PREVIOUS_DAY_REGULARIZATION: true,
     eod_closing_stock: true,
     cashier_eod_sale: true,
     po_placed: true,
     supervisor_cash_flow: true,
+    ruleDetails: {
+      eod_closing_stock: {
+        enabled: true,
+        assignedRoleNames: ["Head Chef"],
+        acceptedStatuses: ["completed", "audit_pending"],
+        enforceAfterSlaOnly: true,
+        slaTime: "21:30",
+      },
+      cashier_eod_sale: {
+        enabled: true,
+        assignedRoleNames: ["Cashier"],
+        acceptedStatuses: ["CLOSED"],
+        enforceAfterSlaOnly: false,
+        slaTime: "",
+      },
+      po_placed: {
+        enabled: true,
+        assignedRoleNames: ["Supervisor"],
+        acceptedStatuses: ["completed", "audit_pending"],
+        enforceAfterSlaOnly: true,
+        slaTime: "22:00",
+      },
+      supervisor_cash_flow: {
+        enabled: true,
+        assignedRoleNames: ["Supervisor"],
+        acceptedStatuses: ["CLOSED"],
+        enforceAfterSlaOnly: true,
+        slaTime: "22:30",
+      },
+    },
   });
 
   useEffect(() => {
@@ -50,7 +81,17 @@ export function GeneralSettings() {
       .then(res => res.json())
       .then(data => {
         if (data.config) {
-          setGateRules(prev => ({ ...prev, ...data.config }));
+          setGateRules(prev => ({
+            ...prev,
+            ...data.config,
+            ruleDetails: {
+              ...(prev.ruleDetails || {}),
+              ...(data.config.ruleDetails || {}),
+            },
+          }));
+        }
+        if (Array.isArray(data.availableRoles)) {
+          setAvailableGateRoles(data.availableRoles);
         }
       })
       .catch(err => console.error("Failed to load gate rules:", err));
@@ -1691,70 +1732,258 @@ export function GeneralSettings() {
       {/* Interactive Two-Way WhatsApp Message Details & Reply Modal */}
       <KalkiSection
         title="Attendance Pre-Punch Gate Rules"
-        description="Configure mandatory checks that block employees from punching in or out until completed."
+        description="Configure task-wise punch-in/out locks by role, SLA cutoff time, and accepted completion statuses."
       >
         <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+          <label
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "0.75rem 1rem",
+              borderRadius: "0.5rem",
+              border: "1px solid #e2e8f0",
+              backgroundColor: "#ffffff",
+              cursor: "pointer",
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 600, fontSize: "0.875rem", color: "#0f172a" }}>
+                Previous Day Punch-Out &amp; Break-Out Regularization
+              </div>
+              <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "0.15rem" }}>
+                Before Punch In · All Employees
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={Boolean(gateRules.PREVIOUS_DAY_REGULARIZATION)}
+              onChange={(e) =>
+                setGateRules((prev) => ({
+                  ...prev,
+                  PREVIOUS_DAY_REGULARIZATION: e.target.checked,
+                }))
+              }
+              style={{ width: "1.1rem", height: "1.1rem", accentColor: "#2563eb", cursor: "pointer" }}
+            />
+          </label>
+
           {[
-            {
-              key: "PREVIOUS_DAY_REGULARIZATION",
-              label: "Previous Day Punch-Out & Break-Out Regularization",
-              scope: "Before Punch In · All Employees",
-            },
             {
               key: "eod_closing_stock",
               label: "EOD Closing Stock",
-              scope: "Before Punch Out · Kitchen / Assigned Staff",
+              scope: "Before Punch Out · Kitchen / Assigned Role",
+              statusOptions: [
+                { value: "completed", label: "Completed" },
+                { value: "audit_pending", label: "Audit Pending (Submitted)" },
+                { value: "in_progress", label: "In Progress" },
+              ],
             },
             {
               key: "cashier_eod_sale",
               label: "Cashier EOD Sale Close",
-              scope: "Before Punch Out · Cashier",
+              scope: "Before Punch Out · Cashier Role (+ WhatsApp PDF & Excel)",
+              statusOptions: [
+                { value: "CLOSED", label: "Day Closed (CLOSED)" },
+              ],
             },
             {
               key: "po_placed",
-              label: "Daily Purchase Orders Placed (Veg / Mutton / Groceries)",
-              scope: "Before Punch Out · Supervisor",
+              label: "Daily Purchase Orders Placed",
+              scope: "Before Punch Out · Supervisor Role",
+              statusOptions: [
+                { value: "completed", label: "Completed" },
+                { value: "audit_pending", label: "Audit Pending (Submitted)" },
+              ],
             },
             {
               key: "supervisor_cash_flow",
               label: "Daily Cash Flow Completed",
-              scope: "Before Punch Out · Supervisor",
+              scope: "Before Punch Out · Supervisor Role",
+              statusOptions: [
+                { value: "CLOSED", label: "Day Closed (CLOSED)" },
+                { value: "completed", label: "Task Completed" },
+                { value: "audit_pending", label: "Audit Pending" },
+              ],
             },
-          ].map((rule) => (
-            <label
-              key={rule.key}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "0.75rem 1rem",
-                borderRadius: "0.5rem",
-                border: "1px solid #e2e8f0",
-                backgroundColor: "#ffffff",
-                cursor: "pointer",
-              }}
-            >
-              <div>
-                <div style={{ fontWeight: 600, fontSize: "0.875rem", color: "#0f172a" }}>
-                  {rule.label}
+          ].map((rule) => {
+            const detail = gateRules.ruleDetails?.[rule.key] || {
+              enabled: Boolean(gateRules[rule.key]),
+              assignedRoleNames: [],
+              acceptedStatuses: [rule.statusOptions[0]?.value || "completed"],
+              enforceAfterSlaOnly: false,
+              slaTime: "",
+            };
+            const isEnabled = Boolean(gateRules[rule.key]);
+            const roleChoices = Array.from(
+              new Set([
+                ...availableGateRoles,
+                ...(detail.assignedRoleNames || []),
+              ])
+            ).sort((a, b) => a.localeCompare(b));
+
+            const updateDetail = (patch: Record<string, any>) => {
+              setGateRules((prev) => ({
+                ...prev,
+                ...(patch.enabled !== undefined ? { [rule.key]: patch.enabled } : {}),
+                ruleDetails: {
+                  ...(prev.ruleDetails || {}),
+                  [rule.key]: {
+                    ...(prev.ruleDetails?.[rule.key] || detail),
+                    ...patch,
+                  },
+                },
+              }));
+            };
+
+            const toggleArrayItem = (arr: string[], item: string) =>
+              arr.includes(item) ? arr.filter((x) => x !== item) : [...arr, item];
+
+            return (
+              <div
+                key={rule.key}
+                style={{
+                  padding: "0.9rem 1rem",
+                  borderRadius: "0.5rem",
+                  border: "1px solid #e2e8f0",
+                  backgroundColor: "#ffffff",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.75rem",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: "0.875rem", color: "#0f172a" }}>
+                      {rule.label}
+                    </div>
+                    <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "0.15rem" }}>
+                      {rule.scope}
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={isEnabled}
+                    onChange={(e) => updateDetail({ enabled: e.target.checked })}
+                    style={{ width: "1.1rem", height: "1.1rem", accentColor: "#2563eb", cursor: "pointer" }}
+                  />
                 </div>
-                <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "0.15rem" }}>
-                  {rule.scope}
-                </div>
+
+                {isEnabled && (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                      gap: "0.75rem",
+                      paddingTop: "0.65rem",
+                      borderTop: "1px solid #f1f5f9",
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "#475569", marginBottom: "0.35rem" }}>
+                        Assigned Roles (who gets locked)
+                      </div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+                        {roleChoices.map((roleName) => {
+                          const active = (detail.assignedRoleNames || []).includes(roleName);
+                          return (
+                            <button
+                              key={roleName}
+                              type="button"
+                              onClick={() =>
+                                updateDetail({
+                                  assignedRoleNames: toggleArrayItem(
+                                    detail.assignedRoleNames || [],
+                                    roleName
+                                  ),
+                                })
+                              }
+                              style={{
+                                padding: "0.25rem 0.55rem",
+                                borderRadius: "9999px",
+                                fontSize: "0.75rem",
+                                fontWeight: active ? 600 : 500,
+                                border: active ? "1px solid #2563eb" : "1px solid #cbd5e1",
+                                backgroundColor: active ? "#eff6ff" : "#f8fafc",
+                                color: active ? "#1d4ed8" : "#475569",
+                                cursor: "pointer",
+                              }}
+                            >
+                              {roleName}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "#475569", marginBottom: "0.35rem" }}>
+                        Accepted Completion Statuses
+                      </div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+                        {rule.statusOptions.map((opt) => {
+                          const active = (detail.acceptedStatuses || []).includes(opt.value);
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => {
+                                const next = toggleArrayItem(detail.acceptedStatuses || [], opt.value);
+                                if (next.length > 0) updateDetail({ acceptedStatuses: next });
+                              }}
+                              style={{
+                                padding: "0.25rem 0.55rem",
+                                borderRadius: "9999px",
+                                fontSize: "0.75rem",
+                                fontWeight: active ? 600 : 500,
+                                border: active ? "1px solid #059669" : "1px solid #cbd5e1",
+                                backgroundColor: active ? "#ecfdf5" : "#f8fafc",
+                                color: active ? "#047857" : "#475569",
+                                cursor: "pointer",
+                              }}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "#475569", marginBottom: "0.35rem" }}>
+                        SLA Cutoff Enforcement (IST)
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                        <label style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontSize: "0.78rem", color: "#334155", cursor: "pointer" }}>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(detail.enforceAfterSlaOnly)}
+                            onChange={(e) => updateDetail({ enforceAfterSlaOnly: e.target.checked })}
+                            style={{ accentColor: "#2563eb" }}
+                          />
+                          Only lock after SLA
+                        </label>
+                        {detail.enforceAfterSlaOnly && (
+                          <input
+                            type="time"
+                            value={detail.slaTime || ""}
+                            onChange={(e) => updateDetail({ slaTime: e.target.value })}
+                            style={{
+                              padding: "0.2rem 0.45rem",
+                              borderRadius: "0.375rem",
+                              border: "1px solid #cbd5e1",
+                              fontSize: "0.78rem",
+                              color: "#0f172a",
+                            }}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
-              <input
-                type="checkbox"
-                checked={Boolean(gateRules[rule.key])}
-                onChange={(e) =>
-                  setGateRules((prev) => ({
-                    ...prev,
-                    [rule.key]: e.target.checked,
-                  }))
-                }
-                style={{ width: "1.1rem", height: "1.1rem", accentColor: "#2563eb", cursor: "pointer" }}
-              />
-            </label>
-          ))}
+            );
+          })}
         </div>
       </KalkiSection>
 

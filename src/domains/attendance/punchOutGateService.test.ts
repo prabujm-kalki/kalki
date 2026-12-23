@@ -3,6 +3,9 @@ import {
   evaluatePunchInGate,
   evaluatePunchOutGate,
   evaluateCashierEodGate,
+  isSlaReached,
+  normalizeRoleName,
+  DEFAULT_GATE_RULE_DETAILS,
 } from "./punchOutGateService";
 
 describe("evaluatePunchInGate", () => {
@@ -195,5 +198,112 @@ describe("evaluateCashierEodGate", () => {
       excelSent: true,
     });
     expect(res).toBeNull();
+  });
+});
+
+describe("SLA & Accepted Status Gate Rules", () => {
+  it("normalizes role names including known typo variants", () => {
+    expect(normalizeRoleName("Supervisor")).toBe("supervisor");
+    expect(normalizeRoleName("Supervioser")).toBe("supervisor");
+    expect(normalizeRoleName("  Head   Chef ")).toBe("head chef");
+  });
+
+  it("does not block before SLA dueAt when enforceAfterSlaOnly is true", () => {
+    const beforeDue = new Date("2026-12-22T20:00:00.000+05:30");
+    const dueAt = new Date("2026-12-22T21:30:00.000+05:30");
+
+    const res = evaluatePunchOutGate(
+      [
+        {
+          id: "t1",
+          status: "pending",
+          dueAt,
+          contextData: { blocksPunchOut: true, taskType: "eod_closing_stock" },
+        },
+      ],
+      {
+        now: beforeDue,
+        ruleDetails: {
+          eod_closing_stock: {
+            ...DEFAULT_GATE_RULE_DETAILS.eod_closing_stock,
+            enforceAfterSlaOnly: true,
+          },
+        },
+      }
+    );
+
+    expect(res.allowed).toBe(true);
+    expect(res.blockingTasks).toHaveLength(0);
+  });
+
+  it("blocks at or after SLA dueAt when task is not in acceptedStatuses", () => {
+    const afterDue = new Date("2026-12-22T21:35:00.000+05:30");
+    const dueAt = new Date("2026-12-22T21:30:00.000+05:30");
+
+    const res = evaluatePunchOutGate(
+      [
+        {
+          id: "t1",
+          status: "pending",
+          dueAt,
+          contextData: { blocksPunchOut: true, taskType: "eod_closing_stock" },
+        },
+      ],
+      {
+        now: afterDue,
+        ruleDetails: {
+          eod_closing_stock: {
+            ...DEFAULT_GATE_RULE_DETAILS.eod_closing_stock,
+            enforceAfterSlaOnly: true,
+          },
+        },
+      }
+    );
+
+    expect(res.allowed).toBe(false);
+    expect(res.blockingTasks).toHaveLength(1);
+  });
+
+  it("allows audit_pending when configured in acceptedStatuses", () => {
+    const afterDue = new Date("2026-12-22T22:00:00.000+05:30");
+    const res = evaluatePunchOutGate(
+      [
+        {
+          id: "t1",
+          status: "audit_pending",
+          dueAt: new Date("2026-12-22T21:30:00.000+05:30"),
+          contextData: { blocksPunchOut: true, taskType: "eod_closing_stock" },
+        },
+      ],
+      {
+        now: afterDue,
+        ruleDetails: {
+          eod_closing_stock: {
+            ...DEFAULT_GATE_RULE_DETAILS.eod_closing_stock,
+            acceptedStatuses: ["completed", "audit_pending"],
+          },
+        },
+      }
+    );
+
+    expect(res.allowed).toBe(true);
+  });
+
+  it("evaluates fallback IST slaTime correctly", () => {
+    expect(
+      isSlaReached({
+        now: new Date("2026-12-22T21:00:00.000+05:30"),
+        enforceAfterSlaOnly: true,
+        fallbackSlaTime: "21:30",
+      })
+    ).toBe(false);
+
+    expect(
+      isSlaReached({
+        now: new Date("2026-12-22T21:30:00.000+05:30"),
+        enforceAfterSlaOnly: true,
+        fallbackSlaTime: "21:30",
+      })
+    ).toBe(true);
   });
 });
