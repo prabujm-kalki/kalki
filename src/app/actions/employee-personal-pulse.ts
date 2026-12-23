@@ -279,6 +279,10 @@ export async function fetchEmployeePersonalPulse(params?: {
     const startOfTodayIST = new Date(`${istDateStr}T00:00:00+05:30`);
 
     const filteredTaskRows = taskRows.filter(({ instance }) => {
+      const ctx = (instance.contextData as Record<string, unknown>) || {};
+      if (ctx.closingStockSubmittedAt) {
+        return false;
+      }
       if (instance.status === "completed") {
         return instance.completedAt ? new Date(instance.completedAt) >= startOfTodayIST : false;
       }

@@ -49,10 +49,11 @@ export async function POST(req: NextRequest) {
 Item name (may be in English, Indian English, or Tanglish/Tamil-in-English): "${nameEn}"
 
 Rules:
-1. Always interpret terms in an Indian kitchen, grocery, vegetable, spice, packaging, or restaurant operations context (never literal non-food meanings: e.g., "Drumstick" is the vegetable moringa = "முருங்கைக்காய்" / "सहजन (मुनगा)", NOT a musical drum stick; "Brinji leaf" = bay leaf = "பிரிஞ்சி இலை" / "तेज पत्ता"; "Spring Onion" = "வெங்காயத்தாள்" / "हरी प्याज"; "Rock salt" = "கல் உப்பு" / "सेंधा नमक").
-2. If the item name is Tamil written in English letters (e.g., "Milagu", "Seeragam", "Kadugu", "Venthayam", "Perungayam", "Sombu", "Pattai", "Puli", "Kadalai maavu", "Nattu Poondu", "Vetrilai"), translate it to the proper everyday Tamil script AND the proper everyday Hindi ingredient name (e.g., "Milagu" -> Tamil: "மிளகு", Hindi: "काली मिर्च"; "Seeragam" -> Tamil: "சீரகம்", Hindi: "जीरा"), NOT a phonetic transliteration of the Tamil word into Hindi.
-3. For brand names, packaging sizes, or restaurant dishes (e.g., "Sakthi Masala", "Carry Bag Large 16*20", "Aluminium Foil Roll"), use clean, natural Tamil and Hindi scripts that kitchen staff use.
-4. Keep names concise and natural (no long explanations).
+1. Always interpret terms in an Indian kitchen, grocery, vegetable, spice, packaging, or restaurant operations context (never literal non-food meanings: e.g., "Drumstick" is the vegetable moringa = "முருங்கைக்காய்" / "सहजन (मुनगा)", NOT a musical drum stick; "Brinji leaf" = bay leaf = "பிரிஞ்சி இலை" / "तेज पत्ता"; "Spring Onion" = "வெங்காயத்தாள்" / "हरी प्याज"; "Rock salt" = "கல் உப்பு" / "सेंधा नमक"; "Idly" = the South Indian steamed cake = "இட்லி" / "इडली", NOT the English adverb "idly").
+2. NEVER transliterate an English vegetable, fruit, spice, or grocery name into Tamil or Hindi script when a standard everyday Tamil/Hindi name exists (e.g., "Capsicum" MUST be "குடைமிளகாய்" / "शिमला मिर्च", NOT "கேப்சிகம்"; "Ladies Finger" / "Okra" MUST be "வெண்டைக்காய்" / "भिंडी"; "Bitter Gourd" = "பாகற்காய்" / "करेला"; "Bottle Gourd" = "சுரைக்காய்" / "लौकी").
+3. If the item name is Tamil written in English letters (e.g., "Milagu", "Seeragam", "Kadugu", "Venthayam", "Perungayam", "Sombu", "Pattai", "Puli", "Kadalai maavu", "Nattu Poondu", "Vetrilai"), translate it to the proper everyday Tamil script AND the proper everyday Hindi ingredient name (e.g., "Milagu" -> Tamil: "மிளகு", Hindi: "काली मिर्च"; "Seeragam" -> Tamil: "சீரகம்", Hindi: "जीरा"), NOT a phonetic transliteration of the Tamil word into Hindi.
+4. For brand names, packaging sizes, or restaurant dishes (e.g., "Sakthi Masala", "Carry Bag Large 16*20", "Aluminium Foil Roll"), use clean, natural Tamil and Hindi scripts that kitchen staff use.
+5. Keep names concise and natural (no long explanations).
 
 Return ONLY valid JSON in this exact shape:
 {"nameTa": "...", "nameHi": "..."}`;

@@ -33,11 +33,17 @@ export interface PendingTaskItem {
   description: string;
   type: "APPROVAL" | "AUDIT" | "ROUTINE";
   priority: "HIGH" | "NORMAL";
+  isEscalated?: boolean;
   actionUrl: string;
   actionLabel: string;
   createdAt?: string;
   poId?: string;
   publicToken?: string | null;
+  locationId?: string | null;
+  locationName?: string | null;
+  dateText?: string | null;
+  dueText?: string | null;
+  dueAt?: string | null;
 }
 
 export interface PurchaseKPIData {
@@ -1073,8 +1079,8 @@ export async function fetchPurchaseDashboardData(params?: {
     }
 
     for (const rt of activeRoutineTasks) {
-      // Completed or cancelled routine tasks belong to the recent activity feed/history, not pending actions
-      if (rt.status === "completed" || rt.status === "cancelled") {
+      // Completed, cancelled, or skipped routine tasks belong to the recent activity feed/history, not pending actions
+      if (rt.status === "completed" || rt.status === "cancelled" || rt.status === "skipped") {
         continue;
       }
 
@@ -1087,15 +1093,31 @@ export async function fetchPurchaseDashboardData(params?: {
 
       if (isAuditorOrAssigned) {
         const liveScheduleLabel = ctx.scheduleId ? routineScheduleLabelMap.get(ctx.scheduleId) : undefined;
+        const isEscalated = Boolean(ctx.escalated || ctx.escalationReason || (rt.escalationLevel && rt.escalationLevel > 0));
+        const taskDateObj = rt.dueAt || rt.createdAt ? new Date(rt.dueAt || rt.createdAt!) : new Date();
+        const dateText = taskDateObj.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" });
+        const dueText = rt.dueAt
+          ? `Due: ${new Date(rt.dueAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: true })}`
+          : undefined;
+        const baseDesc = rt.status === "audit_pending"
+          ? `Closing stock submitted for ${vendorName}. Awaiting review & PO completion.`
+          : `Scheduled automated order cycle started for ${vendorName}. Stock assessment pending submission.`;
+
         pendingTasks.push({
           id: `routine-task-${rt.id}`,
           title: liveScheduleLabel || (typeof ctx.displayLabel === "string" && ctx.displayLabel.trim()) || `Daily Routine Order: ${vendorName}`,
-          description: `Scheduled automated order cycle started. Stock assessment pending submission.`,
+          description: isEscalated && ctx.escalationReason ? `${ctx.escalationReason}: ${baseDesc}` : baseDesc,
           type: "ROUTINE",
-          priority: rt.status === "audit_pending" ? "HIGH" : "NORMAL",
+          priority: isEscalated || rt.status === "audit_pending" ? "HIGH" : "NORMAL",
+          isEscalated,
           actionUrl: `${actionUrl}${tenantQs}`,
           actionLabel: rt.status === "audit_pending" ? "Review & Complete" : "Start Assessment",
           createdAt: rt.createdAt ? new Date(rt.createdAt).toISOString() : undefined,
+          locationId: ctx.locationId || null,
+          locationName: ctx.locationName || null,
+          dateText,
+          dueText,
+          dueAt: rt.dueAt ? new Date(rt.dueAt).toISOString() : null,
         });
       }
     }
