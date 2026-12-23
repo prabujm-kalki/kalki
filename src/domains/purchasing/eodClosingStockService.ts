@@ -1,5 +1,5 @@
 import { db } from "@/db";
-import { taskInstances, taskAuditLogs } from "@/db/schema";
+import { taskInstances, taskAuditLogs, vendorItems } from "@/db/schema";
 import { eq, and, inArray, sql } from "drizzle-orm";
 
 export type ClosingStockEntry = {
@@ -125,7 +125,7 @@ export async function submitEodClosingStock(params: {
       }
     }
 
-    // 2. Auto-feed pending PO Queue tasks for this location with the closing stock snapshot
+    // 2. Auto-feed pending PO Queue tasks for this location ONLY with items belonging to each task's vendor
     const pendingPoTasks = await tx
       .select({
         id: taskInstances.id,
@@ -141,19 +141,61 @@ export async function submitEodClosingStock(params: {
         )
       );
 
+    const taskVendorIds = Array.from(
+      new Set(
+        pendingPoTasks
+          .map((t) => ((t.contextData as Record<string, unknown>)?.vendorId as string) || "")
+          .filter(Boolean)
+      )
+    );
+
+    const vendorItemMap = new Map<string, Set<string>>();
+    if (taskVendorIds.length > 0) {
+      const vLinks = await tx
+        .select({
+          vendorId: vendorItems.vendorId,
+          itemId: vendorItems.itemId,
+        })
+        .from(vendorItems)
+        .where(
+          and(
+            eq(vendorItems.organizationId, organizationId),
+            eq(vendorItems.locationId, locationId),
+            eq(vendorItems.isActive, true),
+            inArray(vendorItems.vendorId, taskVendorIds)
+          )
+        );
+      for (const link of vLinks) {
+        if (!vendorItemMap.has(link.vendorId)) {
+          vendorItemMap.set(link.vendorId, new Set());
+        }
+        vendorItemMap.get(link.vendorId)!.add(link.itemId);
+      }
+    }
+
     let fedQueueCount = 0;
     for (const poTask of pendingPoTasks) {
       const existingContext = (poTask.contextData as Record<string, unknown>) || {};
+      const taskVendorId = (existingContext.vendorId as string) || "";
+      if (!taskVendorId) continue;
+
+      const allowedItemIds = vendorItemMap.get(taskVendorId);
+      if (!allowedItemIds || allowedItemIds.size === 0) continue;
+
+      const vendorEntries = entries.filter((e) => allowedItemIds.has(e.itemId));
+      if (vendorEntries.length === 0) continue;
+
+      const vendorSuggested = suggestedItems.filter((s) => allowedItemIds.has(s.itemId));
       await tx
         .update(taskInstances)
         .set({
           contextData: {
             ...existingContext,
-            closingStockEntries: entries,
-            suggestedPoItems: suggestedItems,
+            closingStockEntries: vendorEntries,
+            suggestedPoItems: vendorSuggested,
             closingStockSubmittedAt: now.toISOString(),
             closingStockSubmittedBy: userId,
-            actionUrl: `/purchasing/purchase-orders/create?vendorId=${existingContext.vendorId || ""}&taskId=${poTask.id}`,
+            actionUrl: `/purchasing/purchase-orders/create?vendorId=${taskVendorId}&taskId=${poTask.id}`,
           },
         })
         .where(eq(taskInstances.id, poTask.id));
