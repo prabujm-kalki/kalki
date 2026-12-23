@@ -172,6 +172,9 @@ export async function fetchEodStockCloseData(params: {
       .select({
         id: items.id,
         name: items.nameEn,
+        nameEn: items.nameEn,
+        nameTa: items.nameTa,
+        nameHi: items.nameHi,
         unit: items.unit,
         purchaseUnit: items.purchaseUnit,
         prepUnit: items.prepUnit,
@@ -283,6 +286,9 @@ export async function fetchEodStockCloseData(params: {
     items: Array<{
       id: string;
       name: string;
+      nameEn: string;
+      nameTa: string;
+      nameHi: string;
       unit: string | null;
       secondaryUnit: string | null;
       prepUnit: string | null;
@@ -298,6 +304,7 @@ export async function fetchEodStockCloseData(params: {
         vendorId: vendorItems.vendorId,
         itemId: vendorItems.itemId,
         itemName: vendorItems.itemName,
+        sortOrder: vendorItems.sortOrder,
       })
       .from(vendorItems)
       .where(
@@ -315,6 +322,13 @@ export async function fetchEodStockCloseData(params: {
       const nameSet = new Set(
         vItems.map((vi) => (vi.itemName || "").trim().toLowerCase()).filter(Boolean)
       );
+      const orderById = new Map<string, number>();
+      const orderByName = new Map<string, number>();
+      for (const vi of vItems) {
+        const orderVal = vi.sortOrder ?? 0;
+        if (vi.itemId) orderById.set(vi.itemId, orderVal);
+        if (vi.itemName) orderByName.set(vi.itemName.trim().toLowerCase(), orderVal);
+      }
       const matched = orgItems
         .filter(
           (item) =>
@@ -331,11 +345,20 @@ export async function fetchEodStockCloseData(params: {
           return {
             id: item.id,
             name: item.name,
+            nameEn: item.nameEn,
+            nameTa: item.nameTa,
+            nameHi: item.nameHi,
             unit: item.unit,
             secondaryUnit: altUnit,
             prepUnit: item.prepUnit || null,
             prepUnitConversion: item.prepUnitConversion ? Number(item.prepUnitConversion) : null,
           };
+        })
+        .sort((a, b) => {
+          const orderA = orderById.get(a.id) ?? orderByName.get((a.name || "").trim().toLowerCase()) ?? 0;
+          const orderB = orderById.get(b.id) ?? orderByName.get((b.name || "").trim().toLowerCase()) ?? 0;
+          if (orderA !== orderB) return orderA - orderB;
+          return (a.nameEn || a.name || "").localeCompare(b.nameEn || b.name || "");
         });
 
       scheduleGroups.push({

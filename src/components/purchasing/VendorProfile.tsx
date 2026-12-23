@@ -7,7 +7,7 @@ import { StatusMessage } from "@/components/StatusMessage";
 import { apiGet, apiSend } from "@/lib/api";
 import { VendorForm } from "./VendorForm";
 
-import { ArrowLeft, Edit3, UserX, Plus, Calendar, Package, Phone, Mail, User, CreditCard, Clock, Truck, ShieldAlert, Trash2 } from "lucide-react";
+import { ArrowLeft, Edit3, UserX, Plus, Calendar, Package, Phone, Mail, User, CreditCard, Clock, Truck, ShieldAlert, Trash2, ListOrdered } from "lucide-react";
 import { KalkiButton } from "@/components/ui/KalkiButton";
 import { KalkiInput } from "@/components/ui/KalkiInput";
 import { KalkiSelect } from "@/components/ui/KalkiSelect";
@@ -477,14 +477,25 @@ export function VendorProfile({ vendorId }: { vendorId: string }) {
               Items supplied by this vendor with regular rates and target inventory levels.
             </span>
             {!showItemForm && (
-              <KalkiButton 
-                variant="secondary" 
-                size="sm"
-                onClick={() => setShowItemForm(true)}
-                style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
-              >
-                <Plus size={15} /> Add Item
-              </KalkiButton>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                {items.list.length > 1 && (
+                  <Link
+                    href={`/purchasing/vendors/${vendorId}/arrange-items${locationParams}`}
+                    className="kalki-button kalki-button--secondary kalki-button--sm"
+                    style={{ display: "inline-flex", alignItems: "center", gap: "6px", textDecoration: "none" }}
+                  >
+                    <ListOrdered size={15} /> Arrange Order
+                  </Link>
+                )}
+                <KalkiButton 
+                  variant="secondary" 
+                  size="sm"
+                  onClick={() => setShowItemForm(true)}
+                  style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+                >
+                  <Plus size={15} /> Add Item
+                </KalkiButton>
+              </div>
             )}
           </div>
 

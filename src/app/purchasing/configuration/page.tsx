@@ -2,7 +2,7 @@ import { db } from "@/db";
 import { purchaseSchedules, vendors, businessRoles, locations, taskInstances } from "@/db/schema";
 import { eq, desc, isNotNull, sql, and, or, isNull } from "drizzle-orm";
 import Link from "next/link";
-import { Plus, Clock, MapPin, Users, CheckCircle2, AlertCircle, ArrowRight, PlayCircle, Edit2, Shield, GitMerge } from "lucide-react";
+import { Plus, Clock, MapPin, Users, CheckCircle2, AlertCircle, ArrowRight, PlayCircle, Edit2, Shield, GitMerge, ListOrdered } from "lucide-react";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getSessionContext } from "@/domains/session/service";
@@ -38,6 +38,7 @@ export default async function ConfigurationPage({ searchParams }: { searchParams
   const schedules = await db
     .select({
       id: purchaseSchedules.id,
+      vendorId: purchaseSchedules.vendorId,
       frequencyRule: purchaseSchedules.frequencyRule,
       reminderTime: purchaseSchedules.reminderTime,
       isActive: purchaseSchedules.isActive,
@@ -305,6 +306,24 @@ export default async function ConfigurationPage({ searchParams }: { searchParams
                             }}>
                               {schedule.priority}
                             </span>
+                          )}
+                          {schedule.vendorId && (
+                            <Link
+                              href={`/purchasing/vendors/${schedule.vendorId}/arrange-items${querySuffix ? `${querySuffix}&returnUrl=${encodeURIComponent(`/purchasing/configuration${querySuffix}`)}` : `?returnUrl=${encodeURIComponent('/purchasing/configuration')}`}`}
+                              style={{
+                                padding: '5px',
+                                color: '#2563eb',
+                                backgroundColor: '#eff6ff',
+                                border: '1px solid #bfdbfe',
+                                borderRadius: '5px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                textDecoration: 'none'
+                              }}
+                              title="Arrange Vendor Items Order"
+                            >
+                              <ListOrdered size={13} />
+                            </Link>
                           )}
                           <Link 
                             href={`/purchasing/schedules/${schedule.id}${querySuffix}`} 

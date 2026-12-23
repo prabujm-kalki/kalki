@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { Save, Loader2, ArrowLeft, Trash2, CalendarClock, ClipboardCheck, Truck, Receipt } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { Save, Loader2, ArrowLeft, Trash2, CalendarClock, ClipboardCheck, Truck, Receipt, ListOrdered } from "lucide-react";
+import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { useSessionView } from "@/components/AppShell";
 
 interface ConfigFormProps {
@@ -30,6 +30,7 @@ interface ConfigFormProps {
 
 export default function RoutineConfigForm({ vendors, roles, initialData, taskDefinitions = [] }: ConfigFormProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const { selected } = useSessionView();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -234,6 +235,37 @@ export default function RoutineConfigForm({ vendors, roles, initialData, taskDef
                     <option key={v.id} value={v.id}>{v.name}</option>
                   ))}
                 </select>
+                {vendorId && selected && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const currentQs = searchParams.toString();
+                      const currentPath = currentQs ? `${pathname}?${currentQs}` : pathname;
+                      const arrangeParams = new URLSearchParams({
+                        organizationId: selected.organizationId,
+                        locationId: selected.locationId,
+                        returnUrl: currentPath,
+                      });
+                      router.push(`/purchasing/vendors/${vendorId}/arrange-items?${arrangeParams.toString()}`);
+                    }}
+                    style={{
+                      marginTop: "8px",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      padding: "6px 12px",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      color: "#2563eb",
+                      backgroundColor: "#eff6ff",
+                      border: "1px solid #bfdbfe",
+                      borderRadius: "6px",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <ListOrdered size={14} /> Arrange Vendor Items Order
+                  </button>
+                )}
               </div>
 
               <div className="kalki-field">

@@ -1,4 +1,4 @@
-import { and, desc, eq, sql, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, sql, inArray } from "drizzle-orm";
 import { z } from "zod";
 import crypto from "crypto";
 import { db } from "@/db";
@@ -217,6 +217,11 @@ export async function addVendorItem(actor: Actor, input: AddVendorItemInput) {
     return updated;
   }
 
+  const [{ maxOrder }] = await db
+    .select({ maxOrder: sql<number>`coalesce(max(${vendorItems.sortOrder}), 0)` })
+    .from(vendorItems)
+    .where(and(eq(vendorItems.vendorId, parsed.data.vendorId), eq(vendorItems.isActive, true)));
+
   const [item] = await db.insert(vendorItems).values({
     organizationId: parsed.data.organizationId,
     locationId: parsed.data.locationId,
@@ -227,9 +232,49 @@ export async function addVendorItem(actor: Actor, input: AddVendorItemInput) {
     unitOfMeasure: parsed.data.unitOfMeasure,
     normalQuantity: parsed.data.normalQuantity ?? null,
     minimumStock: parsed.data.minimumStock ?? null,
+    sortOrder: Number(maxOrder) + 1,
   }).returning();
 
   return item;
+}
+
+const reorderVendorItemsSchema = scopeSchema.extend({
+  vendorId: z.string().uuid(),
+  orderedVendorItemIds: z.array(z.string().uuid()).min(1),
+}).strict();
+
+export type ReorderVendorItemsInput = z.infer<typeof reorderVendorItemsSchema>;
+
+export async function reorderVendorItems(actor: Actor, input: ReorderVendorItemsInput) {
+  requireActor(actor);
+  const parsed = reorderVendorItemsSchema.safeParse(input);
+  if (!parsed.success) throw new InventoryServiceError("Invalid reorder input", "INVALID_INPUT");
+
+  await requireScopeAccess(
+    actor,
+    { organizationId: parsed.data.organizationId, locationId: parsed.data.locationId },
+    inventoryPermissions.create
+  );
+
+  const now = new Date();
+  await db.transaction(async (tx) => {
+    for (let i = 0; i < parsed.data.orderedVendorItemIds.length; i++) {
+      const id = parsed.data.orderedVendorItemIds[i];
+      await tx
+        .update(vendorItems)
+        .set({ sortOrder: i + 1, updatedAt: now })
+        .where(
+          and(
+            eq(vendorItems.id, id),
+            eq(vendorItems.organizationId, parsed.data.organizationId),
+            eq(vendorItems.locationId, parsed.data.locationId),
+            eq(vendorItems.vendorId, parsed.data.vendorId)
+          )
+        );
+    }
+  });
+
+  return { success: true };
 }
 
 export async function listVendorItems(actor: Actor, scope: z.infer<typeof scopeSchema>, vendorId: string) {
@@ -266,7 +311,8 @@ export async function listVendorItems(actor: Actor, scope: z.infer<typeof scopeS
     eq(vendorItems.vendorId, vendorId),
     eq(vendorItems.isActive, true),
     eq(items.isActive, true)
-  ));
+  ))
+  .orderBy(asc(vendorItems.sortOrder), asc(items.nameEn));
 
   return res.map(r => ({
     ...r.vendorItem,

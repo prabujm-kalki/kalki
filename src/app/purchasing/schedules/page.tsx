@@ -16,7 +16,8 @@ import {
   Calendar,
   Sparkles,
   ShieldCheck,
-  Receipt
+  Receipt,
+  ListOrdered
 } from "lucide-react";
 
 export default async function SchedulesListPage({ searchParams }: { searchParams: Promise<{ organizationId?: string; locationId?: string }> }) {
@@ -39,6 +40,7 @@ export default async function SchedulesListPage({ searchParams }: { searchParams
   const schedules = await db
     .select({
       id: purchaseSchedules.id,
+      vendorId: purchaseSchedules.vendorId,
       frequencyRule: purchaseSchedules.frequencyRule,
       reminderTime: purchaseSchedules.reminderTime,
       isActive: purchaseSchedules.isActive,
@@ -333,6 +335,24 @@ export default async function SchedulesListPage({ searchParams }: { searchParams
                         }}>
                           {schedule.priority}
                         </span>
+                      )}
+                      {schedule.vendorId && (
+                        <Link
+                          href={`/purchasing/vendors/${schedule.vendorId}/arrange-items${querySuffix ? `${querySuffix}&returnUrl=${encodeURIComponent(`/purchasing/schedules${querySuffix}`)}` : `?returnUrl=${encodeURIComponent('/purchasing/schedules')}`}`}
+                          style={{
+                            padding: '5px',
+                            color: '#2563eb',
+                            backgroundColor: '#eff6ff',
+                            border: '1px solid #bfdbfe',
+                            borderRadius: '5px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            textDecoration: 'none'
+                          }}
+                          title="Arrange Vendor Items Order"
+                        >
+                          <ListOrdered size={13} />
+                        </Link>
                       )}
                       <Link 
                         href={`/purchasing/schedules/${schedule.id}${querySuffix}`} 

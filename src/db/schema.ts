@@ -1497,6 +1497,7 @@ export const vendorItems = pgTable(
     normalQuantity: numeric("normal_quantity"),
     minimumStock: numeric("minimum_stock"),
     lastRate: numeric("last_rate"),
+    sortOrder: integer("sort_order").notNull().default(0),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

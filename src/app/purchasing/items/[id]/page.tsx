@@ -6,6 +6,7 @@ import { Save, X } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSessionView } from '@/components/AppShell';
 import { apiGet, apiPut } from '@/lib/api';
+import { translateItemName } from '@/lib/itemTranslation';
 import { KalkiInput } from "@/components/ui/KalkiInput";
 import { KalkiSelect } from "@/components/ui/KalkiSelect";
 import { KalkiButton } from "@/components/ui/KalkiButton";
@@ -60,16 +61,11 @@ export default function EditItemPage({ params }: { params: Promise<{ id: string 
     if (!formData.nameEn) return;
     setTranslating(true);
     try {
-      const [resTa, resHi] = await Promise.all([
-        fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ta&dt=t&q=${encodeURIComponent(formData.nameEn)}`),
-        fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=hi&dt=t&q=${encodeURIComponent(formData.nameEn)}`)
-      ]);
-      const dataTa = await resTa.json();
-      const dataHi = await resHi.json();
+      const { nameTa, nameHi } = await translateItemName(formData.nameEn);
       setFormData(prev => ({
         ...prev,
-        nameTa: dataTa[0]?.[0]?.[0] || prev.nameTa,
-        nameHi: dataHi[0]?.[0]?.[0] || prev.nameHi,
+        nameTa: nameTa || prev.nameTa,
+        nameHi: nameHi || prev.nameHi,
       }));
     } catch (err) {
       console.error("Translation failed", err);

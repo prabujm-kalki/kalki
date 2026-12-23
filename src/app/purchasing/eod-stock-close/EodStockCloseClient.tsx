@@ -8,14 +8,34 @@ import {
   submitEodStockCloseAction,
 } from "./actions";
 
+type ItemLanguage = "en" | "ta" | "hi";
+
+const EOD_LANGUAGE_STORAGE_KEY = "kalki_eod_stock_item_language";
+
+const ITEM_LANGUAGE_OPTIONS: Array<{ code: ItemLanguage; label: string }> = [
+  { code: "en", label: "English" },
+  { code: "ta", label: "தமிழ்" },
+  { code: "hi", label: "हिन्दी" },
+];
+
 type ItemRow = {
   id: string;
   name: string;
+  nameEn?: string;
+  nameTa?: string;
+  nameHi?: string;
   unit: string | null;
   secondaryUnit?: string | null;
   prepUnit?: string | null;
   prepUnitConversion?: number | null;
 };
+
+function getLocalizedItemName(item: ItemRow, lang: ItemLanguage): string {
+  const fallback = item.nameEn?.trim() || item.name;
+  if (lang === "ta") return item.nameTa?.trim() || fallback;
+  if (lang === "hi") return item.nameHi?.trim() || fallback;
+  return fallback;
+}
 type ScheduleGroup = {
   scheduleId: string;
   displayLabel?: string | null;
@@ -61,7 +81,28 @@ export function EodStockCloseClient({
   const [prepValues, setPrepValues] = useState<Record<string, string>>({});
   const [showMissingScheduleIds, setShowMissingScheduleIds] = useState<Record<string, boolean>>({});
   const [scheduleDriven, setScheduleDriven] = useState<boolean>(false);
+  const [itemLanguage, setItemLanguage] = useState<ItemLanguage>("en");
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(EOD_LANGUAGE_STORAGE_KEY);
+      if (saved === "en" || saved === "ta" || saved === "hi") {
+        setItemLanguage(saved);
+      }
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+  }, []);
+
+  const handleLanguageChange = (lang: ItemLanguage) => {
+    setItemLanguage(lang);
+    try {
+      window.localStorage.setItem(EOD_LANGUAGE_STORAGE_KEY, lang);
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+  };
 
   const isValidNonNegativeInput = (raw: string | undefined): boolean => {
     if (raw === undefined) return false;
@@ -271,12 +312,52 @@ export function EodStockCloseClient({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            gap: "0.75rem",
+            flexWrap: "wrap",
             marginBottom: "1rem",
           }}
         >
           <h2 style={{ margin: 0, fontSize: "0.95rem", fontWeight: 600, color: "#0f172a" }}>
             Closing Stock Count ({scheduleGroups.reduce((sum, g) => sum + g.items.length, 0)} items across {scheduleGroups.length} schedule{scheduleGroups.length === 1 ? "" : "s"})
           </h2>
+          <div
+            role="group"
+            aria-label="Item Name Language"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.25rem",
+              padding: "0.2rem",
+              borderRadius: "8px",
+              backgroundColor: "#f1f5f9",
+              border: "1px solid #e2e8f0",
+            }}
+          >
+            {ITEM_LANGUAGE_OPTIONS.map((opt) => {
+              const isActive = itemLanguage === opt.code;
+              return (
+                <button
+                  key={opt.code}
+                  type="button"
+                  onClick={() => handleLanguageChange(opt.code)}
+                  aria-pressed={isActive}
+                  style={{
+                    padding: "0.3rem 0.7rem",
+                    borderRadius: "6px",
+                    border: "none",
+                    backgroundColor: isActive ? "#2563eb" : "transparent",
+                    color: isActive ? "#ffffff" : "#475569",
+                    fontSize: "0.78rem",
+                    fontWeight: isActive ? 700 : 600,
+                    cursor: "pointer",
+                    transition: "background-color 0.15s ease, color 0.15s ease",
+                  }}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {scheduleGroups.length === 0 ? (
@@ -392,7 +473,7 @@ export function EodStockCloseClient({
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
                           <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
                             <span style={{ fontWeight: 600, fontSize: "0.9rem", color: "#0f172a" }}>
-                              {item.name}
+                              {getLocalizedItemName(item, itemLanguage)}
                             </span>
                             {isMissingHighlight && (
                               <span

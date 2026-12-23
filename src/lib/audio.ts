@@ -39,10 +39,15 @@ export function getSoundUrlForTone(toneType: string): string {
  * Plays the full high-fidelity studio alarm audio file (15-second alarm loop).
  * Falls back to WebAudio oscillator only if HTMLAudioElement fails.
  */
-export function playNotificationTone(toneType: string, customSoundUrl?: string | null) {
+export function playNotificationTone(
+  toneType: string,
+  customSoundUrl?: string | null,
+  onEnded?: () => void
+) {
   const normalized = String(toneType || "").toLowerCase().trim();
   if (normalized === "none" || normalized === "silent" || normalized === "no_sound") {
     // Explicitly silenced / No notification sound
+    onEnded?.();
     return;
   }
 
@@ -53,16 +58,28 @@ export function playNotificationTone(toneType: string, customSoundUrl?: string |
     const audio = new Audio(soundUrl);
     currentPlayingAudio = audio;
 
+    audio.onended = () => {
+      if (currentPlayingAudio === audio) {
+        currentPlayingAudio = null;
+      }
+      onEnded?.();
+    };
+
     const playPromise = audio.play();
     if (playPromise !== undefined) {
       playPromise.catch((err) => {
         console.warn("[Audio] HTMLAudio autoplay blocked or failed, falling back to WebAudio:", err);
+        if (currentPlayingAudio === audio) {
+          currentPlayingAudio = null;
+        }
         fallbackWebAudio(toneType);
+        if (onEnded) setTimeout(onEnded, 1200);
       });
     }
   } catch (err) {
     console.warn("[Audio] Failed to instantiate HTML Audio, falling back:", err);
     fallbackWebAudio(toneType);
+    if (onEnded) setTimeout(onEnded, 1200);
   }
 }
 

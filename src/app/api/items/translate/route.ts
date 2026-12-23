@@ -1,0 +1,88 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { requireAuthenticatedUser } from "@/lib/authorization";
+import { getGeminiClient, DEFAULT_GEMINI_MODEL } from "@/lib/gemini";
+
+const translateRequestSchema = z.object({
+  nameEn: z.string().trim().min(1, "Item name is required").max(200),
+});
+
+async function translateViaGoogleFallback(nameEn: string): Promise<{ nameTa: string; nameHi: string }> {
+  const [resTa, resHi] = await Promise.all([
+    fetch(
+      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ta&dt=t&q=${encodeURIComponent(nameEn)}`
+    ),
+    fetch(
+      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=hi&dt=t&q=${encodeURIComponent(nameEn)}`
+    ),
+  ]);
+  const dataTa = await resTa.json();
+  const dataHi = await resHi.json();
+  return {
+    nameTa: String(dataTa?.[0]?.[0]?.[0] || "").trim(),
+    nameHi: String(dataHi?.[0]?.[0]?.[0] || "").trim(),
+  };
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const user = await requireAuthenticatedUser(req);
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body = await req.json();
+    const parsed = translateRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Invalid request" },
+        { status: 400 }
+      );
+    }
+
+    const { nameEn } = parsed.data;
+
+    try {
+      const ai = getGeminiClient();
+      const prompt = `You are translating an Indian restaurant / commercial kitchen inventory item name into Tamil and Hindi so that South Indian and North Indian kitchen staff can immediately recognize it during stock counting.
+
+Item name (may be in English, Indian English, or Tanglish/Tamil-in-English): "${nameEn}"
+
+Rules:
+1. Always interpret terms in an Indian kitchen, grocery, vegetable, spice, packaging, or restaurant operations context (never literal non-food meanings: e.g., "Drumstick" is the vegetable moringa = "முருங்கைக்காய்" / "सहजन (मुनगा)", NOT a musical drum stick; "Brinji leaf" = bay leaf = "பிரிஞ்சி இலை" / "तेज पत्ता"; "Spring Onion" = "வெங்காயத்தாள்" / "हरी प्याज"; "Rock salt" = "கல் உப்பு" / "सेंधा नमक").
+2. If the item name is Tamil written in English letters (e.g., "Milagu", "Seeragam", "Kadugu", "Venthayam", "Perungayam", "Sombu", "Pattai", "Puli", "Kadalai maavu", "Nattu Poondu", "Vetrilai"), translate it to the proper everyday Tamil script AND the proper everyday Hindi ingredient name (e.g., "Milagu" -> Tamil: "மிளகு", Hindi: "काली मिर्च"; "Seeragam" -> Tamil: "சீரகம்", Hindi: "जीरा"), NOT a phonetic transliteration of the Tamil word into Hindi.
+3. For brand names, packaging sizes, or restaurant dishes (e.g., "Sakthi Masala", "Carry Bag Large 16*20", "Aluminium Foil Roll"), use clean, natural Tamil and Hindi scripts that kitchen staff use.
+4. Keep names concise and natural (no long explanations).
+
+Return ONLY valid JSON in this exact shape:
+{"nameTa": "...", "nameHi": "..."}`;
+
+      const response = await ai.models.generateContent({
+        model: DEFAULT_GEMINI_MODEL,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          temperature: 0.1,
+        },
+      });
+
+      const rawText = response.text?.trim() || "";
+      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+      const parsedJson = jsonMatch ? JSON.parse(jsonMatch[0]) : JSON.parse(rawText);
+      const nameTa = typeof parsedJson?.nameTa === "string" ? parsedJson.nameTa.trim() : "";
+      const nameHi = typeof parsedJson?.nameHi === "string" ? parsedJson.nameHi.trim() : "";
+
+      if (nameTa && nameHi) {
+        return NextResponse.json({ nameTa, nameHi, source: "gemini" });
+      }
+    } catch (geminiError) {
+      console.warn("[items/translate] Gemini translation failed, falling back:", geminiError);
+    }
+
+    const fallback = await translateViaGoogleFallback(nameEn);
+    return NextResponse.json({ ...fallback, source: "fallback" });
+  } catch (err) {
+    console.error("[items/translate] Error:", err);
+    return NextResponse.json({ error: "Failed to translate item name" }, { status: 500 });
+  }
+}
