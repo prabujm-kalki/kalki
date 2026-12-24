@@ -5,12 +5,70 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useMemo, useState, Suspense, type ReactNode } from "react";
 import { apiGet } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
-import { APP_MODULES } from "@/lib/modules";
+import { APP_MODULES, SIDEBAR_GROUPS, type AppModule } from "@/lib/modules";
 import { StatusMessage } from "@/components/StatusMessage";
 import type { SessionContext, SessionScope } from "@/components/work/types";
 import { ToastProvider } from "./ui/Toast";
-import { Menu, X, User as UserIcon, LogOut, Settings as SettingsIcon, ChevronDown } from "lucide-react";
+import {
+  Menu,
+  X,
+  User as UserIcon,
+  LogOut,
+  Settings as SettingsIcon,
+  ChevronDown,
+  LayoutGrid,
+  CheckSquare,
+  ShoppingCart,
+  Package,
+  TrendingUp,
+  UtensilsCrossed,
+  Users,
+  Megaphone,
+  UserCheck,
+  CalendarCheck,
+  Wallet,
+  IndianRupee,
+  ChevronsUpDown,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from "lucide-react";
 import { NotificationPoller } from "./NotificationPoller";
+
+const SIDEBAR_COLLAPSE_KEY = "kalki_sidebar_collapsed";
+
+function getModuleIcon(moduleKey: string) {
+  const props = { size: 16, strokeWidth: 1.85, className: "kalki-sidebar-link-icon" };
+  switch (moduleKey) {
+    case "command-center":
+      return <LayoutGrid {...props} />;
+    case "tasks":
+      return <CheckSquare {...props} />;
+    case "purchasing":
+      return <ShoppingCart {...props} />;
+    case "inventory":
+      return <Package {...props} />;
+    case "sales":
+      return <TrendingUp {...props} />;
+    case "events":
+      return <UtensilsCrossed {...props} />;
+    case "crm":
+      return <Users {...props} />;
+    case "marketing":
+      return <Megaphone {...props} />;
+    case "employee":
+      return <UserCheck {...props} />;
+    case "attendance":
+      return <CalendarCheck {...props} />;
+    case "payroll":
+      return <Wallet {...props} />;
+    case "finance":
+      return <IndianRupee {...props} />;
+    case "settings":
+      return <SettingsIcon {...props} />;
+    default:
+      return <LayoutGrid {...props} />;
+  }
+}
 
 function scopeKey(scope: Pick<SessionScope, "organizationId" | "locationId">) {
   return `${scope.organizationId}:${scope.locationId}`;
@@ -35,6 +93,29 @@ function AppShellContent({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === "true") {
+        setIsSidebarCollapsed(true);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const toggleSidebarCollapse = () => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSE_KEY, String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
   
   const organizationId = searchParams.get("organizationId");
   const locationId = searchParams.get("locationId");
@@ -153,70 +234,148 @@ function AppShellContent({ children }: { children: ReactNode }) {
           )}
 
           {/* LEFT: Persistent Sidebar */}
-          <aside className={`kalki-sidebar ${isMobileMenuOpen ? 'kalki-sidebar--mobile-open' : ''}`}>
-            <div className="kalki-sidebar-header" style={{ justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <aside className={`kalki-sidebar ${isSidebarCollapsed ? 'kalki-sidebar--collapsed' : ''} ${isMobileMenuOpen ? 'kalki-sidebar--mobile-open' : ''}`}>
+            <div className="kalki-sidebar-header" style={{ justifyContent: isSidebarCollapsed ? 'center' : 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
                 {selected?.organizationLogoUrl ? (
                   <img
                     src={selected.organizationLogoUrl}
                     alt={selected.organizationName || "Organization Logo"}
                     style={{
-                      width: '32px',
-                      height: '32px',
-                      borderRadius: '6px',
+                      width: '30px',
+                      height: '30px',
+                      borderRadius: '7px',
                       objectFit: 'contain',
-                      backgroundColor: 'rgba(255, 255, 255, 0.1)',
+                      backgroundColor: 'rgba(255, 255, 255, 0.08)',
                       padding: '2px',
+                      flexShrink: 0,
                     }}
                     onError={(e) => {
-                      // On error hide and let fallback show
                       e.currentTarget.style.display = 'none';
                     }}
                   />
                 ) : (
-                  <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="#d4af37" stroke="none">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="#d4af37" stroke="none" style={{ flexShrink: 0 }}>
                     <path d="M12 2C12 2 15 7 15 11C15 13 14 15 12 16C10 15 9 13 9 11C9 7 12 2 12 2ZM22 13C22 13 18 10 15 11.5C14 12 13 13.5 13 15C13 18 16 22 16 22C16 22 20 18 22 13ZM2 13C2 13 6 10 9 11.5C10 12 11 13.5 11 15C11 18 8 22 8 22C8 22 4 18 2 13Z" />
                   </svg>
                 )}
-                <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1 }}>
-                  <span style={{ fontSize: '1.25rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '170px' }}>
-                    {selected?.organizationName || "Kalki BOS"}
-                  </span>
-                  <span style={{ fontSize: '0.55rem', letterSpacing: '0.05em', color: '#b7ae9f', marginTop: '4px', textTransform: 'uppercase', fontWeight: 500 }}>
-                    {selected ? (selected.locationName || "Business Operating System") : "Business Operating System"}
-                  </span>
-                </div>
+                {!isSidebarCollapsed && (
+                  <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.1, minWidth: 0 }}>
+                    <span style={{ fontSize: '1.05rem', fontWeight: 700, color: '#faf6ef', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', letterSpacing: '-0.01em' }}>
+                      {selected?.organizationName || "Kalki BOS"}
+                    </span>
+                    <span style={{ fontSize: '0.58rem', letterSpacing: '0.12em', color: '#c8a86b', marginTop: '3px', textTransform: 'uppercase', fontWeight: 600 }}>
+                      Business OS
+                    </span>
+                  </div>
+                )}
               </div>
-              <button 
-                className="kalki-mobile-only" 
+              <button
+                className="kalki-mobile-only"
                 onClick={() => setIsMobileMenuOpen(false)}
-                style={{ background: 'none', border: 'none', color: '#d4af37' }}
+                style={{ background: 'none', border: 'none', color: '#d4af37', cursor: 'pointer' }}
+                aria-label="Close sidebar"
               >
                 <X size={20} />
               </button>
             </div>
-            
-            {selected && (
-              <nav className="kalki-sidebar-nav">
-                {APP_MODULES
-                  .filter(m => {
-                    if (session.isOwner) return true;
-                    if (!selected) return false;
-                    return selected.permissions.some(p => p.startsWith(`${m.module}.`) || p.startsWith(`${m.module}:`));
-                  })
-                  .map(module => (
-                  <Link
-                    key={module.path}
-                    className="kalki-sidebar-link"
-                    data-active={pathname === module.path || pathname.startsWith(`${module.path}/`)}
-                    href={`${module.path}?organizationId=${selected.organizationId}&locationId=${selected.locationId}`}
-                    onClick={() => setIsMobileMenuOpen(false)}
+
+            {/* Branch / Location Switcher Pill */}
+            {!isSidebarCollapsed && session.scopes.length > 0 && (
+              <div className="kalki-sidebar-branch">
+                <div className="kalki-sidebar-branch-pill">
+                  <span className="kalki-sidebar-branch-dot" />
+                  <select
+                    className="kalki-sidebar-branch-select"
+                    value={selected ? scopeKey(selected) : ""}
+                    onChange={(event) => changeScope(event.target.value)}
+                    aria-label="Select branch location"
                   >
-                    {module.label}
-                  </Link>
-                ))}
-              </nav>
+                    <option value="">Select Location...</option>
+                    {session.scopes.map((scope) => (
+                      <option key={scopeKey(scope)} value={scopeKey(scope)}>
+                        {scope.locationName || scope.organizationName}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronsUpDown size={13} style={{ color: '#9e8768', position: 'absolute', right: '9px', pointerEvents: 'none' }} />
+                </div>
+              </div>
             )}
+
+            {selected && (() => {
+              const hasAccess = (m: AppModule) => {
+                if (session.isOwner) return true;
+                return selected.permissions.some(p => p.startsWith(`${m.module}.`) || p.startsWith(`${m.module}:`));
+              };
+              const isModuleActive = (m: AppModule) =>
+                m.path === "/" ? pathname === "/" : pathname === m.path || pathname.startsWith(`${m.path}/`);
+              const settingsMod = APP_MODULES.find(m => m.module === "settings");
+              const showSettings = settingsMod && hasAccess(settingsMod);
+
+              return (
+                <>
+                  <nav className="kalki-sidebar-nav">
+                    {SIDEBAR_GROUPS.map((group, groupIdx) => {
+                      const groupModules = APP_MODULES.filter(m => m.group === group.key && hasAccess(m));
+                      if (groupModules.length === 0) return null;
+                      return (
+                        <div key={group.key}>
+                          {isSidebarCollapsed ? (
+                            groupIdx > 0 && <div className="kalki-sidebar-group-divider" />
+                          ) : (
+                            <div className="kalki-sidebar-group-label">{group.label}</div>
+                          )}
+                          {groupModules.map(mod => (
+                            <Link
+                              key={mod.path}
+                              className="kalki-sidebar-link"
+                              data-active={isModuleActive(mod)}
+                              href={`${mod.path}?organizationId=${selected.organizationId}&locationId=${selected.locationId}`}
+                              onClick={() => setIsMobileMenuOpen(false)}
+                              title={isSidebarCollapsed ? mod.label : undefined}
+                            >
+                              {getModuleIcon(mod.module)}
+                              {!isSidebarCollapsed && <span>{mod.label}</span>}
+                            </Link>
+                          ))}
+                        </div>
+                      );
+                    })}
+                  </nav>
+
+                  <div className="kalki-sidebar-footer">
+                    {showSettings && settingsMod && (
+                      <Link
+                        className="kalki-sidebar-link"
+                        data-active={isModuleActive(settingsMod)}
+                        href={`${settingsMod.path}?organizationId=${selected.organizationId}&locationId=${selected.locationId}`}
+                        onClick={() => setIsMobileMenuOpen(false)}
+                        title={isSidebarCollapsed ? settingsMod.label : undefined}
+                      >
+                        {getModuleIcon("settings")}
+                        {!isSidebarCollapsed && <span>{settingsMod.label}</span>}
+                      </Link>
+                    )}
+                    <button
+                      type="button"
+                      className="kalki-sidebar-collapse-btn kalki-hide-on-mobile"
+                      onClick={toggleSidebarCollapse}
+                      title={isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                    >
+                      {isSidebarCollapsed ? (
+                        <PanelLeftOpen size={16} strokeWidth={1.85} />
+                      ) : (
+                        <>
+                          <PanelLeftClose size={16} strokeWidth={1.85} />
+                          <span>Collapse</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
           </aside>
 
           {/* MAIN WRAPPER */}

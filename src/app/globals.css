@@ -31,12 +31,19 @@
 }
 
 .kalki-sidebar { 
-  width: 200px; 
-  background-color: #ffffff; 
-  border-right: 1px solid var(--kalki-border); 
+  width: 244px; 
+  background: linear-gradient(180deg, #211610 0%, #170f0b 55%, #120b08 100%);
+  border-right: 1px solid rgba(212, 175, 55, 0.22); 
   display: flex; 
   flex-direction: column; 
   flex-shrink: 0; 
+  color: #e7dfd3;
+  transition: width 0.2s ease;
+  box-shadow: 2px 0 16px rgba(18, 11, 8, 0.14);
+}
+
+.kalki-sidebar--collapsed {
+  width: 68px;
 }
 
 .kalki-topbar { 
@@ -71,51 +78,188 @@
 
 /* Sidebar Navigation */
 .kalki-sidebar-header {
-  height: 40px;
+  min-height: 54px;
   display: flex;
   align-items: center;
-  padding: 0 16px;
+  padding: 10px 14px;
   font-weight: 700;
-  font-size: 20px;
-  background: linear-gradient(135deg, #2a1f1a, #1f1411);
-  color: #d4af37;
-  border-bottom: 1px solid #d4af37;
-  border-right: 1px solid #2a1f1a;
+  font-size: 18px;
+  background: transparent;
+  color: #f7f2e8;
+  border-bottom: 1px solid rgba(212, 175, 55, 0.14);
   flex-shrink: 0;
   gap: 0.5rem;
 }
 
+.kalki-sidebar--collapsed .kalki-sidebar-header {
+  justify-content: center;
+  padding: 10px 8px;
+}
+
+.kalki-sidebar-branch {
+  padding: 10px 12px 4px;
+  flex-shrink: 0;
+}
+
+.kalki-sidebar-branch-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(212, 175, 55, 0.22);
+  border-radius: 8px;
+  padding: 7px 10px;
+  transition: border-color 0.2s, background-color 0.2s;
+}
+
+.kalki-sidebar-branch-pill:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(212, 175, 55, 0.45);
+}
+
+.kalki-sidebar-branch-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.75);
+  flex-shrink: 0;
+}
+
+.kalki-sidebar-branch-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  border: none;
+  color: #f5efe6;
+  font-size: 12.5px;
+  font-weight: 500;
+  width: 100%;
+  padding-right: 18px;
+  cursor: pointer;
+  outline: none;
+  text-overflow: ellipsis;
+}
+
+.kalki-sidebar-branch-select option {
+  background: #1f1411;
+  color: #f5efe6;
+}
+
 .kalki-sidebar-nav {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  padding: 6px 8px;
-  gap: 1px;
+  padding: 6px 10px 10px;
+  gap: 2px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(212, 175, 55, 0.22) transparent;
+}
+
+.kalki-sidebar-group-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #9e8768;
+  padding: 12px 10px 4px;
+  user-select: none;
+}
+
+.kalki-sidebar-group-divider {
+  height: 1px;
+  background: rgba(212, 175, 55, 0.14);
+  margin: 8px 10px;
 }
 
 .kalki-sidebar-link {
-  display: block;
-  padding: 7px 14px;
-  border-radius: var(--radius-sm);
-  color: var(--kalki-text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: #cfc5b6;
   text-decoration: none;
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 1.3;
   font-weight: 500;
-  transition: all 0.2s;
+  border-left: 3px solid transparent;
+  transition: all 0.18s ease;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.kalki-sidebar--collapsed .kalki-sidebar-link {
+  justify-content: center;
+  padding: 9px 0;
+  border-left-width: 2px;
+}
+
+.kalki-sidebar-link-icon {
+  color: #a9987f;
+  flex-shrink: 0;
+  transition: color 0.18s ease;
 }
 
 .kalki-sidebar-link:hover {
-  background-color: var(--kalki-bg-app);
-  color: var(--kalki-text-primary);
+  background: rgba(255, 255, 255, 0.055);
+  color: #ffffff;
+}
+
+.kalki-sidebar-link:hover .kalki-sidebar-link-icon {
+  color: #e5c158;
 }
 
 .kalki-sidebar-link[data-active="true"] {
-  background-color: #fdfbf7;
-  color: #2c241b;
+  background: linear-gradient(90deg, rgba(212, 175, 55, 0.22) 0%, rgba(212, 175, 55, 0.05) 100%);
+  color: #ffffff;
   font-weight: 600;
-  border-left: 3px solid #d97706;
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-left: 3px solid #d4af37;
+  border-radius: 0 8px 8px 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.kalki-sidebar-link[data-active="true"] .kalki-sidebar-link-icon {
+  color: #e5c158;
+}
+
+.kalki-sidebar-footer {
+  padding: 8px 10px 10px;
+  border-top: 1px solid rgba(212, 175, 55, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex-shrink: 0;
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.kalki-sidebar-collapse-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: #a9987f;
+  background: transparent;
+  border: none;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+  transition: all 0.18s ease;
+}
+
+.kalki-sidebar--collapsed .kalki-sidebar-collapse-btn {
+  justify-content: center;
+  padding: 9px 0;
+}
+
+.kalki-sidebar-collapse-btn:hover {
+  background: rgba(255, 255, 255, 0.055);
+  color: #ffffff;
 }
 
 /* Buttons */
