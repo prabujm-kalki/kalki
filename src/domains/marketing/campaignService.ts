@@ -2,9 +2,9 @@
 
 import { db } from "@/db";
 import { marketingCampaigns, campaignAudiences, customers, crmCustomerProfiles } from "@/db/schema";
-import { eq, sql, inArray, and, ilike } from "drizzle-orm";
-import { sendWhatsAppTemplate } from "@/lib/whatsapp";
+import { eq, and, ilike } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { runCampaignQueueInBackground } from "./campaignDispatcher";
 
 export interface LaunchCampaignParams {
   organizationId: string;
@@ -16,20 +16,22 @@ export interface LaunchCampaignParams {
   audienceType: "ALL_CUSTOMERS" | "CUSTOM_LIST";
   customNumbers?: string[];
   templateParams?: string[];
+  headerMediaType?: "IMAGE" | "VIDEO" | "DOCUMENT" | null;
+  headerMediaId?: string | null;
+  headerMediaUrl?: string | null;
 }
 
 export interface LaunchCampaignResult {
   success: boolean;
   campaignId?: string;
+  status?: string;
+  queued?: boolean;
   totalRecipients?: number;
   sentCount?: number;
   failedCount?: number;
   estimatedApiCost?: string;
   error?: string;
 }
-
-// Meta WhatsApp standard marketing conversation cost in INR
-const ESTIMATED_COST_PER_MSG = 0.86;
 
 /**
  * Server Action: launchMarketingCampaign
@@ -57,6 +59,9 @@ export async function launchMarketingCampaign(
       audienceType,
       customNumbers,
       templateParams = [],
+      headerMediaType = null,
+      headerMediaId = null,
+      headerMediaUrl = null,
     } = params;
 
     if (!organizationId || !name || !templateName) {
@@ -169,10 +174,14 @@ export async function launchMarketingCampaign(
       .values({
         organizationId,
         locationId: locationId || null,
-        name,
+        name: name.trim(),
         channel,
         templateName,
         templateLanguage,
+        headerMediaType: headerMediaType || null,
+        headerMediaId: headerMediaId || null,
+        headerMediaUrl: headerMediaUrl || null,
+        templateParams: templateParams || [],
         status: "RUNNING",
         totalRecipients: audienceList.length,
         sentCount: 0,
@@ -183,77 +192,22 @@ export async function launchMarketingCampaign(
       })
       .returning();
 
-    // 3. Dispatch Batch to Meta WhatsApp & Log Granular Audiences
-    let sentCount = 0;
-    let failedCount = 0;
-
-    for (const recipient of audienceList) {
-      const now = new Date();
-      try {
-        // hello_world template accepts NO parameters; only pass params if explicitly configured
-        const paramsToSend =
-          templateName === "hello_world"
-            ? []
-            : templateParams && templateParams.length > 0
-            ? templateParams.map((p) => (p === "{{name}}" && recipient.name ? recipient.name : p))
-            : [];
-
-        const sendResult = await sendWhatsAppTemplate(
-          recipient.phone,
-          templateName,
-          paramsToSend,
-          organizationId,
-          templateLanguage
-        );
-
-        if (sendResult.success && sendResult.messageId) {
-          sentCount++;
-          await db.insert(campaignAudiences).values({
-            campaignId: campaign.id,
-            customerId: recipient.customerId || null,
-            recipientPhone: recipient.phone,
-            metaMessageId: sendResult.messageId,
-            deliveryStatus: "SENT",
-            sentAt: now,
-          });
-        } else {
-          failedCount++;
-          await db.insert(campaignAudiences).values({
-            campaignId: campaign.id,
-            customerId: recipient.customerId || null,
-            recipientPhone: recipient.phone,
-            deliveryStatus: "FAILED",
-            errorMessage: sendResult.error || "Dispatch failed",
-            sentAt: now,
-          });
-        }
-      } catch (dispatchErr: any) {
-        failedCount++;
-        await db.insert(campaignAudiences).values({
+    // 4. Bulk-enqueue all recipients as PENDING in chunks of 500 (scales to 10,000+ without timeout)
+    const CHUNK_SIZE = 500;
+    for (let i = 0; i < audienceList.length; i += CHUNK_SIZE) {
+      const chunk = audienceList.slice(i, i + CHUNK_SIZE);
+      await db.insert(campaignAudiences).values(
+        chunk.map((recipient) => ({
           campaignId: campaign.id,
           customerId: recipient.customerId || null,
           recipientPhone: recipient.phone,
-          deliveryStatus: "FAILED",
-          errorMessage: dispatchErr?.message || "Execution exception",
-          sentAt: now,
-        });
-      }
+          deliveryStatus: "PENDING",
+        }))
+      );
     }
 
-    // 4. Calculate Financial Metrics & Complete Campaign
-    const estimatedApiCostVal = (sentCount * ESTIMATED_COST_PER_MSG).toFixed(2);
-
-    await db
-      .update(marketingCampaigns)
-      .set({
-        status: "COMPLETED",
-        sentCount,
-        failedCount,
-        estimatedApiCost: estimatedApiCostVal,
-        completedAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(eq(marketingCampaigns.id, campaign.id));
+    // 5. Kick off non-blocking batched background dispatch (and cron sweeper backs it up)
+    void runCampaignQueueInBackground(campaign.id);
 
     revalidatePath("/marketing");
     revalidatePath("/marketing/campaigns");
@@ -261,10 +215,12 @@ export async function launchMarketingCampaign(
     return {
       success: true,
       campaignId: campaign.id,
+      status: "RUNNING",
+      queued: true,
       totalRecipients: audienceList.length,
-      sentCount,
-      failedCount,
-      estimatedApiCost: estimatedApiCostVal,
+      sentCount: 0,
+      failedCount: 0,
+      estimatedApiCost: "0.00",
     };
   } catch (error: any) {
     console.error("[launchMarketingCampaign Error]:", error);

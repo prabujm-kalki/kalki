@@ -72,6 +72,7 @@ export default function MarketingTemplateStudioPage() {
   const [newDisplayName, setNewDisplayName] = useState("");
   const [newCategory, setNewCategory] = useState<"MARKETING" | "UTILITY">("MARKETING");
   const [newLanguage, setNewLanguage] = useState("en");
+  const [newHeaderType, setNewHeaderType] = useState<"NONE" | "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT">("NONE");
   const [newHeaderText, setNewHeaderText] = useState("");
   const [newBodyText, setNewBodyText] = useState("");
   const [newFooterText, setNewFooterText] = useState("");
@@ -172,8 +173,8 @@ export default function MarketingTemplateStudioPage() {
           displayName: newDisplayName.trim() || undefined,
           category: newCategory,
           language: newLanguage,
-          headerType: newHeaderText.trim() ? "TEXT" : "NONE",
-          headerText: newHeaderText.trim() || undefined,
+          headerType: newHeaderType,
+          headerText: newHeaderType === "TEXT" ? newHeaderText.trim() || undefined : undefined,
           bodyText: newBodyText.trim(),
           footerText: newFooterText.trim() || undefined,
           exampleVariables: examplesArray,
@@ -228,8 +229,8 @@ export default function MarketingTemplateStudioPage() {
           displayName: newDisplayName.trim() || undefined,
           category: newCategory,
           language: newLanguage,
-          headerType: newHeaderText.trim() ? "TEXT" : "NONE",
-          headerText: newHeaderText.trim() || undefined,
+          headerType: newHeaderType,
+          headerText: newHeaderType === "TEXT" ? newHeaderText.trim() || undefined : undefined,
           bodyText: newBodyText.trim(),
           footerText: newFooterText.trim() || undefined,
           status: "APPROVED",
@@ -643,17 +644,39 @@ export default function MarketingTemplateStudioPage() {
                   </select>
                 </div>
 
-                {/* Optional Header Text */}
+                {/* Header Type & Optional Header Text */}
                 <div className="kalki-form-group">
-                  <label className="kalki-form-label">Header Title (Optional)</label>
-                  <input
-                    type="text"
-                    value={newHeaderText}
-                    onChange={(e) => setNewHeaderText(e.target.value)}
-                    placeholder="e.g. Exclusive Festive Celebration!"
-                    className="kalki-form-input"
-                  />
+                  <label className="kalki-form-label">Header Type</label>
+                  <select
+                    value={newHeaderType}
+                    onChange={(e) => setNewHeaderType(e.target.value as any)}
+                    className="kalki-form-select"
+                  >
+                    <option value="NONE">None</option>
+                    <option value="TEXT">Text Header</option>
+                    <option value="IMAGE">Poster / Image Header</option>
+                    <option value="VIDEO">Video Header</option>
+                    <option value="DOCUMENT">PDF Document Header</option>
+                  </select>
+                  {(newHeaderType === "IMAGE" || newHeaderType === "VIDEO" || newHeaderType === "DOCUMENT") && (
+                    <span className="kalki-form-hint">
+                      Note: For Meta approval of media templates, create the template in Meta Business Manager with a sample {newHeaderType.toLowerCase()} and click &quot;Sync from Meta&quot;, or use &quot;Save to Local Catalog&quot; if already approved in Meta.
+                    </span>
+                  )}
                 </div>
+
+                {newHeaderType === "TEXT" && (
+                  <div className="kalki-form-group">
+                    <label className="kalki-form-label">Header Title</label>
+                    <input
+                      type="text"
+                      value={newHeaderText}
+                      onChange={(e) => setNewHeaderText(e.target.value)}
+                      placeholder="e.g. Exclusive Festive Celebration!"
+                      className="kalki-form-input"
+                    />
+                  </div>
+                )}
 
                 {/* Body Message */}
                 <div className="kalki-form-group">

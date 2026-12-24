@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import { marketingCampaigns, campaignAudiences, customers, salesInvoices } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
+import { runCampaignQueueInBackground } from "@/domains/marketing/campaignDispatcher";
 
 export async function GET(
   req: NextRequest,
@@ -65,6 +66,59 @@ export async function GET(
     console.error("[Campaign Details API Error]:", err);
     return NextResponse.json(
       { error: err?.message || "Failed to fetch campaign details" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> | { id: string } }
+) {
+  try {
+    const resolvedParams = await Promise.resolve(context.params);
+    const campaignId = resolvedParams?.id;
+    const body = await req.json();
+    const action = String(body?.action || "").toUpperCase();
+
+    if (!campaignId || !["PAUSE", "RESUME", "CANCEL"].includes(action)) {
+      return NextResponse.json(
+        { error: "Valid campaignId and action (PAUSE | RESUME | CANCEL) are required." },
+        { status: 400 }
+      );
+    }
+
+    const [existing] = await db
+      .select()
+      .from(marketingCampaigns)
+      .where(eq(marketingCampaigns.id, campaignId));
+
+    if (!existing) {
+      return NextResponse.json({ error: "Campaign not found" }, { status: 404 });
+    }
+
+    const nextStatus =
+      action === "PAUSE" ? "PAUSED" : action === "RESUME" ? "RUNNING" : "CANCELLED";
+
+    const [updated] = await db
+      .update(marketingCampaigns)
+      .set({
+        status: nextStatus,
+        ...(nextStatus === "CANCELLED" ? { completedAt: new Date() } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(marketingCampaigns.id, campaignId))
+      .returning();
+
+    if (nextStatus === "RUNNING") {
+      void runCampaignQueueInBackground(campaignId);
+    }
+
+    return NextResponse.json({ success: true, data: updated });
+  } catch (err: any) {
+    console.error("[Campaign PATCH Error]:", err);
+    return NextResponse.json(
+      { error: err?.message || "Failed to update campaign status" },
       { status: 500 }
     );
   }

@@ -4011,6 +4011,10 @@ export const marketingCampaigns = pgTable("marketing_campaigns", {
   channel: varchar("channel", { length: 50 }).default("WHATSAPP").notNull(), // WHATSAPP, SMS, EMAIL
   templateName: varchar("template_name", { length: 150 }).notNull(), // Pre-approved Meta template name
   templateLanguage: varchar("template_language", { length: 20 }).default("en_US").notNull(),
+  headerMediaType: varchar("header_media_type", { length: 20 }), // IMAGE, VIDEO, DOCUMENT, or null
+  headerMediaId: text("header_media_id"), // Meta Graph API Media ID (uploaded once per campaign)
+  headerMediaUrl: text("header_media_url"), // Optional public URL fallback or preview path
+  templateParams: jsonb("template_params").$type<string[]>().default([]), // Body variable values for queued dispatch
   status: varchar("status", { length: 30 }).default("DRAFT").notNull(), // DRAFT, RUNNING, COMPLETED, PAUSED, CANCELLED
   
   // Funnel Pipeline Counts
@@ -4704,6 +4708,31 @@ export const feedbackCallAttempts = pgTable(
       table.calledByUserId,
       table.attemptedAt
     ),
+  ]
+);
+
+export const purchaseBenchmarkBasisEnum = ["PCT_OF_SALES", "PCT_OF_PURCHASE"] as const;
+export type PurchaseBenchmarkBasis = (typeof purchaseBenchmarkBasisEnum)[number];
+
+export const purchaseCategoryBenchmarks = pgTable(
+  "purchase_category_benchmarks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    locationId: uuid("location_id").references(() => locations.id, { onDelete: "cascade" }),
+    categoryId: uuid("category_id").references(() => itemCategories.id, { onDelete: "set null" }),
+    categoryName: text("category_name").notNull(),
+    basis: varchar("basis", { length: 30 }).notNull().default("PCT_OF_SALES"),
+    minPct: decimal("min_pct", { precision: 6, scale: 2 }).notNull().default("0.00"),
+    maxPct: decimal("max_pct", { precision: 6, scale: 2 }).notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("purchase_cat_bench_org_loc_idx").on(table.organizationId, table.locationId, table.basis),
   ]
 );
 

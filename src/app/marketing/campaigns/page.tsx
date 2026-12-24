@@ -22,6 +22,11 @@ import {
   Trash2,
   ChevronLeft,
   ChevronRight,
+  Pause,
+  Play,
+  Image as ImageIcon,
+  Video,
+  Upload,
 } from "lucide-react";
 import CampaignDetailDrawer from "@/components/marketing/CampaignDetailDrawer";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
@@ -81,6 +86,12 @@ export default function MarketingCampaignsPage() {
   const [templateVariables, setTemplateVariables] = useState("");
   const [audienceType, setAudienceType] = useState<"ALL_CUSTOMERS" | "CUSTOM_LIST">("ALL_CUSTOMERS");
   const [customPhones, setCustomPhones] = useState("");
+  const [headerMediaType, setHeaderMediaType] = useState<"NONE" | "IMAGE" | "VIDEO" | "DOCUMENT">("NONE");
+  const [headerMediaId, setHeaderMediaId] = useState<string | null>(null);
+  const [headerMediaFilename, setHeaderMediaFilename] = useState<string | null>(null);
+  const [headerMediaUrl, setHeaderMediaUrl] = useState("");
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [mediaUploadError, setMediaUploadError] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [launchSuccess, setLaunchSuccess] = useState<string | null>(null);
@@ -135,6 +146,57 @@ export default function MarketingCampaignsPage() {
     }
   };
 
+  const handleToggleCampaignStatus = async (
+    e: React.MouseEvent,
+    campaign: CampaignItem,
+    action: "PAUSE" | "RESUME"
+  ) => {
+    e.stopPropagation();
+    try {
+      const res = await fetch(`/api/marketing/campaigns/${campaign.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        await fetchCampaigns();
+      } else {
+        alert(data.error || `Failed to ${action.toLowerCase()} campaign`);
+      }
+    } catch (err: any) {
+      alert(err?.message || "Failed to update campaign status");
+    }
+  };
+
+  const handleUploadCampaignMedia = async (file: File) => {
+    if (!selected?.organizationId) return;
+    setUploadingMedia(true);
+    setMediaUploadError(null);
+    try {
+      const form = new FormData();
+      form.append("organizationId", selected.organizationId);
+      form.append("file", file);
+
+      const res = await fetch("/api/marketing/campaigns/upload-media", {
+        method: "POST",
+        body: form,
+      });
+      const json = await res.json();
+      if (json.success && json.mediaId) {
+        setHeaderMediaId(json.mediaId);
+        setHeaderMediaType(json.headerMediaType);
+        setHeaderMediaFilename(json.filename || file.name);
+      } else {
+        setMediaUploadError(json.error || "Failed to upload media to Meta WhatsApp.");
+      }
+    } catch (err: any) {
+      setMediaUploadError(err?.message || "Network error uploading media.");
+    } finally {
+      setUploadingMedia(false);
+    }
+  };
+
   const fetchAvailableTemplates = async () => {
     if (!selected?.organizationId) return;
     try {
@@ -157,6 +219,27 @@ export default function MarketingCampaignsPage() {
     fetchCampaigns();
     fetchAvailableTemplates();
   }, [selected?.organizationId, selected?.locationId]);
+
+  // Auto-refresh live progress while any campaign is actively dispatching
+  useEffect(() => {
+    const hasRunning = campaigns.some((c) => c.status === "RUNNING");
+    if (!hasRunning || !selected?.organizationId) return;
+
+    const timer = setInterval(async () => {
+      try {
+        const locParam = selected.locationId ? `&locationId=${selected.locationId}` : "";
+        const res = await fetch(`/api/marketing/campaigns?organizationId=${selected.organizationId}${locParam}`);
+        const json = await res.json();
+        if (json.success && Array.isArray(json.data)) {
+          setCampaigns(json.data);
+        }
+      } catch {
+        // silent background poll
+      }
+    }, 4000);
+
+    return () => clearInterval(timer);
+  }, [campaigns, selected?.organizationId, selected?.locationId]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -213,6 +296,7 @@ export default function MarketingCampaignsPage() {
       .filter(Boolean);
 
     try {
+      const effectiveMediaType = headerMediaType !== "NONE" ? headerMediaType : null;
       const result = await launchMarketingCampaign({
         organizationId: selected.organizationId,
         locationId: selected.locationId || null,
@@ -223,16 +307,24 @@ export default function MarketingCampaignsPage() {
         audienceType,
         customNumbers: audienceType === "CUSTOM_LIST" ? phones : undefined,
         templateParams: rawVars.length > 0 ? rawVars : undefined,
+        headerMediaType: effectiveMediaType,
+        headerMediaId: effectiveMediaType ? headerMediaId : null,
+        headerMediaUrl: effectiveMediaType && headerMediaUrl.trim() ? headerMediaUrl.trim() : null,
       });
 
       if (result.success) {
         setLaunchSuccess(
-          `Campaign launched successfully! ${result.sentCount || 0} messages dispatched.`
+          `Campaign queued for ${result.totalRecipients || 0} recipients! Dispatching in background batches.`
         );
         setTimeout(() => {
           setIsModalOpen(false);
           setName("");
           setCustomPhones("");
+          setHeaderMediaType("NONE");
+          setHeaderMediaId(null);
+          setHeaderMediaFilename(null);
+          setHeaderMediaUrl("");
+          setMediaUploadError(null);
           setLaunchSuccess(null);
           fetchCampaigns();
         }, 1200);
@@ -597,6 +689,23 @@ export default function MarketingCampaignsPage() {
                             {camp.failedCount} Failed
                           </span>
                         )}
+                        {(camp.status === "RUNNING" || camp.status === "PAUSED") && camp.totalRecipients > 0 && (
+                          <div style={{ marginTop: "0.35rem" }}>
+                            <div style={{ fontSize: "0.72rem", color: "#475569", marginBottom: "0.2rem" }}>
+                              Progress: {camp.sentCount + camp.failedCount} / {camp.totalRecipients}
+                            </div>
+                            <div style={{ width: "140px", height: "5px", background: "#e2e8f0", borderRadius: "999px", overflow: "hidden" }}>
+                              <div
+                                style={{
+                                  width: `${Math.min(100, Math.round(((camp.sentCount + camp.failedCount) / camp.totalRecipients) * 100))}%`,
+                                  height: "100%",
+                                  background: camp.status === "PAUSED" ? "#f59e0b" : "#16a34a",
+                                  transition: "width 0.3s ease",
+                                }}
+                              />
+                            </div>
+                          </div>
+                        )}
                       </td>
 
                       {/* Conversion Funnel */}
@@ -647,17 +756,41 @@ export default function MarketingCampaignsPage() {
                         </div>
                       </td>
 
-                      {/* Actions (Delete Campaign) */}
+                      {/* Actions (Pause/Resume & Delete Campaign) */}
                       <td style={{ textAlign: "right" }} onClick={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          onClick={(e) => handleDeleteCampaign(e, camp)}
-                          disabled={deletingId === camp.id}
-                          className="marketing-btn-delete-row"
-                          title="Delete Campaign"
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                          {camp.status === "RUNNING" && (
+                            <button
+                              type="button"
+                              onClick={(e) => handleToggleCampaignStatus(e, camp, "PAUSE")}
+                              className="marketing-btn-delete-row"
+                              style={{ color: "#d97706", borderColor: "#fde68a" }}
+                              title="Pause Campaign"
+                            >
+                              <Pause size={14} />
+                            </button>
+                          )}
+                          {camp.status === "PAUSED" && (
+                            <button
+                              type="button"
+                              onClick={(e) => handleToggleCampaignStatus(e, camp, "RESUME")}
+                              className="marketing-btn-delete-row"
+                              style={{ color: "#16a34a", borderColor: "#bbf7d0" }}
+                              title="Resume Campaign"
+                            >
+                              <Play size={14} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteCampaign(e, camp)}
+                            disabled={deletingId === camp.id}
+                            className="marketing-btn-delete-row"
+                            title="Delete Campaign"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -842,13 +975,18 @@ export default function MarketingCampaignsPage() {
                         if (match && match.language) {
                           setTemplateLanguage(match.language);
                         }
+                        if (match?.headerType && ["IMAGE", "VIDEO", "DOCUMENT"].includes(match.headerType)) {
+                          setHeaderMediaType(match.headerType);
+                        } else {
+                          setHeaderMediaType("NONE");
+                        }
                       }}
                       className="kalki-form-select"
                     >
                       {availableTemplates.length > 0 ? (
                         availableTemplates.map((t) => (
                           <option key={`${t.name}-${t.language}`} value={t.name}>
-                            {t.displayName || t.name} ({t.language}) • {t.category || "APPROVED"}
+                            {t.displayName || t.name} ({t.language}) • {t.headerType && t.headerType !== "NONE" ? `${t.headerType} • ` : ""}{t.category || "APPROVED"}
                           </option>
                         ))
                       ) : (
@@ -890,6 +1028,109 @@ export default function MarketingCampaignsPage() {
                   <span className="kalki-form-hint">
                     Must match the language configured during Meta approval (most custom templates in India use &apos;en&apos; or &apos;en_GB&apos;).
                   </span>
+                </div>
+
+                {/* Optional Poster / Video Media Header */}
+                <div className="kalki-form-group">
+                  <label className="kalki-form-label" style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                    <ImageIcon size={14} color="#16a34a" />
+                    Poster / Video Header (Optional)
+                  </label>
+                  <select
+                    value={headerMediaType}
+                    onChange={(e) => {
+                      const next = e.target.value as any;
+                      setHeaderMediaType(next);
+                      if (next === "NONE") {
+                        setHeaderMediaId(null);
+                        setHeaderMediaFilename(null);
+                        setHeaderMediaUrl("");
+                        setMediaUploadError(null);
+                      }
+                    }}
+                    className="kalki-form-select"
+                    style={{ marginBottom: "0.5rem" }}
+                  >
+                    <option value="NONE">None (Text-only template)</option>
+                    <option value="IMAGE">Poster / Image Header (JPG, PNG, WEBP — max 5 MB)</option>
+                    <option value="VIDEO">Video Header (MP4, 3GP — max 16 MB)</option>
+                    <option value="DOCUMENT">PDF Document Header (PDF — max 100 MB)</option>
+                  </select>
+
+                  {headerMediaType !== "NONE" && (
+                    <div
+                      style={{
+                        border: "1px dashed #cbd5e1",
+                        borderRadius: "8px",
+                        padding: "0.75rem",
+                        background: "#f8fafc",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+                        <label
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "0.4rem",
+                            padding: "0.45rem 0.85rem",
+                            background: "#ffffff",
+                            border: "1px solid #cbd5e1",
+                            borderRadius: "6px",
+                            fontSize: "0.82rem",
+                            fontWeight: 600,
+                            color: "#0f172a",
+                            cursor: uploadingMedia ? "not-allowed" : "pointer",
+                          }}
+                        >
+                          {headerMediaType === "VIDEO" ? <Video size={14} /> : <Upload size={14} />}
+                          {uploadingMedia ? "Uploading to Meta..." : `Upload ${headerMediaType.toLowerCase()}`}
+                          <input
+                            type="file"
+                            hidden
+                            disabled={uploadingMedia}
+                            accept={
+                              headerMediaType === "IMAGE"
+                                ? "image/jpeg,image/png,image/webp"
+                                : headerMediaType === "VIDEO"
+                                ? "video/mp4,video/3gpp"
+                                : "application/pdf"
+                            }
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) void handleUploadCampaignMedia(file);
+                            }}
+                          />
+                        </label>
+
+                        {headerMediaId && (
+                          <span style={{ fontSize: "0.78rem", color: "#16a34a", fontWeight: 600 }}>
+                            ✓ Uploaded: {headerMediaFilename || headerMediaId}
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ marginTop: "0.5rem" }}>
+                        <input
+                          type="url"
+                          value={headerMediaUrl}
+                          onChange={(e) => setHeaderMediaUrl(e.target.value)}
+                          placeholder="Or paste public HTTPS media URL (optional if uploaded above)"
+                          className="kalki-form-input"
+                          style={{ fontSize: "0.8rem" }}
+                        />
+                      </div>
+
+                      {mediaUploadError && (
+                        <div style={{ color: "#dc2626", fontSize: "0.78rem", marginTop: "0.4rem" }}>
+                          {mediaUploadError}
+                        </div>
+                      )}
+
+                      <span className="kalki-form-hint" style={{ display: "block", marginTop: "0.35rem" }}>
+                        Your selected Meta template must be approved with a matching {headerMediaType} header. Media is uploaded once and reused across all recipients.
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Optional Template Parameters */}

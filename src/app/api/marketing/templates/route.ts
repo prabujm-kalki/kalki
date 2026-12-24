@@ -207,6 +207,11 @@ export async function POST(req: NextRequest) {
           format: "TEXT",
           text: headerText,
         });
+      } else if (headerType === "IMAGE" || headerType === "VIDEO" || headerType === "DOCUMENT") {
+        components.push({
+          type: "HEADER",
+          format: headerType,
+        });
       }
 
       // Body component with variable examples
@@ -311,6 +316,9 @@ export async function POST(req: NextRequest) {
         category = "MARKETING",
         language = "en",
         status = "APPROVED",
+        headerType = "NONE",
+        headerText = null,
+        footerText = null,
         bodyText,
         variableCount = 0,
       } = body;
@@ -330,6 +338,9 @@ export async function POST(req: NextRequest) {
           category,
           language,
           status,
+          headerType,
+          headerText,
+          footerText,
           bodyText,
           variableCount,
         })

@@ -52,6 +52,16 @@ cron.schedule("* * * * *", async () => {
   } catch (error) {
     logError("Auto Punch-Out Scheduler", error);
   }
+
+  try {
+    const { processAllRunningCampaigns } = await import("../domains/marketing/campaignDispatcher");
+    const result = await processAllRunningCampaigns();
+    if (result.started > 0) {
+      console.log(`[CRON] Resumed ${result.started} running WhatsApp marketing campaign(s).`);
+    }
+  } catch (error) {
+    logError("WhatsApp Campaign Queue Sweeper", error);
+  }
 });
 
 // 0.2 Hourly Task Engine Check for Daily Stock Assessment

@@ -11,7 +11,15 @@ interface SendWhatsAppTemplateResponse {
   success: boolean;
   messageId?: string;
   error?: string;
+  errorCode?: number;
   status?: number;
+}
+
+export interface TemplateHeaderMedia {
+  type: "IMAGE" | "VIDEO" | "DOCUMENT";
+  mediaId?: string;
+  link?: string;
+  filename?: string;
 }
 
 /**
@@ -107,7 +115,8 @@ export async function sendWhatsAppTemplate(
   templateName: string,
   parameters: string[] = [],
   organizationId?: string,
-  languageCode?: string
+  languageCode?: string,
+  headerMedia?: TemplateHeaderMedia
 ): Promise<SendWhatsAppTemplateResponse> {
   const { phoneNumberId, apiToken: token } = await getWhatsAppCredentials(organizationId);
 
@@ -133,8 +142,39 @@ export async function sendWhatsAppTemplate(
 
   const endpoint = `https://graph.facebook.com/v19.0/${phoneNumberId}/messages`;
 
-  // Build template components if parameters are supplied
+  // Build template components (optional media header + optional body parameters)
   const components: any[] = [];
+  if (headerMedia && (headerMedia.mediaId || headerMedia.link)) {
+    const mediaSource = headerMedia.mediaId
+      ? { id: headerMedia.mediaId }
+      : { link: headerMedia.link };
+
+    if (headerMedia.type === "IMAGE") {
+      components.push({
+        type: "header",
+        parameters: [{ type: "image", image: mediaSource }],
+      });
+    } else if (headerMedia.type === "VIDEO") {
+      components.push({
+        type: "header",
+        parameters: [{ type: "video", video: mediaSource }],
+      });
+    } else if (headerMedia.type === "DOCUMENT") {
+      components.push({
+        type: "header",
+        parameters: [
+          {
+            type: "document",
+            document: {
+              ...mediaSource,
+              ...(headerMedia.filename ? { filename: headerMedia.filename } : {}),
+            },
+          },
+        ],
+      });
+    }
+  }
+
   if (parameters && parameters.length > 0) {
     components.push({
       type: "body",
@@ -183,6 +223,7 @@ export async function sendWhatsAppTemplate(
       return {
         success: false,
         error: errorMessage,
+        errorCode: typeof data?.error?.code === "number" ? data.error.code : undefined,
         status: response.status,
       };
     }
@@ -194,6 +235,7 @@ export async function sendWhatsAppTemplate(
       try {
         const orgId = organizationId || (await db.select({ id: organizations.id }).from(organizations).limit(1))[0]?.id;
         if (orgId) {
+          const mediaTag = headerMedia ? ` (${headerMedia.type})` : "";
           await db
             .insert(whatsappCommunications)
             .values({
@@ -202,7 +244,8 @@ export async function sendWhatsAppTemplate(
               direction: "OUTBOUND",
               status: "SENT",
               messageType: "template",
-              content: `[Template: ${templateName}] ${parameters.join(", ")}`,
+              content: `[Template: ${templateName}${mediaTag}] ${parameters.join(", ")}`.trim(),
+              mediaUrl: headerMedia?.mediaId || headerMedia?.link || null,
               senderNumber: phoneNumberId,
               recipientNumber: recipient,
             })
@@ -330,6 +373,28 @@ async function uploadWhatsAppMedia(
     return { success: false, error: errMsg, status: mediaRes.status };
   }
   return { success: true, mediaId: mediaData.id };
+}
+
+/**
+ * Uploads a media buffer (poster image, video, or PDF) once for an organization
+ * and returns the reusable Meta Media ID (valid for 30 days across bulk template sends).
+ */
+export async function uploadWhatsAppMediaForOrg(
+  fileBuffer: Buffer,
+  filename: string,
+  mimeType: string,
+  organizationId?: string
+): Promise<{ success: true; mediaId: string } | { success: false; error: string; status?: number }> {
+  const { phoneNumberId, apiToken: token } = await getWhatsAppCredentials(organizationId);
+
+  if (!token || !phoneNumberId) {
+    return {
+      success: false,
+      error: "WhatsApp API credentials are not configured in Settings > General Settings.",
+    };
+  }
+
+  return uploadWhatsAppMedia(phoneNumberId, token, fileBuffer, filename, mimeType);
 }
 
 /**

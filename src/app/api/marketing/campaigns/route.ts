@@ -52,6 +52,9 @@ export async function POST(req: NextRequest) {
       customPhoneNumbers,
       templateParams,
       channel,
+      headerMediaType,
+      headerMediaId,
+      headerMediaUrl,
     } = body;
 
     const result = await launchMarketingCampaign({
@@ -64,6 +67,9 @@ export async function POST(req: NextRequest) {
       audienceType: audienceType === "CUSTOM_LIST" ? "CUSTOM_LIST" : "ALL_CUSTOMERS",
       customNumbers: customPhoneNumbers,
       templateParams,
+      headerMediaType,
+      headerMediaId,
+      headerMediaUrl,
     });
 
     if (!result.success) {
