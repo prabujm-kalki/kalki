@@ -271,6 +271,14 @@ export async function getDayCloseContext(
     contraPettyCash: await (async () => {
       const contraRows = await db
         .select({
+          id: journalLineItems.id,
+          journalEntryId: journalEntries.id,
+          entryNumber: journalEntries.entryNumber,
+          entryDate: journalEntries.entryDate,
+          sourceModule: journalEntries.sourceModule,
+          entryNarration: journalEntries.narration,
+          lineNarration: journalLineItems.narration,
+          accountName: accounts.name,
           debit: journalLineItems.debit,
           credit: journalLineItems.credit,
         })
@@ -290,14 +298,30 @@ export async function getDayCloseContext(
 
       let totalIn = 0;
       let totalOut = 0;
-      for (const row of contraRows) {
-        totalIn += parseFloat(row.debit || "0");
-        totalOut += parseFloat(row.credit || "0");
-      }
+      const items = contraRows.map((row) => {
+        const debit = parseFloat(row.debit || "0");
+        const credit = parseFloat(row.credit || "0");
+        totalIn += debit;
+        totalOut += credit;
+        return {
+          id: row.id,
+          journalEntryId: row.journalEntryId,
+          entryNumber: row.entryNumber,
+          entryDate: row.entryDate,
+          sourceModule: row.sourceModule,
+          accountName: row.accountName,
+          narration: row.lineNarration || row.entryNarration || "Petty Cash Transfer",
+          entryNarration: row.entryNarration,
+          debit,
+          credit,
+          net: debit - credit,
+        };
+      });
       return {
         in: totalIn,
         out: totalOut,
         net: totalIn - totalOut,
+        items,
       };
     })(),
     systemSales: {

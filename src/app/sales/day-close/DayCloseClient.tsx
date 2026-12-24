@@ -94,13 +94,31 @@ export function DayCloseClient() {
     cashExpenses: number;
     upiExpenses: number;
     expensesList: any[];
-    contraPettyCash?: { in: number; out: number; net: number };
+    contraPettyCash?: {
+      in: number;
+      out: number;
+      net: number;
+      items?: {
+        id: string;
+        journalEntryId: string;
+        entryNumber: string;
+        entryDate: string;
+        sourceModule: string;
+        accountName: string;
+        narration: string;
+        entryNarration: string;
+        debit: number;
+        credit: number;
+        net: number;
+      }[];
+    };
     systemSales: { cash: number; upi: number; other: number; total: number };
   } | null>(null);
 
   const [step, setStep] = useState<"ENTRY" | "PREVIEW">("ENTRY");
   const [isQuickPurchaseOpen, setIsQuickPurchaseOpen] = useState(false);
   const [isCashExpensesModalOpen, setIsCashExpensesModalOpen] = useState(false);
+  const [isPettyCashModalOpen, setIsPettyCashModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showWhatsappModal, setShowWhatsappModal] = useState(false);
   const [ownerPhone, setOwnerPhone] = useState("");
@@ -342,17 +360,18 @@ export function DayCloseClient() {
     handleSyncTMBill(true);
   }, [selected, date, loadContext, handleSyncTMBill]);
 
-  // Close Cash Expenses modal on Escape key
+  // Close breakdown modals on Escape key
   useEffect(() => {
-    if (!isCashExpensesModalOpen) return;
+    if (!isCashExpensesModalOpen && !isPettyCashModalOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setIsCashExpensesModalOpen(false);
+        setIsPettyCashModalOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isCashExpensesModalOpen]);
+  }, [isCashExpensesModalOpen, isPettyCashModalOpen]);
 
   // Denominations Total = Cash in Hand
   const cashInHand = STANDARD_DENOMINATIONS.reduce((sum, den) => sum + (den * (counts[den] || 0)), 0);
@@ -1118,7 +1137,7 @@ export function DayCloseClient() {
           </button>
         </div>
 
-        {whatsappModalNode}
+      {whatsappModalNode}
       </div>
     );
   }
@@ -1404,7 +1423,22 @@ export function DayCloseClient() {
             <strong style={{ whiteSpace: "nowrap" }}>- ₹{effectiveOpeningCash.toFixed(2)}</strong>
           </div>
           {contraPettyCashNet !== 0 && (
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", fontSize: "0.85rem", color: contraPettyCashNet > 0 ? "#b91c1c" : "#15803d" }}>
+            <div
+              onClick={() => setIsPettyCashModalOpen(true)}
+              title="Click to view petty cash transfer details"
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "8px",
+                fontSize: "0.85rem",
+                color: contraPettyCashNet > 0 ? "#b91c1c" : "#15803d",
+                cursor: "pointer",
+                textDecoration: "underline",
+                textDecorationStyle: "dotted",
+                textUnderlineOffset: "3px",
+              }}
+            >
               <span>Petty Cash Transfer:</span>
               <strong style={{ whiteSpace: "nowrap" }}>
                 {contraPettyCashNet > 0 ? `- ₹${contraPettyCashNet.toFixed(2)}` : `+ ₹${Math.abs(contraPettyCashNet).toFixed(2)}`}
@@ -1643,6 +1677,151 @@ export function DayCloseClient() {
                 <span style={{ color: "#64748b", fontSize: "0.75rem" }}>Press Esc to close</span>
                 <div style={{ fontWeight: 700, color: "#0f172a" }}>
                   Total: <span style={{ color: "#b45309" }}>₹{cashExpenses.toFixed(2)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Petty Cash Transfer Breakdown Popup */}
+      {isPettyCashModalOpen && (() => {
+        const pettyCashItems = contextData?.contraPettyCash?.items || [];
+        const totalIn = contextData?.contraPettyCash?.in || 0;
+        const totalOut = contextData?.contraPettyCash?.out || 0;
+        return (
+          <div
+            onClick={() => setIsPettyCashModalOpen(false)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(15, 23, 42, 0.45)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 1000,
+              padding: "16px",
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                background: "#ffffff",
+                borderRadius: "10px",
+                width: "100%",
+                maxWidth: "480px",
+                boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.15)",
+                border: "1px solid #e2e8f0",
+                overflow: "hidden",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "14px 18px",
+                  borderBottom: "1px solid #e2e8f0",
+                  background: "#f8fafc",
+                }}
+              >
+                <h4 style={{ margin: 0, fontSize: "0.95rem", fontWeight: 700, color: "#0f172a" }}>
+                  Petty Cash Transfer Details
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setIsPettyCashModalOpen(false)}
+                  aria-label="Close"
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    fontSize: "1.25rem",
+                    lineHeight: 1,
+                    color: "#64748b",
+                    cursor: "pointer",
+                    padding: "2px 6px",
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+
+              <div style={{ maxHeight: "340px", overflowY: "auto", padding: "12px 18px" }}>
+                {pettyCashItems.length === 0 ? (
+                  <div style={{ padding: "16px 0", textAlign: "center", color: "#64748b", fontSize: "0.85rem" }}>
+                    No petty cash transfer entries recorded for this date.
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                    {pettyCashItems.map((item) => {
+                      const isTransferIn = item.debit > 0;
+                      const displayAmount = isTransferIn ? item.debit : item.credit;
+                      return (
+                        <div
+                          key={item.id}
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "flex-start",
+                            gap: "12px",
+                            padding: "10px 12px",
+                            background: "#f8fafc",
+                            borderRadius: "6px",
+                            border: "1px solid #f1f5f9",
+                            fontSize: "0.85rem",
+                          }}
+                        >
+                          <div style={{ display: "flex", flexDirection: "column", gap: "3px", minWidth: 0 }}>
+                            <span style={{ color: "#0f172a", fontWeight: 600, wordBreak: "break-word" }}>
+                              {item.narration}
+                            </span>
+                            {item.entryNarration && item.entryNarration !== item.narration && (
+                              <span style={{ color: "#475569", fontSize: "0.78rem", wordBreak: "break-word" }}>
+                                {item.entryNarration}
+                              </span>
+                            )}
+                            <span style={{ color: "#64748b", fontSize: "0.75rem" }}>
+                              {item.entryNumber} • {item.accountName} ({item.sourceModule})
+                            </span>
+                          </div>
+                          <div style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                            <strong style={{ color: isTransferIn ? "#b91c1c" : "#15803d" }}>
+                              {isTransferIn ? `- ₹${displayAmount.toFixed(2)}` : `+ ₹${displayAmount.toFixed(2)}`}
+                            </strong>
+                            <div style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                              {isTransferIn ? "To Petty Cash" : "From Petty Cash"}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  padding: "12px 18px",
+                  borderTop: "1px solid #e2e8f0",
+                  background: "#f8fafc",
+                  fontSize: "0.82rem",
+                  gap: "12px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <span style={{ color: "#64748b", fontSize: "0.75rem" }}>Press Esc to close</span>
+                <div style={{ display: "flex", alignItems: "center", gap: "12px", fontWeight: 600, color: "#0f172a" }}>
+                  {totalIn > 0 && <span style={{ color: "#b91c1c" }}>In: ₹{totalIn.toFixed(2)}</span>}
+                  {totalOut > 0 && <span style={{ color: "#15803d" }}>Out: ₹{totalOut.toFixed(2)}</span>}
+                  <span>
+                    Net:{" "}
+                    <strong style={{ color: contraPettyCashNet > 0 ? "#b91c1c" : "#15803d" }}>
+                      {contraPettyCashNet > 0 ? `- ₹${contraPettyCashNet.toFixed(2)}` : `+ ₹${Math.abs(contraPettyCashNet).toFixed(2)}`}
+                    </strong>
+                  </span>
                 </div>
               </div>
             </div>
