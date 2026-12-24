@@ -1,6 +1,6 @@
 import { db } from "@/db";
-import { purchaseOrders, vendors, supplierInvoices, spotPurchases, items, taskInstances, purchaseSchedules, businessRoles, locations } from "@/db/schema";
-import { eq, and, gte, lte, desc, sql, inArray, isNotNull } from "drizzle-orm";
+import { purchaseOrders, vendors, supplierInvoices, spotPurchases, items, itemCategories, purchaseOrderLines, taskInstances, purchaseSchedules, businessRoles, locations } from "@/db/schema";
+import { eq, ne, and, gte, lte, desc, sql, inArray, isNotNull } from "drizzle-orm";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
@@ -40,6 +40,7 @@ export default async function PurchaseReportsPage({
   const filterType = typeof resolvedParams.type === "string" ? resolvedParams.type : (taskIdFilter ? "routine_automations" : "all");
   const statusFilter = typeof resolvedParams.status === "string" ? resolvedParams.status : "";
   const vendorFilter = typeof resolvedParams.vendor === "string" ? resolvedParams.vendor : "";
+  const categoryFilter = typeof resolvedParams.category === "string" ? resolvedParams.category.trim() : "";
   const dateFrom = typeof resolvedParams.from === "string" ? resolvedParams.from : "";
   const dateTo = typeof resolvedParams.to === "string" ? resolvedParams.to : "";
   
@@ -64,6 +65,15 @@ export default async function PurchaseReportsPage({
   const allVendors = organizationId
     ? await db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.organizationId, organizationId)).orderBy(vendors.name)
     : await db.select({ id: vendors.id, name: vendors.name }).from(vendors).orderBy(vendors.name);
+
+  // Fetch all item categories for the dropdown
+  const rawCategories = organizationId
+    ? await db.select({ name: itemCategories.name }).from(itemCategories).where(eq(itemCategories.organizationId, organizationId)).orderBy(itemCategories.name)
+    : await db.select({ name: itemCategories.name }).from(itemCategories).orderBy(itemCategories.name);
+  const categoryOptionSet = new Set<string>(rawCategories.map(c => c.name));
+  categoryOptionSet.add("General");
+  if (categoryFilter) categoryOptionSet.add(categoryFilter);
+  const allCategoryNames = Array.from(categoryOptionSet).sort((a, b) => a.localeCompare(b));
 
   const formatCurrency = (val: string | number | null) => {
     if (!val) return "₹0";
@@ -341,6 +351,9 @@ export default async function PurchaseReportsPage({
       toDate.setHours(23, 59, 59, 999);
       spotConditions.push(lte(spotPurchases.createdAt, toDate));
     }
+    if (categoryFilter) {
+      spotConditions.push(sql`COALESCE(${itemCategories.name}, 'General') = ${categoryFilter}`);
+    }
 
     spotPurchasesData = await db
       .select({
@@ -359,6 +372,7 @@ export default async function PurchaseReportsPage({
       })
       .from(spotPurchases)
       .leftJoin(items, eq(spotPurchases.itemId, items.id))
+      .leftJoin(itemCategories, eq(items.categoryId, itemCategories.id))
       .where(spotConditions.length > 0 ? and(...spotConditions) : undefined)
       .orderBy(desc(spotPurchases.createdAt));
 
@@ -383,6 +397,32 @@ export default async function PurchaseReportsPage({
     
     if (vendorFilter) {
       conditions.push(eq(purchaseOrders.vendorId, vendorFilter));
+    }
+
+    if (categoryFilter) {
+      if (categoryFilter === "General") {
+        conditions.push(sql`(
+          EXISTS (
+            SELECT 1 FROM purchase_order_lines pol
+            INNER JOIN items i ON pol.item_id = i.id
+            LEFT JOIN item_categories ic ON i.category_id = ic.id
+            WHERE pol.po_id = ${purchaseOrders.id}
+              AND COALESCE(ic.name, 'General') = 'General'
+          )
+          OR NOT EXISTS (
+            SELECT 1 FROM purchase_order_lines pol
+            WHERE pol.po_id = ${purchaseOrders.id}
+          )
+        )`);
+      } else {
+        conditions.push(sql`EXISTS (
+          SELECT 1 FROM purchase_order_lines pol
+          INNER JOIN items i ON pol.item_id = i.id
+          LEFT JOIN item_categories ic ON i.category_id = ic.id
+          WHERE pol.po_id = ${purchaseOrders.id}
+            AND ic.name = ${categoryFilter}
+        )`);
+      }
     }
     
     // Date Filtering (For pending_receipts, only filter if explicitly requested via form so dashboard count matches)
@@ -413,7 +453,7 @@ export default async function PurchaseReportsPage({
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(purchaseOrders.createdAt));
 
-    // Also include spot purchases into Total Spend if viewing 'all'
+    // Also include spot purchases into Total Spend (and display when categoryFilter is active) if viewing 'all'
     let spotSpendIncluded = 0;
     if (filterType === "all" && !vendorFilter && !statusFilter) {
       const spotConditions: any[] = [];
@@ -425,10 +465,34 @@ export default async function PurchaseReportsPage({
         toDate.setHours(23, 59, 59, 999);
         spotConditions.push(lte(spotPurchases.createdAt, toDate));
       }
+      if (categoryFilter) {
+        spotConditions.push(ne(spotPurchases.auditStatus, "VOIDED"));
+        spotConditions.push(sql`COALESCE(${itemCategories.name}, 'General') = ${categoryFilter}`);
+      }
       const spotRows = await db
-        .select({ totalAmount: spotPurchases.totalAmount })
+        .select({
+          id: spotPurchases.id,
+          voucherNumber: spotPurchases.voucherNumber,
+          vendorName: spotPurchases.vendorName,
+          itemName: items.nameEn,
+          quantity: spotPurchases.quantity,
+          uom: spotPurchases.uom,
+          unitPrice: spotPurchases.unitPrice,
+          totalAmount: spotPurchases.totalAmount,
+          paymentSource: spotPurchases.paymentSource,
+          auditStatus: spotPurchases.auditStatus,
+          receiptPhotoUrl: spotPurchases.receiptPhotoUrl,
+          createdAt: spotPurchases.createdAt,
+        })
         .from(spotPurchases)
-        .where(spotConditions.length > 0 ? and(...spotConditions) : undefined);
+        .leftJoin(items, eq(spotPurchases.itemId, items.id))
+        .leftJoin(itemCategories, eq(items.categoryId, itemCategories.id))
+        .where(spotConditions.length > 0 ? and(...spotConditions) : undefined)
+        .orderBy(desc(spotPurchases.createdAt));
+
+      if (categoryFilter) {
+        spotPurchasesData = spotRows;
+      }
       spotSpendIncluded = spotRows.reduce((sum, r) => sum + Number(r.totalAmount || 0), 0);
     }
 
@@ -474,7 +538,15 @@ export default async function PurchaseReportsPage({
   }
 
   const ActiveIcon = filterIcon;
-  const isFiltered = filterType !== "all" || statusFilter || vendorFilter || dateFrom || dateTo;
+  const isFiltered = filterType !== "all" || statusFilter || vendorFilter || categoryFilter || dateFrom || dateTo;
+  const combinedAllCount = reportData.length + (filterType === "all" && categoryFilter ? spotPurchasesData.length : 0);
+  const activeRecordCount = isBillsView
+    ? pendingBillsData.length
+    : isSpotView
+      ? spotPurchasesData.length
+      : isRoutinesView
+        ? totalRoutineRuns
+        : combinedAllCount;
 
   return (
     <div style={{
@@ -595,10 +667,13 @@ export default async function PurchaseReportsPage({
           const dateQuery = (dateFrom && dateTo && tab.key !== "pending_receipts" && tab.key !== "pending_bills")
             ? `&from=${dateFrom}&to=${dateTo}`
             : "";
+          const categoryQuery = (categoryFilter && tab.key !== "pending_bills" && tab.key !== "routine_automations")
+            ? `&category=${encodeURIComponent(categoryFilter)}`
+            : "";
           return (
             <Link
               key={tab.key}
-              href={`/purchasing/reports?type=${tab.key}${dateQuery}${tenantParams}`}
+              href={`/purchasing/reports?type=${tab.key}${dateQuery}${categoryQuery}${tenantParams}`}
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -636,10 +711,23 @@ export default async function PurchaseReportsPage({
           marginBottom: "16px",
           boxShadow: "0 1px 2px rgba(0,0,0,0.03)"
         }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
             <span style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
               Active Filter: {filterTitle}
             </span>
+            {categoryFilter && (
+              <span style={{
+                fontSize: "11px",
+                fontWeight: 700,
+                backgroundColor: "#eff6ff",
+                color: "#1d4ed8",
+                border: "1px solid #bfdbfe",
+                padding: "2px 8px",
+                borderRadius: "99px"
+              }}>
+                Category: {categoryFilter}
+              </span>
+            )}
             <span style={{
               fontSize: "11px",
               fontWeight: 700,
@@ -648,7 +736,7 @@ export default async function PurchaseReportsPage({
               padding: "2px 8px",
               borderRadius: "99px"
             }}>
-              {isBillsView ? pendingBillsData.length : isSpotView ? spotPurchasesData.length : isRoutinesView ? totalRoutineRuns : reportData.length} {(((isBillsView ? pendingBillsData.length : isSpotView ? spotPurchasesData.length : isRoutinesView ? totalRoutineRuns : reportData.length) === 1) ? "Record" : "Records")}
+              {activeRecordCount} {activeRecordCount === 1 ? "Record" : "Records"}
             </span>
             {dateFrom && dateTo && (
               <span style={{ fontSize: "11px", color: "#64748b" }}>
@@ -750,6 +838,22 @@ export default async function PurchaseReportsPage({
             </select>
           </div>
 
+          {!isBillsView && !isRoutinesView && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+              <label style={{ fontSize: "11px", fontWeight: 600, color: "#475569" }}>Category</label>
+              <select
+                name="category"
+                defaultValue={categoryFilter}
+                style={{ padding: "6px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "12px", minWidth: "170px", backgroundColor: "#ffffff" }}
+              >
+                <option value="">All Categories</option>
+                {allCategoryNames.map((catName) => (
+                  <option key={catName} value={catName}>{catName}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
             <label style={{ fontSize: "11px", fontWeight: 600, color: "#475569" }}>From Date</label>
             <input 
@@ -803,10 +907,10 @@ export default async function PurchaseReportsPage({
           boxShadow: "0 1px 3px rgba(0,0,0,0.03)"
         }}>
           <div style={{ fontSize: "12px", fontWeight: 500, color: "#64748b" }}>
-            {isRoutinesView ? "Total Routine Cycles" : isBillsView ? "Total Pending Invoices" : isSpotView ? "Total Spot Purchases" : "Matching Orders"}
+            {isRoutinesView ? "Total Routine Cycles" : isBillsView ? "Total Pending Invoices" : isSpotView ? "Total Spot Purchases" : (filterType === "all" && categoryFilter ? "Matching Purchases" : "Matching Orders")}
           </div>
           <div style={{ fontSize: "24px", fontWeight: 700, color: "#0f172a", marginTop: "4px" }}>
-            {isRoutinesView ? totalRoutineRuns : isBillsView ? pendingBillsData.length : isSpotView ? spotPurchasesData.length : reportData.length}
+            {activeRecordCount}
           </div>
         </div>
 
@@ -1012,139 +1116,205 @@ export default async function PurchaseReportsPage({
             /* Routine Automations & Assessment Cycles Table */
             <RoutineAutomationsReportTable rows={routineTasksData} tenantParams={tenantParams} initialSelectedTaskId={taskIdFilter || null} />
           ) : (
-            /* Purchase Orders Table */
-            <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "13px" }}>
-              <thead style={{ backgroundColor: "#f8fafc", borderBottom: "1px solid #e2e8f0" }}>
-                <tr>
-                  <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase" }}>PO Number</th>
-                  <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase" }}>Date</th>
-                  <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase" }}>Vendor</th>
-                  <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase" }}>Status</th>
-                  <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase" }}>Method</th>
-                  <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase", textAlign: "right" }}>PO Amount</th>
-                  <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase", textAlign: "right" }}>Bill Amount</th>
-                  <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase", textAlign: "center" }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {reportData.length > 0 ? (
-                  reportData.map((po) => (
-                    <tr key={po.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                      <td style={{ padding: "12px 16px" }}>
-                        <Link 
-                          href={`/public/po/${po.publicToken || po.id}`} 
-                          target="_blank" 
-                          style={{ 
-                            fontWeight: 600, 
-                            color: "#2563eb", 
-                            textDecoration: "none", 
-                            display: "inline-flex", 
-                            alignItems: "center", 
-                            gap: "4px",
-                            fontFamily: "monospace"
-                          }}
-                        >
-                          #{po.poNumber || po.id.split('-')[0].toUpperCase()}
-                          <ExternalLink size={12} />
-                        </Link>
-                      </td>
-                      <td style={{ padding: "12px 16px", color: "#64748b" }}>
-                        {new Date(po.createdAt).toLocaleDateString("en-IN", {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric"
-                        })}
-                      </td>
-                      <td style={{ padding: "12px 16px", fontWeight: 600, color: "#1e293b" }}>
-                        {po.vendorName || "Direct Vendor"}
-                      </td>
-                      <td style={{ padding: "12px 16px" }}>
-                        {getStatusCapsule(po.status)}
-                      </td>
-                      <td style={{ padding: "12px 16px", textTransform: "capitalize", color: "#64748b" }}>
-                        {po.paymentMethod || "Credit"}
-                      </td>
-                      <td style={{ padding: "12px 16px", textAlign: "right", fontWeight: 600, color: "#0f172a" }}>
-                        {formatCurrency(po.totalAmount)}
-                      </td>
-                      <td style={{ padding: "12px 16px", textAlign: "right", fontWeight: po.cashierBillAmount ? 700 : 400, color: po.cashierBillAmount ? "#0f172a" : "#94a3b8" }}>
-                        {po.cashierBillAmount ? formatCurrency(po.cashierBillAmount) : "—"}
-                      </td>
-                      <td style={{ padding: "12px 16px", textAlign: "center", whiteSpace: "nowrap" }}>
-                        <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                          {(po.status === "draft" || po.status === "pending_approval" || po.status === "pending_review") && (
-                            <Link
-                              href={`/purchasing/review/${po.id}${tenantParams ? `?${tenantParams.slice(1)}` : ""}`}
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "3px",
-                                backgroundColor: "#ea580c",
-                                color: "#ffffff",
-                                borderRadius: "4px",
-                                padding: "3px 8px",
-                                fontSize: "11px",
-                                fontWeight: 600,
-                                textDecoration: "none"
-                              }}
-                            >
-                              <ClipboardCheck size={12} />
-                              <span>Review</span>
-                            </Link>
-                          )}
-                          {(po.status === "approved" || po.status === "sent_to_vendor" || po.status === "pending_receipt" || po.status === "in_transit" || po.status === "ordered") && (
-                            <Link
-                              href={`/purchasing/receive/${po.id}${tenantParams ? `?${tenantParams.slice(1)}` : ""}`}
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "3px",
-                                backgroundColor: "#2563eb",
-                                color: "#ffffff",
-                                borderRadius: "4px",
-                                padding: "3px 8px",
-                                fontSize: "11px",
-                                fontWeight: 600,
-                                textDecoration: "none"
-                              }}
-                            >
-                              <PackageCheck size={12} />
-                              <span>Receive</span>
-                            </Link>
-                          )}
-                          <Link
-                            href={`/public/po/${po.publicToken || po.id}`}
-                            target="_blank"
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "3px",
-                              backgroundColor: "#f1f5f9",
-                              color: "#475569",
-                              borderRadius: "4px",
-                              padding: "3px 8px",
-                              fontSize: "11px",
-                              fontWeight: 600,
-                              textDecoration: "none"
-                            }}
-                          >
-                            <span>View</span>
-                          </Link>
-                        </div>
-                      </td>
+            <>
+              {(reportData.length > 0 || !(filterType === "all" && categoryFilter && spotPurchasesData.length > 0)) && (
+                /* Purchase Orders Table */
+                <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "13px" }}>
+                  <thead style={{ backgroundColor: "#f8fafc", borderBottom: "1px solid #e2e8f0" }}>
+                    <tr>
+                      <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase" }}>PO Number</th>
+                      <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase" }}>Date</th>
+                      <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase" }}>Vendor</th>
+                      <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase" }}>Status</th>
+                      <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase" }}>Method</th>
+                      <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase", textAlign: "right" }}>PO Amount</th>
+                      <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase", textAlign: "right" }}>Bill Amount</th>
+                      <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase", textAlign: "center" }}>Actions</th>
                     </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={8} style={{ padding: "3rem", textAlign: "center", color: "#64748b" }}>
-                      <FileText size={40} style={{ opacity: 0.25, margin: "0 auto 10px auto", display: "block" }} />
-                      <div style={{ fontSize: "14px", fontWeight: 600, color: "#334155" }}>No purchase orders found</div>
-                      <div style={{ fontSize: "12px", color: "#94a3b8", marginTop: "2px" }}>No orders matched your selected filters.</div>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody>
+                    {reportData.length > 0 ? (
+                      reportData.map((po) => (
+                        <tr key={po.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                          <td style={{ padding: "12px 16px" }}>
+                            <Link 
+                              href={`/public/po/${po.publicToken || po.id}`} 
+                              target="_blank" 
+                              style={{ 
+                                fontWeight: 600, 
+                                color: "#2563eb", 
+                                textDecoration: "none", 
+                                display: "inline-flex", 
+                                alignItems: "center", 
+                                gap: "4px",
+                                fontFamily: "monospace"
+                              }}
+                            >
+                              #{po.poNumber || po.id.split('-')[0].toUpperCase()}
+                              <ExternalLink size={12} />
+                            </Link>
+                          </td>
+                          <td style={{ padding: "12px 16px", color: "#64748b" }}>
+                            {new Date(po.createdAt).toLocaleDateString("en-IN", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric"
+                            })}
+                          </td>
+                          <td style={{ padding: "12px 16px", fontWeight: 600, color: "#1e293b" }}>
+                            {po.vendorName || "Direct Vendor"}
+                          </td>
+                          <td style={{ padding: "12px 16px" }}>
+                            {getStatusCapsule(po.status)}
+                          </td>
+                          <td style={{ padding: "12px 16px", textTransform: "capitalize", color: "#64748b" }}>
+                            {po.paymentMethod || "Credit"}
+                          </td>
+                          <td style={{ padding: "12px 16px", textAlign: "right", fontWeight: 600, color: "#0f172a" }}>
+                            {formatCurrency(po.totalAmount)}
+                          </td>
+                          <td style={{ padding: "12px 16px", textAlign: "right", fontWeight: po.cashierBillAmount ? 700 : 400, color: po.cashierBillAmount ? "#0f172a" : "#94a3b8" }}>
+                            {po.cashierBillAmount ? formatCurrency(po.cashierBillAmount) : "—"}
+                          </td>
+                          <td style={{ padding: "12px 16px", textAlign: "center", whiteSpace: "nowrap" }}>
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                              {(po.status === "draft" || po.status === "pending_approval" || po.status === "pending_review") && (
+                                <Link
+                                  href={`/purchasing/review/${po.id}${tenantParams ? `?${tenantParams.slice(1)}` : ""}`}
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "3px",
+                                    backgroundColor: "#ea580c",
+                                    color: "#ffffff",
+                                    borderRadius: "4px",
+                                    padding: "3px 8px",
+                                    fontSize: "11px",
+                                    fontWeight: 600,
+                                    textDecoration: "none"
+                                  }}
+                                >
+                                  <ClipboardCheck size={12} />
+                                  <span>Review</span>
+                                </Link>
+                              )}
+                              {(po.status === "approved" || po.status === "sent_to_vendor" || po.status === "pending_receipt" || po.status === "in_transit" || po.status === "ordered") && (
+                                <Link
+                                  href={`/purchasing/receive/${po.id}${tenantParams ? `?${tenantParams.slice(1)}` : ""}`}
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "3px",
+                                    backgroundColor: "#2563eb",
+                                    color: "#ffffff",
+                                    borderRadius: "4px",
+                                    padding: "3px 8px",
+                                    fontSize: "11px",
+                                    fontWeight: 600,
+                                    textDecoration: "none"
+                                  }}
+                                >
+                                  <PackageCheck size={12} />
+                                  <span>Receive</span>
+                                </Link>
+                              )}
+                              <Link
+                                href={`/public/po/${po.publicToken || po.id}`}
+                                target="_blank"
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "3px",
+                                  backgroundColor: "#f1f5f9",
+                                  color: "#475569",
+                                  borderRadius: "4px",
+                                  padding: "3px 8px",
+                                  fontSize: "11px",
+                                  fontWeight: 600,
+                                  textDecoration: "none"
+                                }}
+                              >
+                                <span>View</span>
+                              </Link>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={8} style={{ padding: "3rem", textAlign: "center", color: "#64748b" }}>
+                          <FileText size={40} style={{ opacity: 0.25, margin: "0 auto 10px auto", display: "block" }} />
+                          <div style={{ fontSize: "14px", fontWeight: 600, color: "#334155" }}>No purchase orders found</div>
+                          <div style={{ fontSize: "12px", color: "#94a3b8", marginTop: "2px" }}>No orders matched your selected filters.</div>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              )}
+              {filterType === "all" && categoryFilter && spotPurchasesData.length > 0 && (
+                <div style={{ borderTop: reportData.length > 0 ? "2px solid #e2e8f0" : "none" }}>
+                  <div style={{ padding: "12px 16px", backgroundColor: "#faf5ff", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", gap: "8px" }}>
+                    <Zap size={14} style={{ color: "#8b5cf6" }} />
+                    <span style={{ fontSize: "12px", fontWeight: 700, color: "#5b21b6" }}>
+                      Spot & Quick Purchases in {categoryFilter} ({spotPurchasesData.length})
+                    </span>
+                  </div>
+                  <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "13px" }}>
+                    <thead style={{ backgroundColor: "#f8fafc", borderBottom: "1px solid #e2e8f0" }}>
+                      <tr>
+                        <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase" }}>Voucher No.</th>
+                        <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase" }}>Date</th>
+                        <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase" }}>Vendor / Shop</th>
+                        <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase" }}>Item Purchased</th>
+                        <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase" }}>Payment Source</th>
+                        <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase" }}>Audit Status</th>
+                        <th style={{ padding: "10px 16px", fontWeight: 600, color: "#64748b", fontSize: "11px", textTransform: "uppercase", textAlign: "right" }}>Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {spotPurchasesData.map((sp) => (
+                        <tr key={sp.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                          <td style={{ padding: "12px 16px", fontFamily: "monospace", fontWeight: 700, color: "#7c3a27" }}>
+                            #{sp.voucherNumber}
+                          </td>
+                          <td style={{ padding: "12px 16px", color: "#64748b" }}>
+                            {new Date(sp.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                          </td>
+                          <td style={{ padding: "12px 16px", fontWeight: 600, color: "#1e293b" }}>
+                            {sp.vendorName}
+                          </td>
+                          <td style={{ padding: "12px 16px", color: "#334155" }}>
+                            <strong>{sp.itemName || "Spot Item"}</strong> ({sp.quantity} {sp.uom})
+                          </td>
+                          <td style={{ padding: "12px 16px" }}>
+                            <span style={{ padding: "2px 8px", borderRadius: "4px", backgroundColor: "#f1f5f9", color: "#475569", fontSize: "11px", fontWeight: 600 }}>
+                              {sp.paymentSource || "PETTY_CASH"}
+                            </span>
+                          </td>
+                          <td style={{ padding: "12px 16px" }}>
+                            <span style={{
+                              padding: "3px 10px",
+                              borderRadius: "99px",
+                              backgroundColor: sp.auditStatus === "AUDITED_CLEARED" ? "#dcfce7" : sp.auditStatus === "FLAGGED_DISCREPANCY" ? "#fee2e2" : "#fef3c7",
+                              color: sp.auditStatus === "AUDITED_CLEARED" ? "#16a34a" : sp.auditStatus === "FLAGGED_DISCREPANCY" ? "#dc2626" : "#d97706",
+                              fontSize: "11px",
+                              fontWeight: 700,
+                              display: "inline-block"
+                            }}>
+                              {sp.auditStatus.replace(/_/g, " ")}
+                            </span>
+                          </td>
+                          <td style={{ padding: "12px 16px", textAlign: "right", fontWeight: 700, color: "#0f172a" }}>
+                            {formatCurrency(sp.totalAmount)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>

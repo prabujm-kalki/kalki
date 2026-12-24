@@ -799,20 +799,28 @@ export async function getLatestEodClosingStockForSchedule(params: {
   organizationId: string;
   locationId: string;
   scheduleId?: string | null;
+  taskId?: string | null;
 }): Promise<Record<string, number>> {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) {
     return {};
   }
 
-  const { organizationId, locationId, scheduleId } = params;
+  const { organizationId, locationId, scheduleId, taskId } = params;
+  // Never leak closing stock from arbitrary jobs when opening a direct PO without schedule/task context
+  if (!scheduleId && !taskId) {
+    return {};
+  }
+
   const conditions = [
     eq(taskInstances.organizationId, organizationId),
     inArray(taskInstances.status, ["pending", "in_progress", "completed"]),
     sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
     sql`${taskInstances.contextData}->'closingStockEntries' IS NOT NULL`,
   ];
-  if (scheduleId) {
+  if (taskId) {
+    conditions.push(eq(taskInstances.id, taskId));
+  } else if (scheduleId) {
     conditions.push(sql`${taskInstances.contextData}->>'scheduleId' = ${scheduleId}`);
   }
 

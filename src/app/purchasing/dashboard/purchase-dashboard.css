@@ -898,3 +898,24 @@
     justify-content: center;
   }
 }
+
+.category-breakdown-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  text-decoration: none;
+  padding: 3px 6px;
+  margin: 0 -6px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.category-breakdown-link:hover {
+  background-color: #f1f5f9;
+}
+
+.category-breakdown-link:hover .category-breakdown-name {
+  color: #2563eb !important;
+}

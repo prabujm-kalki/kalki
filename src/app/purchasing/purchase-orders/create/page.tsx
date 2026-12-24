@@ -32,6 +32,7 @@ export default function CreatePOPage() {
   const queryVendorName = searchParams.get('vendorName');
   const taskId = searchParams.get('taskId');
   const isRoutineMode = !!scheduleId;
+  const hasJobContext = Boolean(scheduleId || taskId);
   
   const [vendors, setVendors] = useState<any[]>([]);
   const [vendorItems, setVendorItems] = useState<any[]>([]);
@@ -130,19 +131,22 @@ export default function CreatePOPage() {
     });
     Promise.all([
       apiGet<{ items: any[] }>(`/api/vendor-items?${query.toString()}`),
-      getLatestEodClosingStockForSchedule({
-        organizationId: selected.organizationId,
-        locationId: selected.locationId,
-        scheduleId,
-      }).catch(() => ({} as Record<string, number>)),
+      hasJobContext
+        ? getLatestEodClosingStockForSchedule({
+            organizationId: selected.organizationId,
+            locationId: selected.locationId,
+            scheduleId,
+            taskId,
+          }).catch(() => ({} as Record<string, number>))
+        : Promise.resolve({} as Record<string, number>),
     ]).then(([res, eodStockMap]) => {
       const mapped = res.items.map(i => {
         const itemTiers = i.tierPrices || {};
-        const eodVal = eodStockMap[i.itemId];
+        const eodVal = hasJobContext ? eodStockMap[i.itemId] : undefined;
         return { 
           ...i, 
           orderedQuantity: 0, 
-          availableStock: eodVal !== undefined ? String(eodVal) : '', // Used for routine mode (raw)
+          availableStock: eodVal !== undefined ? String(eodVal) : '', // Used for routine/job mode (raw)
           availablePrepStock: '', // Used for routine mode (prep/half-boiled)
           calculatedQty: '', // Used for manual override
           unitRate: i.lastRate || 0,
@@ -152,17 +156,19 @@ export default function CreatePOPage() {
           tier4Price: itemTiers.tier4 !== undefined ? itemTiers.tier4 : "",
         };
       });
-      mapped.forEach((item, idx) => {
-        if (item.availableStock !== '') {
-          recalcRoutineQty(mapped, idx);
-          if (item.calculatedQty !== '' && Number(item.calculatedQty) > 0) {
-            item.orderedQuantity = Number(item.calculatedQty);
+      if (hasJobContext) {
+        mapped.forEach((item, idx) => {
+          if (item.availableStock !== '') {
+            recalcRoutineQty(mapped, idx);
+            if (item.calculatedQty !== '' && Number(item.calculatedQty) > 0) {
+              item.orderedQuantity = Number(item.calculatedQty);
+            }
           }
-        }
-      });
+        });
+      }
       setVendorItems(mapped);
     }).catch(console.error);
-  }, [selected, selectedVendorId]);
+  }, [selected, selectedVendorId, canCreatePO, scheduleId, taskId]);
 
   function recalcRoutineQty(itemsList: any[], index: number) {
     const item = itemsList[index];
@@ -520,7 +526,7 @@ export default function CreatePOPage() {
                       </>
                     ) : (
                       <>
-                        <th style={{ width: "12%" }}>Closing Qty</th>
+                        {hasJobContext && <th style={{ width: "12%" }}>Closing Qty</th>}
                         <th style={{ width: "12%" }}>Order Qty</th>
                       </>
                     )}
@@ -656,11 +662,13 @@ export default function CreatePOPage() {
                           </>
                         ) : (
                           <>
-                            <td style={{ fontSize: "13px", color: "#475569", fontWeight: 600 }}>
-                              {item.availableStock !== undefined && item.availableStock !== "" && item.availableStock !== null
-                                ? `${item.availableStock} ${item.unitOfMeasure || ""}`.trim()
-                                : "—"}
-                            </td>
+                            {hasJobContext && (
+                              <td style={{ fontSize: "13px", color: "#475569", fontWeight: 600 }}>
+                                {item.availableStock !== undefined && item.availableStock !== "" && item.availableStock !== null
+                                  ? `${item.availableStock} ${item.unitOfMeasure || ""}`.trim()
+                                  : "—"}
+                              </td>
+                            )}
                             <td>
                               <input 
                                 type="number" 

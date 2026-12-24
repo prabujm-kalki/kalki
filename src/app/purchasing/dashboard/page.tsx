@@ -502,6 +502,10 @@ export default function PurchaseDashboardPage() {
     return getDateBounds(rangePreset, customFrom, customTo);
   }, [getDateBounds, rangePreset, customFrom, customTo]);
 
+  const categoryRangeBounds = React.useMemo(() => {
+    return getDateBounds(categoryPeriod);
+  }, [getDateBounds, categoryPeriod]);
+
   const queryTenant = React.useMemo(() => {
     if (!selected?.organizationId) return "";
     return `&organizationId=${selected.organizationId}${selected.locationId && selected.locationId !== "ALL" ? `&locationId=${selected.locationId}` : ""}`;
@@ -1756,10 +1760,15 @@ export default function PurchaseDashboardPage() {
                   </div>
                 ) : (
                   categoryBreakdown.map((cat, i) => (
-                    <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px" }}>
+                    <Link
+                      key={i}
+                      href={`/purchasing/reports?type=all&category=${encodeURIComponent(cat.name)}&from=${categoryRangeBounds.startDate}&to=${categoryRangeBounds.endDate}${queryTenant}`}
+                      title={`View ${cat.name} purchases (${categoryRangeBounds.label})`}
+                      className="category-breakdown-link"
+                    >
                       <span style={{ display: "flex", alignItems: "center", gap: "6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         <span style={{ width: "7px", height: "7px", borderRadius: "50%", backgroundColor: cat.color, flexShrink: 0 }} />
-                        <span style={{ color: "#334155" }}>{cat.name}</span>
+                        <span className="category-breakdown-name" style={{ color: "#334155" }}>{cat.name}</span>
                       </span>
                       <span style={{ display: "inline-flex", gap: "8px", flexShrink: 0 }}>
                         <span style={{ color: "#94a3b8", width: "26px", textAlign: "right" }}>{cat.percentage}%</span>
@@ -1767,7 +1776,7 @@ export default function PurchaseDashboardPage() {
                           {formatCurrency(cat.value)}
                         </span>
                       </span>
-                    </div>
+                    </Link>
                   ))
                 )}
               </div>

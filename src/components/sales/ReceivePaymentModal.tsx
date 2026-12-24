@@ -5,6 +5,15 @@ import { useRouter } from "next/navigation";
 import { processReceipt } from "@/app/finance/receivables-actions";
 import { X, CheckCircle, AlertCircle, Loader2 } from "lucide-react";
 
+export interface InvoiceLineItem {
+  id: string;
+  description: string;
+  quantity: number;
+  uom: string;
+  unitRate: number;
+  lineTotal: number;
+}
+
 export interface InvoiceItem {
   id: string;
   invoiceNumber: string;
@@ -16,7 +25,21 @@ export interface InvoiceItem {
   balanceDue: number;
   customerId: string;
   customerName: string;
+  customerPhone?: string | null;
   locationId?: string;
+  locationName?: string | null;
+  sourceLabel?: string;
+  sourceType?: "EVENT" | "POS" | "CHANNEL" | "SALES";
+  channelName?: string | null;
+  orderCategory?: string | null;
+  paymentMode?: string | null;
+  eventId?: string | null;
+  eventTitle?: string | null;
+  eventDate?: string | Date | null;
+  eventFunctionType?: string | null;
+  eventTimeSlot?: string | null;
+  eventPax?: number | null;
+  lines?: InvoiceLineItem[];
 }
 
 interface ReceivePaymentModalProps {
@@ -224,6 +247,15 @@ export default function ReceivePaymentModal({
                 {invoice.customerName}
               </span>
             </div>
+            {(invoice.sourceLabel || invoice.eventTitle) && (
+              <div style={{ display: "flex", justifyContent: "space-between", gap: "12px", marginBottom: "8px" }}>
+                <span style={{ fontSize: "12px", color: "#64748b", flexShrink: 0 }}>Source / For:</span>
+                <span style={{ fontSize: "12px", fontWeight: 500, color: "#334155", textAlign: "right" }}>
+                  {invoice.sourceLabel}
+                  {invoice.eventTitle ? ` — ${invoice.eventTitle}` : ""}
+                </span>
+              </div>
+            )}
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
               <span style={{ fontSize: "12px", color: "#64748b" }}>Invoice Total:</span>
               <span style={{ fontSize: "13px", fontWeight: 500, color: "#334155" }}>
