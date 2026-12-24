@@ -15,7 +15,7 @@ import {
   journalLineItems,
 } from "@/db/schema";
 import { authorizeEmployeeOperation } from "@/lib/authorization";
-import { employeePermissions, type EmployeePermission } from "@/lib/authorization-policy";
+import { financePermissions } from "@/lib/authorization-policy";
 import { processAccountingEvent } from "./event-engine";
 
 type Actor = { id: string } | null;
@@ -197,7 +197,7 @@ export async function recordPaymentAndAllocate(actor: Actor, input: RecordPaymen
     throw new FinanceServiceError("Invalid payment input", "INVALID_INPUT");
   }
   
-  await requireScopeAccess(actor, parsed.data, employeePermissions.create);
+  await requireScopeAccess(actor, parsed.data, financePermissions.purchasesPayablesCreate);
 
   return await db.transaction(async (tx) => {
     const [employee] = await tx

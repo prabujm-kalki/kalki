@@ -3,8 +3,8 @@ import { z } from "zod";
 import crypto from "crypto";
 import { db } from "@/db";
 import { vendors, vendorItems, purchaseOrders, purchaseOrderLines, inventoryLedger, inventoryEventTypes, purchaseSchedules, taskDefinitions, items, taskInstances } from "@/db/schema";
-import { authorizeInventoryOperation } from "@/lib/authorization";
-import { inventoryPermissions } from "@/lib/authorization-policy";
+import { authorizeInventoryOperation, loadAuthorizationGrants } from "@/lib/authorization";
+import { financePermissions, inventoryPermissions, isAnyPermissionAuthorized } from "@/lib/authorization-policy";
 import { processAccountingEvent } from "@/domains/finance/event-engine";
 import { appendLedgerEntry, computeBusinessDate, getLatestBalanceForVendorItem, getLatestBalancesMap, getLocationBusinessDayStartTime, resolveEmployeeIdForLocation } from "./ledger-core";
 
@@ -173,7 +173,21 @@ export async function updateVendor(actor: Actor, input: UpdateVendorInput) {
 export async function listVendors(actor: Actor, scope: z.infer<typeof scopeSchema>) {
   requireActor(actor);
   if (!scopeSchema.safeParse(scope).success) throw new InventoryServiceError("Invalid scope", "INVALID_INPUT");
-  await requireScopeAccess(actor, scope, inventoryPermissions.read);
+  const grants = await loadAuthorizationGrants(actor.id);
+  const allowed = isAnyPermissionAuthorized(
+    { id: actor.id },
+    {
+      organizationId: scope.organizationId,
+      locationId: scope.locationId,
+      permissions: [
+        inventoryPermissions.read,
+        "purchasing.vendors:read",
+        financePermissions.purchasesPayablesRead,
+      ],
+    },
+    grants,
+  );
+  if (!allowed) throw new InventoryServiceError("Access denied", "ACCESS_DENIED");
 
   return db.select().from(vendors).where(and(
     eq(vendors.organizationId, scope.organizationId),

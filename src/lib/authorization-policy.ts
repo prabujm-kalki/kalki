@@ -4,6 +4,13 @@ export const employeePermissions = {
   update: "employee.directory:update",
 } as const;
 
+export const financePermissions = {
+  purchasesPayablesRead: "finance.purchases_&_payables:read",
+  purchasesPayablesCreate: "finance.purchases_&_payables:create",
+  purchasesPayablesUpdate: "finance.purchases_&_payables:update",
+  purchasesPayablesApprove: "finance.purchases_&_payables:approve",
+} as const;
+
 export const inventoryPermissions = {
   view: "inventory.stock:read",
   read: "inventory.stock:read",

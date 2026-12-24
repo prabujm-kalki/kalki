@@ -13,6 +13,7 @@ export default function PaymentsClient() {
   
   const [invoices, setInvoices] = useState<any[]>([]);
   const [ledger, setLedger] = useState<any[]>([]);
+  const [ledgerError, setLedgerError] = useState<string | null>(null);
 
   // Accounts state
   const [accountsList, setAccountsList] = useState<any[]>([]);
@@ -34,7 +35,7 @@ export default function PaymentsClient() {
           if (branchVendors.length > 0) {
             setVendors(branchVendors);
           } else {
-            const balRes = await fetchVendorBalances(selected.organizationId);
+            const balRes = await fetchVendorBalances(selected.organizationId, selected.locationId);
             if (balRes.success && Array.isArray(balRes.data)) {
               setVendors(balRes.data.map((v: any) => ({ id: v.vendorId, name: v.vendorName })));
             } else {
@@ -64,13 +65,28 @@ export default function PaymentsClient() {
 
   function loadVendorData() {
     if (!selected || !selectedVendor) return;
+    setLedgerError(null);
     fetch(`/api/finance/invoices?organizationId=${selected.organizationId}&locationId=${selected.locationId}&vendorId=${selectedVendor}`)
-      .then(r => r.json())
-      .then(data => setInvoices(Array.isArray(data) ? data : []));
+      .then(async r => {
+        const data = await r.json();
+        setInvoices(r.ok && Array.isArray(data) ? data : []);
+      })
+      .catch(() => setInvoices([]));
     
     fetch(`/api/finance/ledger?organizationId=${selected.organizationId}&locationId=${selected.locationId}&vendorId=${selectedVendor}`)
-      .then(r => r.json())
-      .then(data => setLedger(Array.isArray(data) ? data : []));
+      .then(async r => {
+        const data = await r.json();
+        if (!r.ok) {
+          setLedger([]);
+          setLedgerError(data?.error || "Failed to load vendor transactions");
+          return;
+        }
+        setLedger(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        setLedger([]);
+        setLedgerError("Failed to load vendor transactions");
+      });
 
     // Refresh account balances
     if (selected) {
@@ -207,7 +223,11 @@ export default function PaymentsClient() {
                 <h2 className="kalki-section-title">Statement of Account (Ledger)</h2>
               </div>
               <div className="kalki-section-content" style={{ padding: 0 }}>
-                {ledger.length === 0 ? (
+                {ledgerError ? (
+                  <div style={{ padding: "2rem", textAlign: "center", color: "var(--kalki-danger)" }}>
+                    {ledgerError}
+                  </div>
+                ) : ledger.length === 0 ? (
                   <div style={{ padding: "2rem", textAlign: "center", color: "var(--kalki-text-muted)" }}>
                     No transactions found for this vendor.
                   </div>
