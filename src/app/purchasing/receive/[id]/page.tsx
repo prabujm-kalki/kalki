@@ -24,6 +24,7 @@ export default function POReceivePage() {
   const id = typeof routeParams?.id === "string" ? routeParams.id : "";
   const organizationId = searchParams?.get("organizationId") || "";
   const locationId = searchParams?.get("locationId") || "";
+  const fromDashboard = searchParams?.get("from") === "dashboard";
 
   const tenantQuery = organizationId
     ? `?organizationId=${organizationId}${locationId && locationId !== "ALL" ? `&locationId=${locationId}` : ""}`
@@ -136,7 +137,12 @@ export default function POReceivePage() {
       }
 
       alert("Goods received successfully.");
-      router.push(`/purchasing/reports?type=goods_received${organizationId ? `&organizationId=${organizationId}` : ""}${locationId ? `&locationId=${locationId}` : ""}`);
+      if (fromDashboard) {
+        router.push(`/${tenantQuery}`);
+        router.refresh();
+      } else {
+        router.push(`/purchasing/reports?type=goods_received${organizationId ? `&organizationId=${organizationId}` : ""}${locationId ? `&locationId=${locationId}` : ""}`);
+      }
     } catch (err: any) {
       setError(err.message || "An error occurred while confirming receipt");
     } finally {
@@ -209,7 +215,7 @@ export default function POReceivePage() {
         {/* Back Link */}
         <div style={{ marginBottom: "16px" }}>
           <Link
-            href={`/purchasing/reports?type=pending_receipts${organizationId ? `&organizationId=${organizationId}` : ""}${locationId ? `&locationId=${locationId}` : ""}`}
+            href={fromDashboard ? `/${tenantQuery}` : `/purchasing/reports?type=pending_receipts${organizationId ? `&organizationId=${organizationId}` : ""}${locationId ? `&locationId=${locationId}` : ""}`}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -225,7 +231,7 @@ export default function POReceivePage() {
             }}
           >
             <ArrowLeft size={14} />
-            <span>Back to Pending Receipts</span>
+            <span>{fromDashboard ? "Back to Dashboard" : "Back to Pending Receipts"}</span>
           </Link>
         </div>
 

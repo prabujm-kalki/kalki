@@ -565,8 +565,8 @@ export default function PurchaseDashboardPage() {
               vendorName: "Vendor",
               amount: 0,
               date: new Date().toISOString(),
-              status: "SENT",
-              rawStatus: "sent_to_vendor",
+              status: "RECEIVE",
+              rawStatus: "pending_receipt",
               itemsCount: 0,
             });
           }
@@ -751,18 +751,18 @@ export default function PurchaseDashboardPage() {
         </span>
       );
     }
-    if (s === "SENT") {
+    if (s === "RECEIVE" || s === "SENT") {
       return (
         <span style={{
           padding: "3px 10px",
           borderRadius: "99px",
-          backgroundColor: "#e0f2fe",
-          color: "#0284c7",
+          backgroundColor: "#dbeafe",
+          color: "#1d4ed8",
           fontSize: "11px",
           fontWeight: 600,
           display: "inline-block"
         }}>
-          Sent
+          Receive
         </span>
       );
     }

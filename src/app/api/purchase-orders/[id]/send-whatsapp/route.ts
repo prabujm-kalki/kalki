@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { purchaseOrders, vendors, organizations } from "@/db/schema";
 import { auth } from "@/lib/auth";
@@ -99,8 +100,14 @@ export async function POST(
     if (sendRes.success) {
       await db
         .update(purchaseOrders)
-        .set({ status: "sent_to_vendor" })
+        .set({ status: "pending_receipt", updatedAt: new Date() })
         .where(eq(purchaseOrders.id, id));
+
+      try {
+        revalidatePath("/");
+      } catch {
+        // Ignore revalidation errors
+      }
 
       return NextResponse.json({
         success: true,

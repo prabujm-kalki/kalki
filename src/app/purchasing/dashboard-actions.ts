@@ -66,7 +66,7 @@ export interface RecentPurchaseItem {
   date: string;
   itemsCount: number;
   amount: number;
-  status: "IN TRANSIT" | "RECEIVED" | "AWAITING AUDIT" | "AUDITED" | "COMPLETED" | "OVERDUE" | "DRAFT" | "PENDING APPROVAL" | "DELAYED" | "PARTIALLY RECEIVED" | "SENT" | "APPROVED" | "REJECTED" | "CANCELLED" | "CYCLE STARTED" | "ESCALATED" | "MAX ESCALATED" | "ASSESSMENT PENDING";
+  status: "IN TRANSIT" | "RECEIVED" | "AWAITING AUDIT" | "AUDITED" | "COMPLETED" | "OVERDUE" | "DRAFT" | "PENDING APPROVAL" | "DELAYED" | "PARTIALLY RECEIVED" | "RECEIVE" | "SENT" | "APPROVED" | "REJECTED" | "CANCELLED" | "CYCLE STARTED" | "ESCALATED" | "MAX ESCALATED" | "ASSESSMENT PENDING";
   rawStatus: string;
   escalationLevel?: number;
   publicToken?: string | null;
@@ -781,8 +781,8 @@ export async function fetchPurchaseDashboardData(params?: {
         mappedStatus = "DELAYED";
       } else if (raw === "partially_received") {
         mappedStatus = "PARTIALLY RECEIVED";
-      } else if (raw === "sent_to_vendor") {
-        mappedStatus = "SENT";
+      } else if (raw === "pending_receipt" || raw === "sent_to_vendor") {
+        mappedStatus = "RECEIVE";
       } else if (raw === "approved") {
         mappedStatus = "APPROVED";
       } else if (raw === "pending_approval" || raw === "pending_review") {
@@ -819,7 +819,7 @@ export async function fetchPurchaseDashboardData(params?: {
         receivedByUserId: po.receivedByUserId || null,
         cashierBillAmount: po.cashierBillAmount ? String(po.cashierBillAmount) : null,
         hasProofOfDelivery: Boolean(po.processOwnerAttachments),
-        isSentToVendor: raw === "sent_to_vendor" || raw === "in_transit" || raw === "ordered" || raw === "received" || raw === "completed" || raw === "audited",
+        isSentToVendor: raw === "pending_receipt" || raw === "sent_to_vendor" || raw === "in_transit" || raw === "ordered" || raw === "received" || raw === "completed" || raw === "audited",
         isRoutineTask: false,
         actionUrl: null,
       };

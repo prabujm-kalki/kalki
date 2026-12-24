@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import {
   inventoryLedger,
@@ -246,6 +247,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
       return { receiptsPosted };
     });
+
+    try {
+      revalidatePath("/");
+      revalidatePath("/purchasing/dashboard");
+    } catch {
+      // Ignore revalidation errors in non-request contexts
+    }
 
     return NextResponse.json({
       message: allZero

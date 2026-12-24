@@ -155,7 +155,22 @@ export default async function PurchaseReportsPage({
         </span>
       );
     }
-    if (s === "APPROVED" || s === "SENT") {
+    if (s === "PENDING_RECEIPT" || s === "PENDING RECEIPT" || s === "RECEIVE" || s === "SENT") {
+      return (
+        <span style={{
+          padding: "3px 10px",
+          borderRadius: "99px",
+          backgroundColor: "#dbeafe",
+          color: "#1d4ed8",
+          fontSize: "11px",
+          fontWeight: 600,
+          display: "inline-block"
+        }}>
+          Receive
+        </span>
+      );
+    }
+    if (s === "APPROVED") {
       return (
         <span style={{
           padding: "3px 10px",
@@ -166,7 +181,7 @@ export default async function PurchaseReportsPage({
           fontWeight: 600,
           display: "inline-block"
         }}>
-          {s === "APPROVED" ? "Approved" : "Sent"}
+          Approved
         </span>
       );
     }

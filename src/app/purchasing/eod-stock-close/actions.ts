@@ -620,8 +620,9 @@ export async function submitEodStockCloseAction(params: {
         const targetQty = Number(itemMeta.targetStock || itemMeta.baseMinStock || 0);
         const closingQty = Number(entry.closingStock ?? (entry as { closingQty?: number }).closingQty ?? 0);
         const orderQty = targetQty > 0 ? Math.max(0, Math.round((targetQty - closingQty) * 100) / 100) : 0;
-        if (targetQty > 0 && orderQty <= 0) continue;
 
+        // Always include all assessed items in the tentative PO (with qty 0 if stock >= target)
+        // so the supervisor can review and manually add quantities if needed for tomorrow.
         const rate = Number(itemMeta.currentPrice || 0);
         if (!byVendor.has(vLink.vendorId)) {
           byVendor.set(vLink.vendorId, { vendorName: vLink.vendorName, lines: [] });
@@ -650,6 +651,58 @@ export async function submitEodStockCloseAction(params: {
         }
       }
 
+      const { purchaseRoutingConfigs, employeeRoleAssignments: empRoleAssign } = await import("@/db/schema");
+      const [routingConfig] = await db
+        .select({ targetRoleId: purchaseRoutingConfigs.targetRoleId })
+        .from(purchaseRoutingConfigs)
+        .where(
+          and(
+            eq(purchaseRoutingConfigs.organizationId, params.organizationId),
+            eq(purchaseRoutingConfigs.locationId, params.locationId)
+          )
+        )
+        .limit(1);
+
+      const [submitterEmp] = await db
+        .select({ id: employees.id })
+        .from(employees)
+        .where(
+          and(
+            eq(employees.userId, session.user.id),
+            eq(employees.organizationId, params.organizationId)
+          )
+        )
+        .limit(1);
+
+      let submitterRoleId: string | null = null;
+      if (submitterEmp?.id) {
+        const [empRole] = await db
+          .select({ roleId: empRoleAssign.roleId })
+          .from(empRoleAssign)
+          .where(and(eq(empRoleAssign.employeeId, submitterEmp.id), eq(empRoleAssign.isActive, true)))
+          .limit(1);
+        submitterRoleId = empRole?.roleId || null;
+      }
+
+      const scheduleRoleRows = vendorIdsForPo.length > 0
+        ? await db
+            .select({
+              vendorId: purchaseSchedules.vendorId,
+              responsibleRoleId: purchaseSchedules.responsibleRoleId,
+              billReviewRoleId: purchaseSchedules.billReviewRoleId,
+            })
+            .from(purchaseSchedules)
+            .where(
+              and(
+                eq(purchaseSchedules.organizationId, params.organizationId),
+                eq(purchaseSchedules.locationId, params.locationId),
+                eq(purchaseSchedules.isActive, true),
+                inArray(purchaseSchedules.vendorId, vendorIdsForPo)
+              )
+            )
+        : [];
+      const scheduleRoleByVendor = new Map(scheduleRoleRows.map((s) => [s.vendorId, s]));
+
       for (const [vId, group] of byVendor.entries()) {
         if (group.lines.length === 0 || skipPoVendorIds.has(vId)) continue;
         const totalAmount = group.lines.reduce((sum, l) => sum + l.qty * l.rate, 0);
@@ -662,6 +715,9 @@ export async function submitEodStockCloseAction(params: {
           vendorId: vId,
           submitterUserId: session.user.id,
         });
+        const schedMeta = scheduleRoleByVendor.get(vId);
+        const processOwnerRoleId = schedMeta?.responsibleRoleId || submitterRoleId || null;
+        const billReviewRoleId = schedMeta?.billReviewRoleId || routingConfig?.targetRoleId || null;
 
         const [newPo] = await db
           .insert(purchaseOrders)
@@ -674,7 +730,9 @@ export async function submitEodStockCloseAction(params: {
             paymentMethod: "credit",
             status: "pending_approval",
             publicToken: crypto.randomUUID(),
+            processOwnerRoleId,
             reviewRoleId,
+            billReviewRoleId,
             createdByUserId: session.user.id,
           })
           .returning({ id: purchaseOrders.id });

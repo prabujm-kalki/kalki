@@ -742,8 +742,8 @@ export default function CreatePOPage() {
                       if (s === "received") {
                         return <span style={{ padding: "2px 8px", borderRadius: "999px", fontSize: "11px", fontWeight: 600, backgroundColor: "#e0e7ff", color: "#4338ca" }}>Received</span>;
                       }
-                      if (s === "sent_to_vendor") {
-                        return <span style={{ padding: "2px 8px", borderRadius: "999px", fontSize: "11px", fontWeight: 600, backgroundColor: "#fef3c7", color: "#d97706" }}>Sent to Vendor</span>;
+                      if (s === "sent_to_vendor" || s === "pending_receipt") {
+                        return <span style={{ padding: "2px 8px", borderRadius: "999px", fontSize: "11px", fontWeight: 600, backgroundColor: "#dbeafe", color: "#1d4ed8" }}>Receive</span>;
                       }
                       return <span style={{ padding: "2px 8px", borderRadius: "999px", fontSize: "11px", fontWeight: 600, backgroundColor: "#f1f5f9", color: "#64748b", textTransform: "capitalize" }}>{po.status}</span>;
                     };
@@ -761,7 +761,7 @@ export default function CreatePOPage() {
                         </td>
                         <td style={{ textAlign: "right" }}>
                           <div style={{ display: "inline-flex", gap: "6px", justifyContent: "flex-end", flexWrap: "wrap" }}>
-                            {(po.status === 'approved' || po.status === 'sent_to_vendor') && (
+                            {(po.status === 'approved' || po.status === 'sent_to_vendor' || po.status === 'pending_receipt') && (
                               <button 
                                 type="button"
                                 onClick={async () => {
@@ -823,7 +823,7 @@ export default function CreatePOPage() {
                                 className="kalki-button kalki-button--secondary"
                                 style={{ padding: "4px 8px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "4px" }}
                               >
-                                <Send size={12} color="#16a34a" /> {po.status === 'sent_to_vendor' ? 'Resend WA' : 'Send WA'}
+                                <Send size={12} color="#16a34a" /> {(po.status === 'sent_to_vendor' || po.status === 'pending_receipt') ? 'Resend WA' : 'Send WA'}
                               </button>
                             )}
                             {(po.status === 'sent_to_vendor' || po.status === 'pending_receipt') && (

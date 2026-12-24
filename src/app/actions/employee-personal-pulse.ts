@@ -560,6 +560,103 @@ export async function fetchEmployeePersonalPulse(params?: {
       emp.jobTitle?.toLowerCase().includes("cashier")
     );
 
+    // 4d. Include Purchase Orders in Receive stage assigned to the team (processOwnerRoleId or creator)
+    {
+      const { purchaseOrders, vendors } = await import("@/db/schema");
+      const { isNull } = await import("drizzle-orm");
+
+      const receiveOwnerFilter =
+        expandedRoleIds.length > 0
+          ? or(
+              inArray(purchaseOrders.processOwnerRoleId, expandedRoleIds),
+              eq(purchaseOrders.createdByUserId, session.user.id)
+            )!
+          : eq(purchaseOrders.createdByUserId, session.user.id);
+
+      const receiveConditions = [
+        eq(purchaseOrders.organizationId, organizationId),
+        inArray(purchaseOrders.status, ["pending_receipt", "sent_to_vendor", "ordered", "approved", "in_transit"]),
+        isNull(purchaseOrders.receivedByUserId),
+        receiveOwnerFilter,
+      ];
+      if (locationId) {
+        receiveConditions.push(eq(purchaseOrders.locationId, locationId));
+      }
+
+      const pendingReceivePos = await db
+        .select({
+          id: purchaseOrders.id,
+          poNumber: purchaseOrders.poNumber,
+          vendorName: vendors.name,
+        })
+        .from(purchaseOrders)
+        .leftJoin(vendors, eq(purchaseOrders.vendorId, vendors.id))
+        .where(and(...receiveConditions))
+        .orderBy(desc(purchaseOrders.createdAt))
+        .limit(15);
+
+      const tenantQs = `organizationId=${organizationId}${locationId ? `&locationId=${locationId}` : ""}`;
+      for (const po of pendingReceivePos) {
+        assignedTasks.push({
+          id: `po-receive-${po.id}`,
+          title: `Receive: ${po.poNumber || po.id.slice(0, 8).toUpperCase()}${po.vendorName ? ` (${po.vendorName})` : ""}`,
+          priority: "HIGH",
+          status: "PENDING",
+          dueAt: null,
+          dueText: "Receive Stage",
+          actionUrl: `/purchasing/receive/${po.id}?${tenantQs}&from=dashboard`,
+          actionLabel: "Receive",
+        });
+      }
+
+      // 4e. Include Received Purchase Orders awaiting Cashier Bill Audit on Cashier's main dashboard
+      if (expandedRoleIds.length > 0 || canSeeDisbursements) {
+        const cashierFilter =
+          expandedRoleIds.length > 0 && canSeeDisbursements
+            ? or(
+                inArray(purchaseOrders.billReviewRoleId, expandedRoleIds),
+                isNull(purchaseOrders.billReviewRoleId)
+              )!
+            : expandedRoleIds.length > 0
+              ? inArray(purchaseOrders.billReviewRoleId, expandedRoleIds)
+              : isNull(purchaseOrders.billReviewRoleId);
+
+        const cashierConditions = [
+          eq(purchaseOrders.organizationId, organizationId),
+          eq(purchaseOrders.status, "received"),
+          cashierFilter,
+        ];
+        if (locationId) {
+          cashierConditions.push(eq(purchaseOrders.locationId, locationId));
+        }
+
+        const pendingCashierPos = await db
+          .select({
+            id: purchaseOrders.id,
+            poNumber: purchaseOrders.poNumber,
+            vendorName: vendors.name,
+          })
+          .from(purchaseOrders)
+          .leftJoin(vendors, eq(purchaseOrders.vendorId, vendors.id))
+          .where(and(...cashierConditions))
+          .orderBy(desc(purchaseOrders.createdAt))
+          .limit(15);
+
+        for (const po of pendingCashierPos) {
+          assignedTasks.push({
+            id: `po-cashier-${po.id}`,
+            title: `Cashier Bill Audit: ${po.poNumber || po.id.slice(0, 8).toUpperCase()}${po.vendorName ? ` (${po.vendorName})` : ""}`,
+            priority: "HIGH",
+            status: "PENDING",
+            dueAt: null,
+            dueText: "Goods Received • Verify Bill",
+            actionUrl: `/finance/purchases-payables/audit-queue?${tenantQs}`,
+            actionLabel: "Audit Bill",
+          });
+        }
+      }
+    }
+
     let pendingDisbursementsCount: number | undefined = undefined;
     if (canSeeDisbursements) {
       const advRes = await fetchAdvancesDashboardData(organizationId, locationId);

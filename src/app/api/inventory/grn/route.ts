@@ -87,7 +87,7 @@ export async function GET(req: NextRequest) {
         and(
           eq(purchaseOrders.organizationId, organizationId),
           eq(purchaseOrders.locationId, locationId),
-          inArray(purchaseOrders.status, ["approved", "sent_to_vendor"]),
+          inArray(purchaseOrders.status, ["approved", "sent_to_vendor", "pending_receipt"]),
         ),
       )
       .orderBy(desc(purchaseOrders.createdAt))

@@ -202,7 +202,7 @@ export async function fetchGlobalPendingTasks(params?: {
       .from(purchaseOrders)
       .leftJoin(vendors, eq(purchaseOrders.vendorId, vendors.id))
       .where(and(
-        inArray(purchaseOrders.status, ["sent_to_vendor", "ordered", "approved", "in_transit"]),
+        inArray(purchaseOrders.status, ["pending_receipt", "sent_to_vendor", "ordered", "approved", "in_transit"]),
         isNull(purchaseOrders.receivedByUserId),
         ...poTenantFilters
       ))
