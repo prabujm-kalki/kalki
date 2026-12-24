@@ -1753,7 +1753,7 @@ export default function PurchaseDashboardPage() {
               </div>
 
               {/* Dynamic Category Breakdown Table */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px", width: "100%", fontSize: "11px" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px", width: "100%", minWidth: 0, fontSize: "11px" }}>
                 {categoryBreakdown.length === 0 ? (
                   <div style={{ color: "#64748b", fontSize: "12px", fontWeight: 500 }}>
                     No purchases in this period
@@ -1765,12 +1765,29 @@ export default function PurchaseDashboardPage() {
                       href={`/purchasing/reports?type=all&category=${encodeURIComponent(cat.name)}&from=${categoryRangeBounds.startDate}&to=${categoryRangeBounds.endDate}${queryTenant}`}
                       title={`View ${cat.name} purchases (${categoryRangeBounds.label})`}
                       className="category-breakdown-link"
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                        width: "100%",
+                        textDecoration: "none",
+                        padding: "3px 6px",
+                        margin: "0 -6px",
+                        borderRadius: "6px",
+                        cursor: "pointer"
+                      }}
                     >
-                      <span style={{ display: "flex", alignItems: "center", gap: "6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      <span style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0, flex: 1, overflow: "hidden" }}>
                         <span style={{ width: "7px", height: "7px", borderRadius: "50%", backgroundColor: cat.color, flexShrink: 0 }} />
-                        <span className="category-breakdown-name" style={{ color: "#334155" }}>{cat.name}</span>
+                        <span
+                          className="category-breakdown-name"
+                          style={{ color: "#334155", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                        >
+                          {cat.name}
+                        </span>
                       </span>
-                      <span style={{ display: "inline-flex", gap: "8px", flexShrink: 0 }}>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: "8px", flexShrink: 0, whiteSpace: "nowrap" }}>
                         <span style={{ color: "#94a3b8", width: "26px", textAlign: "right" }}>{cat.percentage}%</span>
                         <span style={{ fontWeight: 600, color: "#1e293b", minWidth: "55px", textAlign: "right" }}>
                           {formatCurrency(cat.value)}
