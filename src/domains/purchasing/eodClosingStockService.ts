@@ -1,5 +1,5 @@
 import { db } from "@/db";
-import { taskInstances, taskAuditLogs, vendorItems } from "@/db/schema";
+import { taskInstances, taskDefinitions, taskAuditLogs, vendorItems } from "@/db/schema";
 import { eq, and, inArray, sql } from "drizzle-orm";
 
 export type ClosingStockEntry = {
@@ -98,6 +98,7 @@ export async function submitEodClosingStock(params: {
         .set({
           status: "completed",
           completedAt: now,
+          updatedAt: now,
           completionData: {
             type: "eod_closing_stock",
             completedBy: userId,
@@ -122,6 +123,44 @@ export async function submitEodClosingStock(params: {
           actorUserId: userId,
           metadata: { type: "eod_closing_stock", itemCount: entries.length },
         });
+      }
+    } else {
+      // No pending eod_closing_stock task existed for this location; record a completed one
+      // so the punch-out gate recognizes today's EOD Closing Stock submission.
+      const [def] = await tx
+        .select({ id: taskDefinitions.id })
+        .from(taskDefinitions)
+        .where(eq(taskDefinitions.organizationId, organizationId))
+        .limit(1);
+
+      if (def) {
+        const [inserted] = await tx
+          .insert(taskInstances)
+          .values({
+            organizationId,
+            definitionId: def.id,
+            status: "completed",
+            priority: "high",
+            assignedUserId: userId,
+            completedAt: now,
+            updatedAt: now,
+            contextData: {
+              locationId,
+              taskType: "eod_closing_stock",
+              title: "EOD Closing Stock",
+            },
+            completionData: {
+              type: "eod_closing_stock",
+              completedBy: userId,
+              entries,
+              submittedAt: now.toISOString(),
+            },
+          })
+          .returning({ id: taskInstances.id });
+
+        if (inserted) {
+          completedTaskId = inserted.id;
+        }
       }
     }
 
@@ -242,6 +281,7 @@ export async function completeSupervisorPoPlacedTask(params: {
     .set({
       status: "completed",
       completedAt: now,
+      updatedAt: now,
       completionData: {
         type: "po_placed",
         completedBy: supervisorUserId,

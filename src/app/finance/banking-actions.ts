@@ -161,12 +161,17 @@ export async function fetchAccountStatement(
       totalCredit += credit;
       runningBalance += debit - credit;
 
+      const isSpotPurchase = r.sourceModule === "SPOT_PURCHASE" || r.sourceModule === "SPOT_PURCHASE_VOID";
+      const narration = isSpotPurchase
+        ? (r.entryNarration || r.lineNarration || "—")
+        : (r.lineNarration || r.entryNarration || "—");
+
       return {
         id: r.lineId,
         entryId: r.entryId,
         entryDate: r.entryDate,
         sourceModule: r.sourceModule,
-        narration: r.lineNarration || r.entryNarration || "—",
+        narration,
         debit,
         credit,
         runningBalance,

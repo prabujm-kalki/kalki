@@ -18,6 +18,7 @@ import {
   getSpotPurchaseItems,
   getLastEodCloseDate
 } from "@/app/purchasing/actions";
+import { fetchBankAccounts } from "@/app/finance/banking-actions";
 import { useRouter } from "next/navigation";
 
 interface SpotItem {
@@ -57,7 +58,9 @@ export function QuickPurchaseModal({
   const [vendorName, setVendorName] = useState<string>("");
   const [quantity, setQuantity] = useState<number>(1);
   const [unitPrice, setUnitPrice] = useState<number>(0);
-  const [paymentSource, setPaymentSource] = useState<"PETTY_CASH" | "CASH_DRAWER">("PETTY_CASH");
+  const [paymentSource, setPaymentSource] = useState<"PETTY_CASH" | "CASH_DRAWER" | "UPI">("PETTY_CASH");
+  const [paymentAccounts, setPaymentAccounts] = useState<{ id: string; code: string; name: string; balance: number }[]>([]);
+  const [selectedPaymentAccountId, setSelectedPaymentAccountId] = useState<string>("");
   const [receiptPhotoUrl, setReceiptPhotoUrl] = useState<string>("");
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -65,6 +68,33 @@ export function QuickPurchaseModal({
   const [notes, setNotes] = useState<string>("");
   const [purchaseDate, setPurchaseDate] = useState<string>(() => new Date().toLocaleDateString("en-CA"));
   const [lastEodCloseDate, setLastEodCloseDate] = useState<string | null>(null);
+
+  const derivePaymentSource = (acc: { code: string; name: string }): "PETTY_CASH" | "CASH_DRAWER" | "UPI" => {
+    const code = (acc.code || "").toUpperCase();
+    const name = (acc.name || "").toLowerCase();
+    if (code === "1120" || code === "CASH-001" || name.includes("petty cash")) return "PETTY_CASH";
+    if (code === "1110" || name.includes("cash in hand") || name.includes("till") || name.includes("drawer")) return "CASH_DRAWER";
+    return "UPI";
+  };
+
+  useEffect(() => {
+    if (!isOpen || !organizationId || !locationId) return;
+    fetchBankAccounts(organizationId, locationId)
+      .then((res) => {
+        if (res.success && Array.isArray(res.data)) {
+          const accs = res.data as { id: string; code: string; name: string; balance: number }[];
+          setPaymentAccounts(accs);
+          const pettyAcc =
+            accs.find(a => a.code === "1120" || a.code === "CASH-001" || a.name.toLowerCase().includes("petty cash")) ||
+            accs[0];
+          if (pettyAcc) {
+            setSelectedPaymentAccountId(pettyAcc.id);
+            setPaymentSource(derivePaymentSource(pettyAcc));
+          }
+        }
+      })
+      .catch(console.error);
+  }, [isOpen, organizationId, locationId]);
 
   useEffect(() => {
     if (!isOpen || !organizationId || !locationId) return;
@@ -235,6 +265,7 @@ export function QuickPurchaseModal({
         unitPrice,
         totalAmount,
         paymentSource,
+        paymentAccountId: selectedPaymentAccountId || undefined,
         receiptPhotoUrl: receiptPhotoUrl || null,
         submittedByUserId: currentUserId,
         notes: notes.trim() || undefined,
@@ -553,25 +584,53 @@ export function QuickPurchaseModal({
                 </div>
               </div>
 
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "0.2rem" }}>
-                <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Payment Source</span>
-                <select
-                  value={paymentSource}
-                  onChange={(e) => setPaymentSource(e.target.value as "PETTY_CASH" | "CASH_DRAWER")}
-                  style={{
-                    padding: "0.3rem 0.6rem",
-                    borderRadius: "4px",
-                    border: "1px solid var(--border-color)",
-                    fontSize: "0.8rem",
-                    fontWeight: 600,
-                    background: "var(--background-color)",
-                    color: "var(--text-color)"
-                  }}
-                >
-                  <option value="PETTY_CASH">Petty Cash Drawer</option>
-                  <option value="CASH_DRAWER">Cashier Till Drawer</option>
-                  <option value="UPI">UPI / Digital Payment</option>
-                </select>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "0.2rem", maxWidth: "60%" }}>
+                <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Pay From Account</span>
+                {paymentAccounts.length > 0 ? (
+                  <select
+                    value={selectedPaymentAccountId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setSelectedPaymentAccountId(id);
+                      const acc = paymentAccounts.find((a) => a.id === id);
+                      if (acc) setPaymentSource(derivePaymentSource(acc));
+                    }}
+                    style={{
+                      padding: "0.3rem 0.6rem",
+                      borderRadius: "4px",
+                      border: "1px solid var(--border-color)",
+                      fontSize: "0.8rem",
+                      fontWeight: 600,
+                      background: "var(--background-color)",
+                      color: "var(--text-color)",
+                      maxWidth: "100%",
+                    }}
+                  >
+                    {paymentAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name} ({acc.code}) — ₹{acc.balance.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <select
+                    value={paymentSource}
+                    onChange={(e) => setPaymentSource(e.target.value as "PETTY_CASH" | "CASH_DRAWER" | "UPI")}
+                    style={{
+                      padding: "0.3rem 0.6rem",
+                      borderRadius: "4px",
+                      border: "1px solid var(--border-color)",
+                      fontSize: "0.8rem",
+                      fontWeight: 600,
+                      background: "var(--background-color)",
+                      color: "var(--text-color)"
+                    }}
+                  >
+                    <option value="PETTY_CASH">Petty Cash Drawer</option>
+                    <option value="CASH_DRAWER">Cashier Till Drawer</option>
+                    <option value="UPI">UPI / Digital Payment</option>
+                  </select>
+                )}
               </div>
             </div>
 

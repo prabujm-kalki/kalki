@@ -560,18 +560,40 @@ export async function fetchEmployeePersonalPulse(params?: {
       emp.jobTitle?.toLowerCase().includes("cashier")
     );
 
-    // 4d. Include Purchase Orders in Receive stage assigned to the team (processOwnerRoleId or creator)
+    // 4d. Include Purchase Orders in Receive stage assigned to the team (processOwnerRoleId, schedule responsibleRoleId fallback, or creator)
     {
-      const { purchaseOrders, vendors } = await import("@/db/schema");
+      const { purchaseOrders, vendors, purchaseSchedules } = await import("@/db/schema");
       const { isNull } = await import("drizzle-orm");
 
-      const receiveOwnerFilter =
-        expandedRoleIds.length > 0
-          ? or(
-              inArray(purchaseOrders.processOwnerRoleId, expandedRoleIds),
-              eq(purchaseOrders.createdByUserId, session.user.id)
+      let responsibleVendorIds: string[] = [];
+      if (expandedRoleIds.length > 0) {
+        const respScheds = await db
+          .select({ vendorId: purchaseSchedules.vendorId })
+          .from(purchaseSchedules)
+          .where(
+            and(
+              eq(purchaseSchedules.organizationId, organizationId),
+              eq(purchaseSchedules.isActive, true),
+              inArray(purchaseSchedules.responsibleRoleId, expandedRoleIds),
+              locationId ? eq(purchaseSchedules.locationId, locationId) : undefined
+            )
+          );
+        responsibleVendorIds = Array.from(new Set(respScheds.map((s) => s.vendorId).filter(Boolean)));
+      }
+
+      const receiveOwnerClauses = [eq(purchaseOrders.createdByUserId, session.user.id)];
+      if (expandedRoleIds.length > 0) {
+        receiveOwnerClauses.push(inArray(purchaseOrders.processOwnerRoleId, expandedRoleIds));
+        if (responsibleVendorIds.length > 0) {
+          receiveOwnerClauses.push(
+            and(
+              isNull(purchaseOrders.processOwnerRoleId),
+              inArray(purchaseOrders.vendorId, responsibleVendorIds)
             )!
-          : eq(purchaseOrders.createdByUserId, session.user.id);
+          );
+        }
+      }
+      const receiveOwnerFilter = or(...receiveOwnerClauses)!;
 
       const receiveConditions = [
         eq(purchaseOrders.organizationId, organizationId),

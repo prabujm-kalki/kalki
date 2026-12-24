@@ -166,6 +166,8 @@ export interface PurchaseDashboardResponse {
 export async function fetchPurchaseDashboardData(params?: {
   startDate?: string;
   endDate?: string;
+  categoryStartDate?: string;
+  categoryEndDate?: string;
   trendRange?: "3M" | "6M" | "12M";
   organizationId?: string;
   locationId?: string;
@@ -242,6 +244,19 @@ export async function fetchPurchaseDashboardData(params?: {
       gte(purchaseOrders.createdAt, filterStart),
       filterEnd ? sql`${purchaseOrders.createdAt} <= ${filterEnd}` : undefined,
     ].filter(Boolean);
+
+    // Date range filters for Purchase by Category (defaults to main date filter if not specified)
+    let catDateFilters = poDateFilters;
+    if (params?.categoryStartDate || params?.categoryEndDate) {
+      const catStart = params.categoryStartDate ? new Date(params.categoryStartDate) : filterStart;
+      catStart.setHours(0, 0, 0, 0);
+      const catEnd = params.categoryEndDate ? new Date(params.categoryEndDate) : undefined;
+      if (catEnd) catEnd.setHours(23, 59, 59, 999);
+      catDateFilters = [
+        gte(purchaseOrders.createdAt, catStart),
+        catEnd ? sql`${purchaseOrders.createdAt} <= ${catEnd}` : undefined,
+      ].filter(Boolean);
+    }
 
     // Date range filters for spot purchases
     const spotDateFilters = [
@@ -494,6 +509,7 @@ export async function fetchPurchaseDashboardData(params?: {
       .leftJoin(itemCategories, eq(items.categoryId, itemCategories.id))
       .where(and(
         ...poTenantFilters,
+        ...catDateFilters,
         sql`${purchaseOrders.status} NOT IN ('cancelled', 'rejected')`
       ))
       .groupBy(itemCategories.name)

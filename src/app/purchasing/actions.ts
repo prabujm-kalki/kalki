@@ -26,7 +26,8 @@ export interface QuickPurchaseInput {
   uom: string;
   unitPrice: number;
   totalAmount: number;
-  paymentSource?: "PETTY_CASH" | "CASH_DRAWER";
+  paymentSource?: "PETTY_CASH" | "CASH_DRAWER" | "UPI" | string;
+  paymentAccountId?: string;
   receiptPhotoUrl?: string | null;
   submittedByUserId: string;
   notes?: string;
@@ -481,10 +482,15 @@ export async function executeQuickPurchase(
         )
       );
 
-    // Credit account: route based on paymentSource, defaulting to Cash in Hand (1110)
-    const paySrc = (input.paymentSource || "CASH").toUpperCase();
+    // Credit account: use explicitly selected paymentAccountId if provided, else route based on paymentSource
+    const paySrc = (input.paymentSource || "PETTY_CASH").toUpperCase();
+    const explicitCreditAccount = input.paymentAccountId
+      ? orgAccounts.find(a => a.id === input.paymentAccountId)
+      : undefined;
+
     const creditAccount =
-      paySrc.includes("UPI") || paySrc.includes("BANK")
+      explicitCreditAccount ||
+      (paySrc.includes("UPI") || paySrc.includes("BANK")
         ? orgAccounts.find(
             a => a.code === "1130" || a.code === "BANK-001" || a.name.toLowerCase().includes("bank")
           )
@@ -498,7 +504,7 @@ export async function executeQuickPurchase(
           orgAccounts.find(
             a => a.code === "1120" || a.code === "CASH-001" || a.name.toLowerCase().includes("petty cash")
           ) ||
-          orgAccounts[0];
+          orgAccounts[0]);
 
     // Debit account: Consumables / Food Cost / Expense
     const debitAccount = orgAccounts.find(
@@ -542,7 +548,7 @@ export async function executeQuickPurchase(
           partyType: "VENDOR",
           debit: "0",
           credit: input.totalAmount.toString(),
-          narration: `Paid via ${input.paymentSource || "Petty Cash"} drawer`,
+          narration: `${item.nameEn} (${input.quantity} ${input.uom}) - Paid via ${creditAccount.name}`,
         },
       ]);
     }

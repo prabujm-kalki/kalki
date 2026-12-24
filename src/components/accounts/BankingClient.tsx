@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { Landmark, ArrowRightLeft, FileText, X } from "lucide-react";
+import React, { useState, useEffect, useMemo } from "react";
+import { Landmark, ArrowRightLeft, FileText, X, Search, RotateCcw, ChevronLeft, ChevronRight } from "lucide-react";
 import { useSessionView } from "@/components/AppShell";
 import { fetchBankAccounts, processContraTransfer, fetchAccountStatement } from "@/app/finance/banking-actions";
 import { fetchLocations } from "@/app/finance/actions";
@@ -29,10 +29,79 @@ export function BankingClient() {
   } | null>(null);
   const [statementLoading, setStatementLoading] = useState(false);
 
+  // Statement Filters & Pagination
+  const [searchQuery, setSearchQuery] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [entryTypeFilter, setEntryTypeFilter] = useState<"ALL" | "DEBIT" | "CREDIT">("ALL");
+  const [moduleFilter, setModuleFilter] = useState("ALL");
+  const [pageSize, setPageSize] = useState<number>(25);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+
+  const availableModules = useMemo(() => {
+    if (!statement?.rows) return [];
+    const mods = new Set<string>();
+    for (const r of statement.rows) {
+      if (r.sourceModule) mods.add(r.sourceModule);
+    }
+    return Array.from(mods).sort();
+  }, [statement]);
+
+  const filteredRows = useMemo(() => {
+    if (!statement?.rows) return [];
+    const q = searchQuery.trim().toLowerCase();
+    return statement.rows.filter((row) => {
+      if (q && !(row.narration || "").toLowerCase().includes(q) && !(row.sourceModule || "").toLowerCase().includes(q)) {
+        return false;
+      }
+      const rowDate = typeof row.entryDate === "string" ? row.entryDate.slice(0, 10) : "";
+      if (dateFrom && rowDate < dateFrom) return false;
+      if (dateTo && rowDate > dateTo) return false;
+      if (entryTypeFilter === "DEBIT" && !(row.debit > 0)) return false;
+      if (entryTypeFilter === "CREDIT" && !(row.credit > 0)) return false;
+      if (moduleFilter !== "ALL" && row.sourceModule !== moduleFilter) return false;
+      return true;
+    });
+  }, [statement, searchQuery, dateFrom, dateTo, entryTypeFilter, moduleFilter]);
+
+  const filteredTotals = useMemo(() => {
+    let totalIn = 0;
+    let totalOut = 0;
+    for (const r of filteredRows) {
+      totalIn += r.debit || 0;
+      totalOut += r.credit || 0;
+    }
+    return { totalIn, totalOut, net: totalIn - totalOut };
+  }, [filteredRows]);
+
+  const hasActiveFilters =
+    searchQuery.trim() !== "" ||
+    dateFrom !== "" ||
+    dateTo !== "" ||
+    entryTypeFilter !== "ALL" ||
+    moduleFilter !== "ALL";
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedRows = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredRows.slice(start, start + pageSize);
+  }, [filteredRows, safePage, pageSize]);
+
+  const resetStatementFilters = () => {
+    setSearchQuery("");
+    setDateFrom("");
+    setDateTo("");
+    setEntryTypeFilter("ALL");
+    setModuleFilter("ALL");
+    setCurrentPage(1);
+  };
+
   const loadStatement = async (acc: any, locIdOverride?: string) => {
     if (!selected) return;
     const locId = locIdOverride || selectedLocationId || selected.locationId;
     setSelectedAccount(acc);
+    setCurrentPage(1);
     setStatementLoading(true);
     const res = await fetchAccountStatement(selected.organizationId, locId, acc.id);
     if (res.success && res.data) {
@@ -226,46 +295,253 @@ export function BankingClient() {
             </div>
           </div>
 
+          {/* Standard Filters & Page Size Bar */}
+          {statement && statement.rows.length > 0 && (
+            <div
+              style={{
+                padding: "12px 20px",
+                borderBottom: "1px solid var(--kalki-border)",
+                background: "#f8fafc",
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "flex-end",
+                gap: "12px",
+              }}
+            >
+              <div style={{ flex: "1 1 200px", minWidth: "180px" }}>
+                <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "var(--kalki-text-secondary)", marginBottom: "4px", textTransform: "uppercase" }}>
+                  Search Narration
+                </label>
+                <div style={{ position: "relative" }}>
+                  <Search size={14} style={{ position: "absolute", left: "10px", top: "50%", transform: "translateY(-50%)", color: "var(--kalki-text-secondary)", pointerEvents: "none" }} />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+                    placeholder="Search item, vendor, note..."
+                    className="kalki-input"
+                    style={{ paddingLeft: "30px", height: "34px", fontSize: "13px" }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ flex: "0 1 145px" }}>
+                <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "var(--kalki-text-secondary)", marginBottom: "4px", textTransform: "uppercase" }}>
+                  From Date
+                </label>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => { setDateFrom(e.target.value); setCurrentPage(1); }}
+                  className="kalki-input"
+                  style={{ height: "34px", fontSize: "13px" }}
+                />
+              </div>
+
+              <div style={{ flex: "0 1 145px" }}>
+                <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "var(--kalki-text-secondary)", marginBottom: "4px", textTransform: "uppercase" }}>
+                  To Date
+                </label>
+                <input
+                  type="date"
+                  value={dateTo}
+                  onChange={(e) => { setDateTo(e.target.value); setCurrentPage(1); }}
+                  className="kalki-input"
+                  style={{ height: "34px", fontSize: "13px" }}
+                />
+              </div>
+
+              <div style={{ flex: "0 1 140px" }}>
+                <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "var(--kalki-text-secondary)", marginBottom: "4px", textTransform: "uppercase" }}>
+                  Type
+                </label>
+                <select
+                  value={entryTypeFilter}
+                  onChange={(e) => { setEntryTypeFilter(e.target.value as "ALL" | "DEBIT" | "CREDIT"); setCurrentPage(1); }}
+                  className="kalki-select"
+                  style={{ height: "34px", fontSize: "13px" }}
+                >
+                  <option value="ALL">All (In &amp; Out)</option>
+                  <option value="DEBIT">Debit (In)</option>
+                  <option value="CREDIT">Credit (Out)</option>
+                </select>
+              </div>
+
+              <div style={{ flex: "0 1 170px" }}>
+                <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "var(--kalki-text-secondary)", marginBottom: "4px", textTransform: "uppercase" }}>
+                  Module
+                </label>
+                <select
+                  value={moduleFilter}
+                  onChange={(e) => { setModuleFilter(e.target.value); setCurrentPage(1); }}
+                  className="kalki-select"
+                  style={{ height: "34px", fontSize: "13px" }}
+                >
+                  <option value="ALL">All Modules</option>
+                  {availableModules.map((mod) => (
+                    <option key={mod} value={mod}>{mod}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ flex: "0 0 105px" }}>
+                <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "var(--kalki-text-secondary)", marginBottom: "4px", textTransform: "uppercase" }}>
+                  Rows / Page
+                </label>
+                <select
+                  value={pageSize}
+                  onChange={(e) => { setPageSize(Number(e.target.value)); setCurrentPage(1); }}
+                  className="kalki-select"
+                  style={{ height: "34px", fontSize: "13px" }}
+                >
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select>
+              </div>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetStatementFilters}
+                  className="kalki-button kalki-button--secondary"
+                  style={{ height: "34px", padding: "0 10px", display: "flex", alignItems: "center", gap: "5px", fontSize: "12px" }}
+                >
+                  <RotateCcw size={13} /> Clear
+                </button>
+              )}
+            </div>
+          )}
+
+          {statement && hasActiveFilters && (
+            <div
+              style={{
+                padding: "8px 20px",
+                borderBottom: "1px solid var(--kalki-border)",
+                background: "#eff6ff",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "12px",
+                fontSize: "12px",
+                color: "#1e3a8a",
+              }}
+            >
+              <span>
+                Showing <strong>{filteredRows.length}</strong> matching {filteredRows.length === 1 ? "entry" : "entries"} (out of {statement.rows.length})
+              </span>
+              <div style={{ display: "flex", gap: "16px" }}>
+                <span>Filtered In: <strong style={{ color: "#15803d" }}>₹{filteredTotals.totalIn.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong></span>
+                <span>Filtered Out: <strong style={{ color: "var(--kalki-danger)" }}>₹{filteredTotals.totalOut.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong></span>
+                <span>Filtered Net: <strong>₹{filteredTotals.net.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</strong></span>
+              </div>
+            </div>
+          )}
+
           <div style={{ overflowX: "auto" }}>
             {statementLoading ? (
               <div style={{ padding: "32px", textAlign: "center", color: "var(--kalki-text-secondary)" }}>Loading statement...</div>
             ) : !statement || statement.rows.length === 0 ? (
               <div style={{ padding: "32px", textAlign: "center", color: "var(--kalki-text-secondary)" }}>No posted transactions found for this account at the selected location.</div>
+            ) : filteredRows.length === 0 ? (
+              <div style={{ padding: "32px", textAlign: "center", color: "var(--kalki-text-secondary)" }}>
+                No transactions match the selected filters.
+              </div>
             ) : (
-              <table className="kalki-table" style={{ width: "100%", borderCollapse: "collapse" }}>
-                <thead>
-                  <tr>
-                    <th style={{ textAlign: "left", padding: "12px 16px" }}>Date</th>
-                    <th style={{ textAlign: "left", padding: "12px 16px" }}>Module</th>
-                    <th style={{ textAlign: "left", padding: "12px 16px" }}>Narration</th>
-                    <th style={{ textAlign: "right", padding: "12px 16px" }}>Debit (In)</th>
-                    <th style={{ textAlign: "right", padding: "12px 16px" }}>Credit (Out)</th>
-                    <th style={{ textAlign: "right", padding: "12px 16px" }}>Balance</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {statement.rows.map((row) => (
-                    <tr key={row.id} style={{ borderTop: "1px solid var(--kalki-border)" }}>
-                      <td style={{ padding: "10px 16px", whiteSpace: "nowrap", fontSize: "13px" }}>
-                        {new Date(row.entryDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
-                      </td>
-                      <td style={{ padding: "10px 16px", fontSize: "12px", fontFamily: "monospace", color: "var(--kalki-text-secondary)" }}>
-                        {row.sourceModule}
-                      </td>
-                      <td style={{ padding: "10px 16px", fontSize: "13px" }}>{row.narration}</td>
-                      <td style={{ padding: "10px 16px", textAlign: "right", fontSize: "13px", color: row.debit > 0 ? "#16a34a" : "var(--kalki-text-secondary)" }}>
-                        {row.debit > 0 ? `₹${row.debit.toLocaleString("en-IN", { minimumFractionDigits: 2 })}` : "—"}
-                      </td>
-                      <td style={{ padding: "10px 16px", textAlign: "right", fontSize: "13px", color: row.credit > 0 ? "var(--kalki-danger)" : "var(--kalki-text-secondary)" }}>
-                        {row.credit > 0 ? `₹${row.credit.toLocaleString("en-IN", { minimumFractionDigits: 2 })}` : "—"}
-                      </td>
-                      <td style={{ padding: "10px 16px", textAlign: "right", fontSize: "13px", fontWeight: 600, color: row.runningBalance < 0 ? "var(--kalki-danger)" : "var(--kalki-text-primary)" }}>
-                        ₹{row.runningBalance.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                      </td>
+              <>
+                <table className="kalki-table" style={{ width: "100%", borderCollapse: "collapse" }}>
+                  <thead>
+                    <tr>
+                      <th style={{ textAlign: "left", padding: "12px 16px" }}>Date</th>
+                      <th style={{ textAlign: "left", padding: "12px 16px" }}>Module</th>
+                      <th style={{ textAlign: "left", padding: "12px 16px" }}>Narration</th>
+                      <th style={{ textAlign: "right", padding: "12px 16px" }}>Debit (In)</th>
+                      <th style={{ textAlign: "right", padding: "12px 16px" }}>Credit (Out)</th>
+                      <th style={{ textAlign: "right", padding: "12px 16px" }}>Balance</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {paginatedRows.map((row) => (
+                      <tr key={row.id} style={{ borderTop: "1px solid var(--kalki-border)" }}>
+                        <td style={{ padding: "10px 16px", whiteSpace: "nowrap", fontSize: "13px" }}>
+                          {new Date(row.entryDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
+                        </td>
+                        <td style={{ padding: "10px 16px", fontSize: "12px", fontFamily: "monospace", color: "var(--kalki-text-secondary)" }}>
+                          {row.sourceModule}
+                        </td>
+                        <td style={{ padding: "10px 16px", fontSize: "13px" }}>{row.narration}</td>
+                        <td style={{ padding: "10px 16px", textAlign: "right", fontSize: "13px", color: row.debit > 0 ? "#16a34a" : "var(--kalki-text-secondary)" }}>
+                          {row.debit > 0 ? `₹${row.debit.toLocaleString("en-IN", { minimumFractionDigits: 2 })}` : "—"}
+                        </td>
+                        <td style={{ padding: "10px 16px", textAlign: "right", fontSize: "13px", color: row.credit > 0 ? "var(--kalki-danger)" : "var(--kalki-text-secondary)" }}>
+                          {row.credit > 0 ? `₹${row.credit.toLocaleString("en-IN", { minimumFractionDigits: 2 })}` : "—"}
+                        </td>
+                        <td style={{ padding: "10px 16px", textAlign: "right", fontSize: "13px", fontWeight: 600, color: row.runningBalance < 0 ? "var(--kalki-danger)" : "var(--kalki-text-primary)" }}>
+                          ₹{row.runningBalance.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                {/* Pagination Footer */}
+                <div
+                  style={{
+                    padding: "12px 20px",
+                    borderTop: "1px solid var(--kalki-border)",
+                    background: "#f8fafc",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: "12px",
+                    fontSize: "13px",
+                    color: "var(--kalki-text-secondary)",
+                  }}
+                >
+                  <div>
+                    Showing{" "}
+                    <strong style={{ color: "var(--kalki-text-primary)" }}>
+                      {(safePage - 1) * pageSize + 1}
+                    </strong>
+                    –
+                    <strong style={{ color: "var(--kalki-text-primary)" }}>
+                      {Math.min(safePage * pageSize, filteredRows.length)}
+                    </strong>{" "}
+                    of{" "}
+                    <strong style={{ color: "var(--kalki-text-primary)" }}>
+                      {filteredRows.length}
+                    </strong>{" "}
+                    {filteredRows.length === 1 ? "entry" : "entries"}
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <button
+                      type="button"
+                      disabled={safePage <= 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      className="kalki-button kalki-button--secondary"
+                      style={{ height: "32px", padding: "0 10px", display: "flex", alignItems: "center", gap: "4px", fontSize: "12px" }}
+                    >
+                      <ChevronLeft size={14} /> Prev
+                    </button>
+                    <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--kalki-text-primary)", padding: "0 6px" }}>
+                      Page {safePage} of {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                      className="kalki-button kalki-button--secondary"
+                      style={{ height: "32px", padding: "0 10px", display: "flex", alignItems: "center", gap: "4px", fontSize: "12px" }}
+                    >
+                      Next <ChevronRight size={14} />
+                    </button>
+                  </div>
+                </div>
+              </>
             )}
           </div>
         </div>

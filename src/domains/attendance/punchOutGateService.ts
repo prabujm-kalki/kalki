@@ -555,12 +555,17 @@ export async function checkPunchOutEligibility(params: {
       .where(
         and(
           eq(taskInstances.organizationId, organizationId),
-          inArray(taskInstances.status, accepted),
-          gte(taskInstances.updatedAt, startOfTodayIst),
           sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
           or(
-            sql`${taskInstances.contextData}->>'taskType' = 'eod_closing_stock'`,
-            sql`${taskInstances.completionData}->>'type' = 'eod_closing_stock'`
+            and(
+              inArray(taskInstances.status, accepted),
+              gte(sql`COALESCE(${taskInstances.completedAt}, ${taskInstances.updatedAt})`, startOfTodayIst),
+              or(
+                sql`${taskInstances.contextData}->>'taskType' = 'eod_closing_stock'`,
+                sql`${taskInstances.completionData}->>'type' = 'eod_closing_stock'`
+              )!
+            ),
+            sql`(${taskInstances.contextData}->>'closingStockSubmittedAt')::timestamptz >= ${startOfTodayIst.toISOString()}::timestamptz`
           )!
         )
       )
@@ -588,7 +593,7 @@ export async function checkPunchOutEligibility(params: {
         and(
           eq(taskInstances.organizationId, organizationId),
           inArray(taskInstances.status, accepted),
-          gte(taskInstances.updatedAt, startOfTodayIst),
+          gte(sql`COALESCE(${taskInstances.completedAt}, ${taskInstances.updatedAt})`, startOfTodayIst),
           sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
           or(
             sql`${taskInstances.contextData}->>'taskType' = 'po_placed'`,
@@ -638,7 +643,7 @@ export async function checkPunchOutEligibility(params: {
         and(
           eq(taskInstances.organizationId, organizationId),
           inArray(taskInstances.status, accepted as TaskStatus[]),
-          gte(taskInstances.updatedAt, startOfTodayIst),
+          gte(sql`COALESCE(${taskInstances.completedAt}, ${taskInstances.updatedAt})`, startOfTodayIst),
           sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
           or(
             sql`${taskInstances.contextData}->>'taskType' = 'supervisor_cash_flow'`,

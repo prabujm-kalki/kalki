@@ -71,6 +71,7 @@ export default function PurchaseDashboardPage() {
   const [totalCategorySpend, setTotalCategorySpend] = useState<number>(0);
   const [spotAuditList, setSpotAuditList] = useState<any[]>([]);
   const [trendRange, setTrendRange] = useState<"3M" | "6M" | "12M">("6M");
+  const [categoryPeriod, setCategoryPeriod] = useState<string>("this_month");
   const [recentPoPage, setRecentPoPage] = useState<number>(1);
   const { selected, session } = useSessionView();
 
@@ -457,6 +458,24 @@ export default function PurchaseDashboardPage() {
         const d = formatDate(y);
         return { startDate: d, endDate: d, label: "Yesterday" };
       }
+      case "this_week": {
+        const day = today.getDay();
+        const diffToMon = day === 0 ? 6 : day - 1;
+        const mon = new Date(today);
+        mon.setDate(today.getDate() - diffToMon);
+        return { startDate: formatDate(mon), endDate: formatDate(today), label: "This Week" };
+      }
+      case "last_week": {
+        const day = today.getDay();
+        const diffToMon = day === 0 ? 6 : day - 1;
+        const thisMon = new Date(today);
+        thisMon.setDate(today.getDate() - diffToMon);
+        const lastSun = new Date(thisMon);
+        lastSun.setDate(thisMon.getDate() - 1);
+        const lastMon = new Date(lastSun);
+        lastMon.setDate(lastSun.getDate() - 6);
+        return { startDate: formatDate(lastMon), endDate: formatDate(lastSun), label: "Last Week" };
+      }
       case "last_7_days": {
         const d = new Date(today);
         d.setDate(d.getDate() - 7);
@@ -519,9 +538,12 @@ export default function PurchaseDashboardPage() {
     setError(null);
     try {
       const bounds = getDateBounds(rangePreset, customFrom, customTo);
+      const catBounds = getDateBounds(categoryPeriod);
       const res = await fetchPurchaseDashboardData({
         startDate: bounds.startDate,
         endDate: bounds.endDate,
+        categoryStartDate: catBounds.startDate,
+        categoryEndDate: catBounds.endDate,
         trendRange,
         organizationId: selected?.organizationId,
         locationId: selected?.locationId,
@@ -588,7 +610,7 @@ export default function PurchaseDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [getDateBounds, rangePreset, customFrom, customTo, trendRange, selected?.organizationId, selected?.locationId]);
+  }, [getDateBounds, rangePreset, customFrom, customTo, categoryPeriod, trendRange, selected?.organizationId, selected?.locationId]);
 
   useEffect(() => {
     loadData();
@@ -1719,7 +1741,35 @@ export default function PurchaseDashboardPage() {
 
           {/* Category Donut - Connected to Live DB Category Breakdown */}
           <div className="premium-card">
-            <h2 style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a", margin: "0 0 14px 0" }}>Purchase by Category</h2>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "12px" }}>
+              <h2 style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a", margin: 0 }}>Purchase by Category</h2>
+              <select
+                value={categoryPeriod}
+                onChange={(e) => setCategoryPeriod(e.target.value)}
+                aria-label="Select Purchase by Category period"
+                style={{
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  color: "#334155",
+                  backgroundColor: "#f8fafc",
+                  border: "1px solid #e2e8f0",
+                  borderRadius: "6px",
+                  padding: "4px 8px",
+                  cursor: "pointer",
+                  outline: "none"
+                }}
+              >
+                <option value="today">Today</option>
+                <option value="yesterday">Yesterday</option>
+                <option value="this_week">This Week</option>
+                <option value="last_week">Last Week</option>
+                <option value="this_month">This Month</option>
+                <option value="last_month">Last Month</option>
+                <option value="last_3_months">Last 3 Months</option>
+                <option value="last_6_months">Last 6 Months</option>
+                <option value="last_1_year">Last 1 Year</option>
+              </select>
+            </div>
             <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
               {/* Donut Chart */}
               <div style={{
