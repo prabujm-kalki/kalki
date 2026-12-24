@@ -19,10 +19,12 @@ import {
   ExternalLink,
   PackageCheck,
   ClipboardCheck,
-  Zap
+  Zap,
+  Sliders
 } from "lucide-react";
 import { getSessionContext } from "@/domains/session/service";
 import { RoutineAutomationsReportTable } from "@/components/purchasing/RoutineAutomationsReportTable";
+import { CategoryBenchmarkReportClient } from "@/components/purchasing/CategoryBenchmarkReportClient";
 
 export default async function PurchaseReportsPage({
   searchParams,
@@ -661,6 +663,7 @@ export default async function PurchaseReportsPage({
           { key: "pending_bills", label: "Pending Bills", icon: Wallet, color: "#ea580c" },
           { key: "spot_purchases", label: "Spot & Quick Purchases", icon: Zap, color: "#8b5cf6" },
           { key: "routine_automations", label: "Routine Automations", icon: CheckCircle2, color: "#059669" },
+          { key: "benchmarks", label: "Category Benchmarks", icon: Sliders, color: "#dc2626" },
         ].map((tab) => {
           const isActive = filterType === tab.key;
           const TabIcon = tab.icon;
@@ -697,6 +700,16 @@ export default async function PurchaseReportsPage({
         })}
       </div>
 
+      {filterType === "benchmarks" ? (
+        <CategoryBenchmarkReportClient
+          organizationId={organizationId}
+          locationId={locationId}
+          initialFrom={dateFrom || undefined}
+          initialTo={dateTo || undefined}
+          initialBasis={resolvedParams.basis === "PCT_OF_PURCHASE" ? "PCT_OF_PURCHASE" : "PCT_OF_SALES"}
+        />
+      ) : (
+        <>
       {/* Active Filter Notification Bar */}
       {isFiltered && (
         <div style={{
@@ -1318,6 +1331,8 @@ export default async function PurchaseReportsPage({
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

@@ -1704,7 +1704,15 @@ export default function PurchaseDashboardPage() {
           {/* Category Donut - Connected to Live DB Category Breakdown */}
           <div className="premium-card">
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "12px" }}>
-              <h2 style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a", margin: 0 }}>Purchase by Category</h2>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <h2 style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a", margin: 0 }}>Purchase by Category</h2>
+                <Link
+                  href={`/purchasing/reports?type=benchmarks&from=${categoryRangeBounds.startDate}&to=${categoryRangeBounds.endDate}${queryTenant}`}
+                  style={{ fontSize: "11px", fontWeight: 600, color: "#2563eb", textDecoration: "none" }}
+                >
+                  Benchmark Sheet →
+                </Link>
+              </div>
               <select
                 value={categoryPeriod}
                 onChange={(e) => setCategoryPeriod(e.target.value)}

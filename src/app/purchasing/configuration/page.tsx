@@ -11,6 +11,7 @@ import { ItemTypesManager } from "@/components/purchasing/ItemTypesManager";
 import { PurchaseRoutingConfigPanel } from "@/components/purchasing/PurchaseRoutingConfigPanel";
 import { RecentExecutionAuditLog } from "@/components/purchasing/RecentExecutionAuditLog";
 import { EodGateAssignmentPanel } from "@/components/purchasing/EodGateAssignmentPanel";
+import { CategoryBenchmarkConfigPanel } from "@/components/purchasing/CategoryBenchmarkConfigPanel";
 
 export default async function ConfigurationPage({ searchParams }: { searchParams: Promise<{ organizationId?: string; locationId?: string }> }) {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -680,6 +681,20 @@ export default async function ConfigurationPage({ searchParams }: { searchParams
         <PurchaseRoutingConfigPanel
           organizationId={resolvedParams.organizationId || ""}
           locationId={resolvedParams.locationId || ""}
+        />
+      </section>
+
+      {/* Category Purchase Benchmarks */}
+      <section style={{
+        backgroundColor: '#ffffff',
+        borderRadius: '14px',
+        border: '1px solid #e2e8f0',
+        boxShadow: '0 4px 16px -4px rgba(15, 23, 42, 0.06)',
+        padding: '1.5rem',
+      }}>
+        <CategoryBenchmarkConfigPanel
+          organizationId={organizationId}
+          locationId={locationId}
         />
       </section>
 
