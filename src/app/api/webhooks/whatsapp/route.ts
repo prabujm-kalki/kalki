@@ -224,6 +224,15 @@ export async function POST(request: NextRequest) {
             } else if (messageType === "audio") {
               content = "[Audio/Voice Note]";
               mediaUrl = msg.audio?.id || null;
+              extraMetadata.mimeType = msg.audio?.mime_type;
+            } else if (messageType === "video") {
+              content = msg.video?.caption || "[Video]";
+              mediaUrl = msg.video?.id || null;
+              extraMetadata.mimeType = msg.video?.mime_type;
+            } else if (messageType === "sticker") {
+              content = "[Sticker]";
+              mediaUrl = msg.sticker?.id || null;
+              extraMetadata.mimeType = msg.sticker?.mime_type;
             } else {
               content = `[${messageType.toUpperCase()}]`;
               extraMetadata.raw = msg[messageType] || null;

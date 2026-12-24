@@ -21,6 +21,7 @@ interface ChatMessage {
   status: string;
   messageType: string;
   content: string;
+  mediaUrl?: string | null;
   senderNumber: string;
   recipientNumber: string;
   metaMessageId?: string;
@@ -531,17 +532,93 @@ export default function MarketingInboxPage() {
                     }}
                   >
                     {/* Message Bubble Content */}
-                    <div
-                      style={{
-                        fontSize: "0.875rem",
-                        color: "#1e293b",
-                        lineHeight: "1.45",
-                        whiteSpace: "pre-wrap",
-                        wordBreak: "break-word",
-                      }}
-                    >
-                      {msg.content}
-                    </div>
+                    {msg.mediaUrl && selected?.organizationId && (() => {
+                      const mediaSrc = msg.mediaUrl.startsWith("http")
+                        ? msg.mediaUrl
+                        : `/api/settings/whatsapp/media/${encodeURIComponent(msg.mediaUrl)}?organizationId=${encodeURIComponent(selected.organizationId)}`;
+
+                      if (msg.messageType === "image" || msg.messageType === "sticker") {
+                        return (
+                          <img
+                            src={mediaSrc}
+                            alt={msg.content || "WhatsApp media"}
+                            onClick={() => window.open(mediaSrc, "_blank")}
+                            style={{
+                              maxWidth: "100%",
+                              maxHeight: "280px",
+                              borderRadius: "0.5rem",
+                              objectFit: "contain",
+                              cursor: "pointer",
+                              marginBottom: "0.25rem",
+                            }}
+                          />
+                        );
+                      }
+                      if (msg.messageType === "audio") {
+                        return (
+                          <audio
+                            controls
+                            preload="metadata"
+                            src={mediaSrc}
+                            style={{ maxWidth: "260px", height: "36px", marginBottom: "0.2rem" }}
+                          />
+                        );
+                      }
+                      if (msg.messageType === "video") {
+                        return (
+                          <video
+                            controls
+                            preload="metadata"
+                            src={mediaSrc}
+                            style={{
+                              maxWidth: "100%",
+                              maxHeight: "260px",
+                              borderRadius: "0.5rem",
+                              marginBottom: "0.25rem",
+                            }}
+                          />
+                        );
+                      }
+                      if (msg.messageType === "document") {
+                        return (
+                          <a
+                            href={mediaSrc}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              fontSize: "0.825rem",
+                              color: "#1d4ed8",
+                              textDecoration: "underline",
+                              fontWeight: 500,
+                              marginBottom: "0.15rem",
+                            }}
+                          >
+                            📄 {msg.content || "Download Document"}
+                          </a>
+                        );
+                      }
+                      return null;
+                    })()}
+                    {!(
+                      msg.mediaUrl &&
+                      ((msg.messageType === "image" && msg.content === "[Image]") ||
+                        (msg.messageType === "sticker" && msg.content === "[Sticker]") ||
+                        (msg.messageType === "audio" && msg.content === "[Audio/Voice Note]") ||
+                        (msg.messageType === "video" && msg.content === "[Video]") ||
+                        msg.messageType === "document")
+                    ) && (
+                      <div
+                        style={{
+                          fontSize: "0.875rem",
+                          color: "#1e293b",
+                          lineHeight: "1.45",
+                          whiteSpace: "pre-wrap",
+                          wordBreak: "break-word",
+                        }}
+                      >
+                        {msg.content}
+                      </div>
+                    )}
 
                     {/* Metadata & Status */}
                     <div
