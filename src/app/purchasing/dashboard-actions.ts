@@ -322,14 +322,23 @@ export async function fetchPurchaseDashboardData(params?: {
         ...poTenantFilters
       ));
 
-    // 3. Current / Filtered Period Spot Spend (exclude VOIDED)
+    // Procurement-only filter: Purchasing Dashboard tracks raw materials & consumables (excludes Finance expenses & POS menu items)
+    const procurementItemFilter = and(
+      inArray(items.itemType, ["RAW_MATERIAL", "CONSUMABLE"]),
+      sql`COALESCE(${itemCategories.categoryType}, 'PROCUREMENT') = 'PROCUREMENT'`
+    );
+
+    // 3. Current / Filtered Period Spot Spend (exclude VOIDED and non-procurement expenses)
     const currentSpotSpendPromise = db
       .select({ total: sum(spotPurchases.totalAmount) })
       .from(spotPurchases)
+      .innerJoin(items, eq(spotPurchases.itemId, items.id))
+      .leftJoin(itemCategories, eq(items.categoryId, itemCategories.id))
       .where(and(
         ...spotDateFilters,
         ...spotTenantFilters,
-        ne(spotPurchases.auditStatus, "VOIDED")
+        ne(spotPurchases.auditStatus, "VOIDED"),
+        procurementItemFilter
       ));
 
     // 4. Total POs Count (In Filtered Period)
@@ -471,7 +480,8 @@ export async function fetchPurchaseDashboardData(params?: {
       .from(purchaseOrderLines)
       .innerJoin(purchaseOrders, eq(purchaseOrderLines.poId, purchaseOrders.id))
       .innerJoin(items, eq(purchaseOrderLines.itemId, items.id))
-      .where(and(...poTenantFilters))
+      .leftJoin(itemCategories, eq(items.categoryId, itemCategories.id))
+      .where(and(...poTenantFilters, procurementItemFilter))
       .groupBy(purchaseOrderLines.itemId, items.nameEn)
       .orderBy(desc(sql`COALESCE(SUM((${purchaseOrderLines.orderedQuantity}::numeric) * (${purchaseOrderLines.unitRate}::numeric)), 0)`))
       .limit(5);
@@ -530,14 +540,17 @@ export async function fetchPurchaseDashboardData(params?: {
         totalSpend: sql<number>`COALESCE(SUM(${spotPurchases.totalAmount}::numeric), 0)`
       })
       .from(spotPurchases)
+      .innerJoin(items, eq(spotPurchases.itemId, items.id))
+      .leftJoin(itemCategories, eq(items.categoryId, itemCategories.id))
       .where(and(
         ...spotTenantFilters,
         ne(spotPurchases.auditStatus, "VOIDED"),
-        gte(spotPurchases.createdAt, trendStartDate)
+        gte(spotPurchases.createdAt, trendStartDate),
+        procurementItemFilter
       ))
       .groupBy(sql`DATE_TRUNC('month', ${spotPurchases.createdAt} AT TIME ZONE 'Asia/Kolkata')`, sql`TO_CHAR(${spotPurchases.createdAt} AT TIME ZONE 'Asia/Kolkata', 'Mon YY')`);
 
-    // 17. Category Spend Breakdown (POs prorated by actual billed amount + non-voided Spot Purchases)
+    // 17. Category Spend Breakdown (POs prorated by actual billed amount + non-voided procurement Spot Purchases)
     const categoryPOsPromise = db
       .select({
         id: purchaseOrders.id,
@@ -563,7 +576,8 @@ export async function fetchPurchaseDashboardData(params?: {
       .where(and(
         ...poTenantFilters,
         ...catDateFilters,
-        sql`${purchaseOrders.status} NOT IN ('cancelled', 'rejected')`
+        sql`${purchaseOrders.status} NOT IN ('cancelled', 'rejected')`,
+        procurementItemFilter
       ));
 
     const spotCategorySpendPromise = db
@@ -572,12 +586,13 @@ export async function fetchPurchaseDashboardData(params?: {
         totalVal: sql<number>`COALESCE(SUM(${spotPurchases.totalAmount}::numeric), 0)`
       })
       .from(spotPurchases)
-      .leftJoin(items, eq(spotPurchases.itemId, items.id))
+      .innerJoin(items, eq(spotPurchases.itemId, items.id))
       .leftJoin(itemCategories, eq(items.categoryId, itemCategories.id))
       .where(and(
         ...spotTenantFilters,
         ...spotCatDateFilters,
-        ne(spotPurchases.auditStatus, "VOIDED")
+        ne(spotPurchases.auditStatus, "VOIDED"),
+        procurementItemFilter
       ))
       .groupBy(itemCategories.name);
 
@@ -1035,8 +1050,6 @@ export async function fetchPurchaseDashboardData(params?: {
           const share = poSpend * (line.weight / totalWeight);
           categoryTotalsMap.set(line.categoryName, (categoryTotalsMap.get(line.categoryName) || 0) + share);
         }
-      } else {
-        categoryTotalsMap.set("General", (categoryTotalsMap.get("General") || 0) + poSpend);
       }
     }
 
