@@ -340,6 +340,7 @@ async function logOutboundWhatsAppMessage(params: {
   metaMessageId?: string;
   messageType: string;
   content: string;
+  mediaUrl?: string | null;
   senderNumber: string;
   recipientNumber: string;
 }): Promise<void> {
@@ -358,6 +359,7 @@ async function logOutboundWhatsAppMessage(params: {
         status: "SENT",
         messageType: params.messageType,
         content: params.content,
+        ...(params.mediaUrl ? { mediaUrl: params.mediaUrl } : {}),
         senderNumber: params.senderNumber,
         recipientNumber: params.recipientNumber,
       })
@@ -367,16 +369,19 @@ async function logOutboundWhatsAppMessage(params: {
   }
 }
 
+export type WhatsAppMediaType = "image" | "document" | "audio" | "video";
+
 /**
- * Uploads a document buffer (PDF, Excel, etc.) to Meta WhatsApp Cloud API and sends it as a document message.
+ * Uploads a media buffer (image, document, audio, or video) to Meta WhatsApp Cloud API and sends it.
  */
-export async function sendWhatsAppDocument(
+export async function sendWhatsAppMediaMessage(
   mobileNumber: string,
   fileBuffer: Buffer,
   filename: string,
-  caption: string,
-  organizationId?: string,
-  mimeType: string = "application/pdf"
+  mimeType: string,
+  mediaType: WhatsAppMediaType,
+  caption?: string,
+  organizationId?: string
 ): Promise<SendWhatsAppTemplateResponse> {
   const { phoneNumberId, apiToken: token } = await getWhatsAppCredentials(organizationId);
 
@@ -398,17 +403,21 @@ export async function sendWhatsAppDocument(
       return { success: false, error: upload.error, status: upload.status };
     }
 
+    const mediaPayload: Record<string, any> = { id: upload.mediaId };
+    if (mediaType === "document") {
+      mediaPayload.filename = filename;
+    }
+    if (caption && mediaType !== "audio") {
+      mediaPayload.caption = caption;
+    }
+
     const endpoint = `https://graph.facebook.com/v19.0/${phoneNumberId}/messages`;
     const payload = {
       messaging_product: "whatsapp",
       recipient_type: "individual",
       to: recipient,
-      type: "document",
-      document: {
-        id: upload.mediaId,
-        filename,
-        caption,
-      },
+      type: mediaType,
+      [mediaType]: mediaPayload,
     };
 
     const response = await fetch(endpoint, {
@@ -427,11 +436,25 @@ export async function sendWhatsAppDocument(
     }
 
     const messageId = data?.messages?.[0]?.id;
+    const defaultLabel =
+      mediaType === "image"
+        ? "[Image]"
+        : mediaType === "audio"
+        ? "[Audio/Voice Note]"
+        : mediaType === "video"
+        ? "[Video]"
+        : filename;
+    const loggedContent =
+      mediaType === "document" && caption
+        ? `${filename}: ${caption}`
+        : caption || defaultLabel;
+
     await logOutboundWhatsAppMessage({
       organizationId,
       metaMessageId: messageId,
-      messageType: "document",
-      content: `${filename}: ${caption}`,
+      messageType: mediaType,
+      content: loggedContent,
+      mediaUrl: upload.mediaId,
       senderNumber: phoneNumberId,
       recipientNumber: recipient,
     });
@@ -440,6 +463,28 @@ export async function sendWhatsAppDocument(
   } catch (err: any) {
     return { success: false, error: err?.message || "Network error" };
   }
+}
+
+/**
+ * Uploads a document buffer (PDF, Excel, etc.) to Meta WhatsApp Cloud API and sends it as a document message.
+ */
+export async function sendWhatsAppDocument(
+  mobileNumber: string,
+  fileBuffer: Buffer,
+  filename: string,
+  caption: string,
+  organizationId?: string,
+  mimeType: string = "application/pdf"
+): Promise<SendWhatsAppTemplateResponse> {
+  return sendWhatsAppMediaMessage(
+    mobileNumber,
+    fileBuffer,
+    filename,
+    mimeType,
+    "document",
+    caption,
+    organizationId
+  );
 }
 
 /**

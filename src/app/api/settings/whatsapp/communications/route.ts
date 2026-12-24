@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import { whatsappCommunications, customers, vendors } from "@/db/schema";
 import { eq, desc, and, or, sql } from "drizzle-orm";
-import { sendWhatsAppTextMessage, sendWhatsAppTemplate } from "@/lib/whatsapp";
+import {
+  sendWhatsAppTextMessage,
+  sendWhatsAppTemplate,
+  sendWhatsAppMediaMessage,
+  type WhatsAppMediaType,
+} from "@/lib/whatsapp";
 
 /**
  * WhatsApp Communications Real-time Query & Reply API
@@ -80,6 +85,52 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const contentType = req.headers.get("content-type") || "";
+
+    if (contentType.includes("multipart/form-data")) {
+      const form = await req.formData();
+      const organizationId = String(form.get("organizationId") || "").trim();
+      const to = String(form.get("to") || "").trim();
+      const caption = String(form.get("text") || form.get("caption") || "").trim();
+      const file = form.get("file");
+
+      if (!organizationId || !to || !(file instanceof File)) {
+        return NextResponse.json(
+          { error: "organizationId, 'to' recipient number, and 'file' are required." },
+          { status: 400 }
+        );
+      }
+
+      const mimeType = file.type || "application/octet-stream";
+      const mediaType: WhatsAppMediaType = mimeType.startsWith("image/")
+        ? "image"
+        : mimeType.startsWith("audio/")
+        ? "audio"
+        : mimeType.startsWith("video/")
+        ? "video"
+        : "document";
+
+      const buffer = Buffer.from(await file.arrayBuffer());
+      const result = await sendWhatsAppMediaMessage(
+        to,
+        buffer,
+        file.name || "attachment",
+        mimeType,
+        mediaType,
+        caption || undefined,
+        organizationId
+      );
+
+      if (!result.success) {
+        return NextResponse.json({ error: result.error }, { status: 400 });
+      }
+      return NextResponse.json({
+        success: true,
+        messageId: result.messageId,
+        mediaType,
+      });
+    }
+
     const body = await req.json();
     const { organizationId, to, text, templateName, templateParams } = body;
 
@@ -93,7 +144,7 @@ export async function POST(req: NextRequest) {
     } else if (text) {
       result = await sendWhatsAppTextMessage(to, text, organizationId);
     } else {
-      return NextResponse.json({ error: "Either 'text' or 'templateName' must be provided." }, { status: 400 });
+      return NextResponse.json({ error: "Either 'text', 'templateName', or 'file' must be provided." }, { status: 400 });
     }
 
     if (!result.success) {

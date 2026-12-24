@@ -13,6 +13,8 @@ import {
   CheckCheck,
   Check,
   AlertCircle,
+  Paperclip,
+  X,
 } from "lucide-react";
 
 interface ChatMessage {
@@ -48,12 +50,14 @@ export default function MarketingInboxPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedContactKey, setSelectedContactKey] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
   const [sendSuccess, setSendSuccess] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const fetchConversations = async () => {
     if (!selected?.organizationId) return;
@@ -175,9 +179,10 @@ export default function MarketingInboxPage() {
   // Handle Reply Submission
   const handleSendReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeThread || !replyText.trim() || !selected?.organizationId) return;
+    if (!activeThread || (!replyText.trim() && !selectedFile) || !selected?.organizationId) return;
 
     const messageText = replyText.trim();
+    const attachment = selectedFile;
     const destinationPhone = activeThread.contactPhone;
 
     setSending(true);
@@ -189,29 +194,52 @@ export default function MarketingInboxPage() {
       id: `temp-${Date.now()}`,
       direction: "OUTBOUND",
       status: "SENT",
-      messageType: "text",
-      content: messageText,
+      messageType: attachment
+        ? attachment.type.startsWith("image/")
+          ? "image"
+          : attachment.type.startsWith("audio/")
+          ? "audio"
+          : attachment.type.startsWith("video/")
+          ? "video"
+          : "document"
+        : "text",
+      content: messageText || (attachment ? attachment.name : ""),
       senderNumber: "Kalki",
       recipientNumber: destinationPhone,
       createdAt: new Date().toISOString(),
     };
     setConversations((prev) => [optimisticMsg, ...prev]);
     setReplyText("");
+    setSelectedFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
 
     try {
-      const res = await fetch("/api/settings/whatsapp/communications", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          organizationId: selected.organizationId,
-          to: destinationPhone,
-          text: messageText,
-        }),
-      });
+      let res: Response;
+      if (attachment) {
+        const formData = new FormData();
+        formData.append("organizationId", selected.organizationId);
+        formData.append("to", destinationPhone);
+        if (messageText) formData.append("text", messageText);
+        formData.append("file", attachment);
+        res = await fetch("/api/settings/whatsapp/communications", {
+          method: "POST",
+          body: formData,
+        });
+      } else {
+        res = await fetch("/api/settings/whatsapp/communications", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            organizationId: selected.organizationId,
+            to: destinationPhone,
+            text: messageText,
+          }),
+        });
+      }
 
       const json = await res.json();
       if (json.success) {
-        setSendSuccess("Reply sent!");
+        setSendSuccess(attachment ? "Attachment sent!" : "Reply sent!");
         setTimeout(() => setSendSuccess(null), 3000);
         fetchConversations();
       } else {
@@ -698,14 +726,88 @@ export default function MarketingInboxPage() {
                 </div>
               )}
 
+              {selectedFile && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "0.5rem",
+                    padding: "0.4rem 0.7rem",
+                    borderRadius: "0.4rem",
+                    backgroundColor: "#eff6ff",
+                    border: "1px solid #bfdbfe",
+                    fontSize: "0.78rem",
+                    color: "#1e40af",
+                  }}
+                >
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    📎 {selectedFile.name} ({Math.max(1, Math.round(selectedFile.size / 1024))} KB)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedFile(null);
+                      if (fileInputRef.current) fileInputRef.current.value = "";
+                    }}
+                    title="Remove attachment"
+                    style={{
+                      background: "none",
+                      border: "none",
+                      cursor: "pointer",
+                      color: "#64748b",
+                      display: "flex",
+                      alignItems: "center",
+                      padding: 0,
+                    }}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
+
               <div style={{ display: "flex", gap: "0.65rem", alignItems: "center" }}>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,audio/*,video/*"
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    setSelectedFile(file);
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => fileInputRef.current?.click()}
+                  title="Attach image, audio, video, or document"
+                  style={{
+                    padding: "0.65rem 0.75rem",
+                    borderRadius: "0.5rem",
+                    border: "1px solid #cbd5e1",
+                    backgroundColor: "#ffffff",
+                    color: selectedFile ? "#2563eb" : "#475569",
+                    cursor: sending ? "not-allowed" : "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  <Paperclip size={16} />
+                </button>
                 <input
                   ref={inputRef}
                   type="text"
-                  required
+                  required={!selectedFile}
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
-                  placeholder={`Type a reply to ${activeThread.contactName} (+${activeThread.contactPhone.replace(/\D/g, "")})...`}
+                  placeholder={
+                    selectedFile
+                      ? `Add a caption for ${selectedFile.name} (optional)...`
+                      : `Type a reply to ${activeThread.contactName} (+${activeThread.contactPhone.replace(/\D/g, "")})...`
+                  }
                   disabled={sending}
                   style={{
                     flex: 1,
@@ -721,16 +823,18 @@ export default function MarketingInboxPage() {
                 />
                 <button
                   type="submit"
-                  disabled={sending || !replyText.trim()}
+                  disabled={sending || (!replyText.trim() && !selectedFile)}
                   style={{
                     padding: "0.65rem 1.25rem",
                     borderRadius: "0.5rem",
                     border: "none",
-                    backgroundColor: sending || !replyText.trim() ? "#94a3b8" : "#16a34a",
+                    backgroundColor:
+                      sending || (!replyText.trim() && !selectedFile) ? "#94a3b8" : "#16a34a",
                     color: "#ffffff",
                     fontWeight: 600,
                     fontSize: "0.875rem",
-                    cursor: sending || !replyText.trim() ? "not-allowed" : "pointer",
+                    cursor:
+                      sending || (!replyText.trim() && !selectedFile) ? "not-allowed" : "pointer",
                     display: "flex",
                     alignItems: "center",
                     gap: "0.45rem",
