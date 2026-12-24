@@ -15,6 +15,7 @@ import { inventoryPermissions } from "@/lib/authorization-policy";
 import {
   appendLedgerEntry,
   computeBusinessDate,
+  getLatestBalanceForVendorItem,
   isValidUuid,
   resolveEmployeeIdForLocation,
 } from "@/domains/inventory/ledger-core";
@@ -154,21 +155,13 @@ export async function POST(req: NextRequest) {
           .where(eq(vendorItems.id, entry.vendorItemId));
       }
 
-      // Opening stock sets balance cleanly via delta from current balance
-      const [latest] = await tx
-        .select({ balanceAfter: inventoryLedger.balanceAfter })
-        .from(inventoryLedger)
-        .where(
-          and(
-            eq(inventoryLedger.organizationId, p.organizationId),
-            eq(inventoryLedger.locationId, p.locationId),
-            eq(inventoryLedger.vendorItemId, entry.vendorItemId),
-          ),
-        )
-        .orderBy(desc(inventoryLedger.recordedAt), desc(inventoryLedger.id))
-        .limit(1);
-
-      const currentBal = latest ? Number(latest.balanceAfter) : 0;
+      // Opening stock sets balance cleanly via delta from current unified item balance
+      const currentBal = await getLatestBalanceForVendorItem(
+        tx,
+        p.organizationId,
+        p.locationId,
+        entry.vendorItemId,
+      );
       const delta = Number((entry.quantity - currentBal).toFixed(4));
       if (delta === 0 && currentBal > 0) continue;
 

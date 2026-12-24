@@ -1,7 +1,7 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { employees, inventoryLedger, inventoryEventTypes, tmbillConfigs } from "@/db/schema";
+import { employees, inventoryLedger, inventoryEventTypes, tmbillConfigs, vendorItems } from "@/db/schema";
 
 export type InventoryEventType = (typeof inventoryEventTypes)[number];
 
@@ -152,26 +152,128 @@ export async function resolveEmployeeIdForLocation(params: {
 }
 
 /**
- * Fetches latest balance for every vendorItemId at a location in ONE query (no N+1).
+ * Resolves all vendorItemIds at a location that map to the same canonical itemId
+ * so incoming/outgoing movements across multiple vendors share one stock balance.
  */
-export async function getLatestBalancesMap(
+export async function resolveSiblingVendorItemIds(
+  dbOrTx: any,
+  organizationId: string,
+  locationId: string,
+  vendorItemId: string,
+): Promise<{ itemId: string | null; vendorItemIds: string[] }> {
+  const [vi] = await dbOrTx
+    .select({ itemId: vendorItems.itemId })
+    .from(vendorItems)
+    .where(eq(vendorItems.id, vendorItemId))
+    .limit(1);
+
+  const itemId = vi?.itemId ?? null;
+  if (!itemId) {
+    return { itemId: null, vendorItemIds: [vendorItemId] };
+  }
+
+  const siblings = await dbOrTx
+    .select({ id: vendorItems.id })
+    .from(vendorItems)
+    .where(
+      and(
+        eq(vendorItems.organizationId, organizationId),
+        eq(vendorItems.locationId, locationId),
+        eq(vendorItems.itemId, itemId),
+      ),
+    );
+
+  const ids = siblings.map((s: { id: string }) => s.id);
+  if (!ids.includes(vendorItemId)) ids.push(vendorItemId);
+  return { itemId, vendorItemIds: ids };
+}
+
+/**
+ * Fetches the latest unified stock balance for a vendorItemId (shared across all
+ * vendor_items pointing to the same itemId at that location).
+ */
+export async function getLatestBalanceForVendorItem(
+  dbOrTx: any,
+  organizationId: string,
+  locationId: string,
+  vendorItemId: string,
+  forUpdate = false,
+): Promise<number> {
+  const { vendorItemIds } = await resolveSiblingVendorItemIds(
+    dbOrTx,
+    organizationId,
+    locationId,
+    vendorItemId,
+  );
+
+  const baseQuery = dbOrTx
+    .select({ balanceAfter: inventoryLedger.balanceAfter })
+    .from(inventoryLedger)
+    .where(
+      and(
+        eq(inventoryLedger.organizationId, organizationId),
+        eq(inventoryLedger.locationId, locationId),
+        inArray(inventoryLedger.vendorItemId, vendorItemIds),
+      ),
+    )
+    .orderBy(desc(inventoryLedger.recordedAt), desc(inventoryLedger.id))
+    .limit(1);
+
+  const [latest] = forUpdate ? await baseQuery.for("update") : await baseQuery;
+  return latest ? parseFloat(latest.balanceAfter) : 0;
+}
+
+/**
+ * Fetches latest balance keyed by canonical item key (itemId when linked, else vendorItemId).
+ */
+export async function getLatestItemBalancesMap(
   organizationId: string,
   locationId: string,
 ): Promise<Map<string, number>> {
-  const res = await db.execute<{ vendorItemId: string; balanceAfter: string }>(sql`
-    SELECT DISTINCT ON (vendor_item_id)
-      vendor_item_id AS "vendorItemId",
-      balance_after AS "balanceAfter"
-    FROM inventory_ledger
-    WHERE organization_id = ${organizationId}
-      AND location_id = ${locationId}
-    ORDER BY vendor_item_id, recorded_at DESC, id DESC
+  const res = await db.execute<{ itemKey: string; balanceAfter: string }>(sql`
+    SELECT DISTINCT ON (COALESCE(vi.item_id, il.vendor_item_id))
+      COALESCE(vi.item_id, il.vendor_item_id) AS "itemKey",
+      il.balance_after AS "balanceAfter"
+    FROM inventory_ledger il
+    LEFT JOIN vendor_items vi ON vi.id = il.vendor_item_id
+    WHERE il.organization_id = ${organizationId}
+      AND il.location_id = ${locationId}
+    ORDER BY COALESCE(vi.item_id, il.vendor_item_id), il.recorded_at DESC, il.id DESC
   `);
 
   const rows = Array.isArray((res as any).rows) ? (res as any).rows : (res as any);
   const map = new Map<string, number>();
   for (const r of rows ?? []) {
-    map.set(r.vendorItemId, Number(r.balanceAfter) || 0);
+    map.set(r.itemKey, Number(r.balanceAfter) || 0);
+  }
+  return map;
+}
+
+/**
+ * Fetches latest balance for every vendorItemId at a location in ONE query (no N+1),
+ * unified per canonical itemId so multi-vendor items share one stock balance.
+ */
+export async function getLatestBalancesMap(
+  organizationId: string,
+  locationId: string,
+): Promise<Map<string, number>> {
+  const [itemBalances, viRows] = await Promise.all([
+    getLatestItemBalancesMap(organizationId, locationId),
+    db
+      .select({ id: vendorItems.id, itemId: vendorItems.itemId })
+      .from(vendorItems)
+      .where(
+        and(
+          eq(vendorItems.organizationId, organizationId),
+          eq(vendorItems.locationId, locationId),
+        ),
+      ),
+  ]);
+
+  const map = new Map<string, number>();
+  for (const vi of viRows) {
+    const key = vi.itemId ?? vi.id;
+    map.set(vi.id, itemBalances.get(key) ?? 0);
   }
   return map;
 }
@@ -198,21 +300,13 @@ export async function appendLedgerEntry(
     allowNegativeStock?: boolean;
   },
 ) {
-  const [latest] = await tx
-    .select({ balanceAfter: inventoryLedger.balanceAfter })
-    .from(inventoryLedger)
-    .where(
-      and(
-        eq(inventoryLedger.organizationId, params.organizationId),
-        eq(inventoryLedger.locationId, params.locationId),
-        eq(inventoryLedger.vendorItemId, params.vendorItemId),
-      ),
-    )
-    .orderBy(desc(inventoryLedger.recordedAt), desc(inventoryLedger.id))
-    .limit(1)
-    .for("update");
-
-  const currentBalance = latest ? parseFloat(latest.balanceAfter) : 0;
+  const currentBalance = await getLatestBalanceForVendorItem(
+    tx,
+    params.organizationId,
+    params.locationId,
+    params.vendorItemId,
+    true,
+  );
   const newBalance = Number((currentBalance + params.quantityChange).toFixed(4));
 
   if (params.allowNegativeStock === false && newBalance < 0) {

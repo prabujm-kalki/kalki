@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { inventoryLedger, employees, people, vendorItems } from "@/db/schema";
 import { requireAuthenticatedUser, authorizeInventoryOperation } from "@/lib/authorization";
 import { inventoryPermissions } from "@/lib/authorization-policy";
 import { getInventoryDashboard, recordInventoryMovement, InventoryServiceError } from "@/domains/inventory/service";
-import { isValidUuid } from "@/domains/inventory/ledger-core";
+import { isValidUuid, resolveSiblingVendorItemIds } from "@/domains/inventory/ledger-core";
 
 export async function GET(request: Request) {
   try {
@@ -34,6 +34,13 @@ export async function GET(request: Request) {
       });
       if (!allowed) return NextResponse.json({ error: "Access denied" }, { status: 403 });
 
+      const { vendorItemIds } = await resolveSiblingVendorItemIds(
+        db,
+        organizationId,
+        locationId,
+        vendorItemId,
+      );
+
       const history = await db
         .select({
           id: inventoryLedger.id,
@@ -58,7 +65,7 @@ export async function GET(request: Request) {
           and(
             eq(inventoryLedger.organizationId, organizationId),
             eq(inventoryLedger.locationId, locationId),
-            eq(inventoryLedger.vendorItemId, vendorItemId),
+            inArray(inventoryLedger.vendorItemId, vendorItemIds),
           ),
         )
         .orderBy(desc(inventoryLedger.recordedAt), desc(inventoryLedger.id))

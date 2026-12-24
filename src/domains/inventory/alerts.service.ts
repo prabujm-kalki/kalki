@@ -147,29 +147,57 @@ export async function getLowStockAlerts(
       .groupBy(purchaseOrderLines.itemId),
   ]);
 
-  const usageMap = new Map(usageRows.map((u) => [u.vendorItemId, Number(u.totalOut) / 7]));
+  const viToKey = new Map<string, string>();
+  for (const r of rows) {
+    viToKey.set(r.vendorItemId, r.itemId ?? r.vendorItemId);
+  }
+
+  const usageMap = new Map<string, number>();
+  for (const u of usageRows) {
+    const key = viToKey.get(u.vendorItemId) ?? u.vendorItemId;
+    usageMap.set(key, (usageMap.get(key) ?? 0) + Number(u.totalOut) / 7);
+  }
   const openPoMap = new Map(openPoRows.map((p) => [p.itemId, Number(p.openQty)]));
 
-  const enriched: LowStockInput[] = rows.map((r) => {
+  const grouped = new Map<string, LowStockInput & { vendorNames: string[] }>();
+  for (const r of rows) {
+    const key = r.itemId ?? r.vendorItemId;
     const minStock = Number(r.minimumStock || r.baseMinStock || 0);
     const normalQty = Number(r.normalQuantity || r.targetStock || 0);
     const rate = Number(r.lastRate || r.currentPrice || 0);
-    return {
-      vendorItemId: r.vendorItemId,
-      itemId: r.itemId,
-      itemName: r.itemName,
-      vendorId: r.vendorId,
-      vendorName: r.vendorName,
-      unitOfMeasure: r.unitOfMeasure,
-      currentBalance: balancesMap.get(r.vendorItemId) ?? 0,
-      minimumStock: minStock,
-      normalQuantity: normalQty > 0 ? normalQty : null,
-      lastRate: rate > 0 ? rate : null,
-      openPoQty: r.itemId ? (openPoMap.get(r.itemId) ?? 0) : 0,
-      avgDailyUsage: usageMap.get(r.vendorItemId) ?? 0,
-      roundToWhole: Boolean(r.roundToWhole),
-    };
-  });
+
+    const existing = grouped.get(key);
+    if (!existing) {
+      grouped.set(key, {
+        vendorItemId: r.vendorItemId,
+        itemId: r.itemId,
+        itemName: r.itemName,
+        vendorId: r.vendorId,
+        vendorName: r.vendorName,
+        vendorNames: r.vendorName ? [r.vendorName] : [],
+        unitOfMeasure: r.unitOfMeasure,
+        currentBalance: balancesMap.get(r.vendorItemId) ?? 0,
+        minimumStock: minStock,
+        normalQuantity: normalQty > 0 ? normalQty : null,
+        lastRate: rate > 0 ? rate : null,
+        openPoQty: r.itemId ? (openPoMap.get(r.itemId) ?? 0) : 0,
+        avgDailyUsage: usageMap.get(key) ?? 0,
+        roundToWhole: Boolean(r.roundToWhole),
+      });
+    } else {
+      if (r.vendorName && !existing.vendorNames.includes(r.vendorName)) {
+        existing.vendorNames.push(r.vendorName);
+      }
+      if (minStock > existing.minimumStock) existing.minimumStock = minStock;
+      if (normalQty > (existing.normalQuantity ?? 0)) existing.normalQuantity = normalQty;
+      if ((!existing.lastRate || existing.lastRate <= 0) && rate > 0) existing.lastRate = rate;
+    }
+  }
+
+  const enriched: LowStockInput[] = Array.from(grouped.values()).map(({ vendorNames, ...entry }) => ({
+    ...entry,
+    vendorName: vendorNames.join(", "),
+  }));
 
   return computeLowStockAlerts(enriched).sort((a, b) => {
     if (a.severity !== b.severity) return a.severity === "OUT_OF_STOCK" ? -1 : 1;

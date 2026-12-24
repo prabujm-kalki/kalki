@@ -226,7 +226,13 @@ export function InventoryDashboard() {
 
   const vendorOptions = useMemo(() => {
     const list = items?.list ?? [];
-    const unique = Array.from(new Set(list.map((i) => i.vendorName).filter(Boolean))).sort();
+    const unique = Array.from(
+      new Set(
+        list
+          .flatMap((i) => i.vendorName.split(",").map((v) => v.trim()))
+          .filter(Boolean),
+      ),
+    ).sort();
     return [{ label: "All Vendors", value: "ALL" }, ...unique.map((v) => ({ label: v, value: v }))];
   }, [items?.list]);
 
@@ -261,7 +267,12 @@ export function InventoryDashboard() {
     const isLow = min > 0 && item.currentBalance <= min;
     const matchesStatus =
       statusFilter === "ALL" || (statusFilter === "LOW" && isLow) || (statusFilter === "HEALTHY" && !isLow);
-    const matchesVendor = vendorFilter === "ALL" || item.vendorName === vendorFilter;
+    const matchesVendor =
+      vendorFilter === "ALL" ||
+      item.vendorName
+        .split(",")
+        .map((v) => v.trim())
+        .includes(vendorFilter);
     const matchesUnit = unitFilter === "ALL" || item.unitOfMeasure === unitFilter;
     return matchesSearch && matchesStatus && matchesVendor && matchesUnit;
   });

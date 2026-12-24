@@ -139,16 +139,17 @@ export async function buildEodPreview(params: {
           ),
         )
         .orderBy(vendorItems.itemName),
-      // Opening stock = latest balance strictly before businessDate
-      db.execute<{ vendorItemId: string; balanceAfter: string }>(sql`
-        SELECT DISTINCT ON (vendor_item_id)
-          vendor_item_id AS "vendorItemId",
-          balance_after AS "balanceAfter"
-        FROM inventory_ledger
-        WHERE organization_id = ${organizationId}
-          AND location_id = ${locationId}
-          AND COALESCE(business_date, (recorded_at AT TIME ZONE 'Asia/Kolkata')::date) < ${businessDate}::date
-        ORDER BY vendor_item_id, recorded_at DESC, id DESC
+      // Opening stock = latest unified item balance strictly before businessDate
+      db.execute<{ itemKey: string; balanceAfter: string }>(sql`
+        SELECT DISTINCT ON (COALESCE(vi.item_id, il.vendor_item_id))
+          COALESCE(vi.item_id, il.vendor_item_id) AS "itemKey",
+          il.balance_after AS "balanceAfter"
+        FROM inventory_ledger il
+        LEFT JOIN vendor_items vi ON vi.id = il.vendor_item_id
+        WHERE il.organization_id = ${organizationId}
+          AND il.location_id = ${locationId}
+          AND COALESCE(il.business_date, (il.recorded_at AT TIME ZONE 'Asia/Kolkata')::date) < ${businessDate}::date
+        ORDER BY COALESCE(vi.item_id, il.vendor_item_id), il.recorded_at DESC, il.id DESC
       `),
       // Movements on businessDate
       db
@@ -207,7 +208,34 @@ export async function buildEodPreview(params: {
     : (openingRes as any);
   const openingMap = new Map<string, number>();
   for (const r of openingRows ?? []) {
-    openingMap.set(r.vendorItemId, Number(r.balanceAfter) || 0);
+    openingMap.set(r.itemKey, Number(r.balanceAfter) || 0);
+  }
+
+  const viToKey = new Map<string, string>();
+  const dedupedTracked = new Map<string, (typeof trackedRows)[number] & { vendorNames: string[] }>();
+  for (const row of trackedRows) {
+    const key = row.itemId ?? row.vendorItemId;
+    viToKey.set(row.vendorItemId, key);
+    const existing = dedupedTracked.get(key);
+    if (!existing) {
+      dedupedTracked.set(key, {
+        ...row,
+        vendorNames: row.vendorName ? [row.vendorName] : [],
+      });
+    } else {
+      if (row.vendorName && !existing.vendorNames.includes(row.vendorName)) {
+        existing.vendorNames.push(row.vendorName);
+      }
+      if ((!existing.lastRate || Number(existing.lastRate) <= 0) && row.lastRate && Number(row.lastRate) > 0) {
+        existing.lastRate = row.lastRate;
+      }
+      if (Number(row.minimumStock || 0) > Number(existing.minimumStock || 0)) {
+        existing.minimumStock = row.minimumStock;
+      }
+      if (Number(row.normalQuantity || 0) > Number(existing.normalQuantity || 0)) {
+        existing.normalQuantity = row.normalQuantity;
+      }
+    }
   }
 
   const directViSet = new Set(directMapRows.map((d) => d.vendorItemId).filter(Boolean) as string[]);
@@ -218,10 +246,11 @@ export async function buildEodPreview(params: {
     { receipt: number; transferIn: number; transferOut: number; waste: number; saleDeduction: number; openingAdded: number }
   >();
   for (const m of dayLedgerRows) {
-    let agg = aggMap.get(m.vendorItemId);
+    const key = viToKey.get(m.vendorItemId) ?? m.vendorItemId;
+    let agg = aggMap.get(key);
     if (!agg) {
       agg = { receipt: 0, transferIn: 0, transferOut: 0, waste: 0, saleDeduction: 0, openingAdded: 0 };
-      aggMap.set(m.vendorItemId, agg);
+      aggMap.set(key, agg);
     }
     const q = Number(m.quantityChange || 0);
     if (m.eventType === "OPENING" || m.eventType === "OPENING_STOCK") {
@@ -241,9 +270,10 @@ export async function buildEodPreview(params: {
     }
   }
 
-  // Deduplicate by vendorItemId (already unique) and enrich with expected metrics
-  const itemsPreview = trackedRows.map((row) => {
-    const agg = aggMap.get(row.vendorItemId) ?? {
+  // Deduplicate by canonical itemId (or vendorItemId when unlinked) and enrich with expected metrics
+  const itemsPreview = Array.from(dedupedTracked.values()).map((row) => {
+    const key = row.itemId ?? row.vendorItemId;
+    const agg = aggMap.get(key) ?? {
       receipt: 0,
       transferIn: 0,
       transferOut: 0,
@@ -251,7 +281,7 @@ export async function buildEodPreview(params: {
       saleDeduction: 0,
       openingAdded: 0,
     };
-    const openingQty = Number(((openingMap.get(row.vendorItemId) ?? 0) + agg.openingAdded).toFixed(4));
+    const openingQty = Number(((openingMap.get(key) ?? 0) + agg.openingAdded).toFixed(4));
     const expectedQty = Number(
       (
         openingQty +
@@ -274,7 +304,7 @@ export async function buildEodPreview(params: {
       vendorItemId: row.vendorItemId,
       itemId: row.itemId,
       itemName: row.itemName,
-      vendorName: row.vendorName,
+      vendorName: row.vendorNames.join(", "),
       stockMode: isDirect ? ("DIRECT" as const) : ("RAW_MATERIAL" as const),
       unitOfMeasure: row.unitOfMeasure,
       prepUnit: row.prepUnit,

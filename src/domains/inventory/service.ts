@@ -6,7 +6,7 @@ import { vendors, vendorItems, purchaseOrders, purchaseOrderLines, inventoryLedg
 import { authorizeInventoryOperation } from "@/lib/authorization";
 import { inventoryPermissions } from "@/lib/authorization-policy";
 import { processAccountingEvent } from "@/domains/finance/event-engine";
-import { appendLedgerEntry, computeBusinessDate, getLatestBalancesMap, getLocationBusinessDayStartTime, resolveEmployeeIdForLocation } from "./ledger-core";
+import { appendLedgerEntry, computeBusinessDate, getLatestBalanceForVendorItem, getLatestBalancesMap, getLocationBusinessDayStartTime, resolveEmployeeIdForLocation } from "./ledger-core";
 
 type Actor = { id: string } | null;
 
@@ -505,17 +505,7 @@ export async function getInventoryBalance(actor: Actor, scope: z.infer<typeof sc
   }
   await requireScopeAccess(actor, scope, inventoryPermissions.read);
 
-  const [latest] = await db.select({ balanceAfter: inventoryLedger.balanceAfter })
-    .from(inventoryLedger)
-    .where(and(
-      eq(inventoryLedger.organizationId, scope.organizationId),
-      eq(inventoryLedger.locationId, scope.locationId),
-      eq(inventoryLedger.vendorItemId, vendorItemId)
-    ))
-    .orderBy(desc(inventoryLedger.recordedAt))
-    .limit(1);
-
-  return latest ? parseFloat(latest.balanceAfter) : 0;
+  return getLatestBalanceForVendorItem(db, scope.organizationId, scope.locationId, vendorItemId);
 }
 
 const purchaseScheduleSchema = scopeSchema.extend({
@@ -638,18 +628,48 @@ export async function getInventoryDashboard(actor: Actor, scope: z.infer<typeof 
     getLatestBalancesMap(scope.organizationId, scope.locationId),
   ]);
 
-  return activeVendorItems.map((item) => {
+  const grouped = new Map<string, (typeof activeVendorItems)[number] & {
+    vendorNames: string[];
+    currentBalance: number;
+    effectiveRate: number;
+    effectiveMin: number;
+    stockValue: number;
+  }>();
+
+  for (const item of activeVendorItems) {
+    const key = item.itemId ?? item.id;
     const currentBalance = balancesMap.get(item.id) ?? 0;
     const effectiveRate = Number(item.lastRate || item.currentPrice || 0);
     const effectiveMin = Number(item.minimumStock || item.baseMinStock || 0);
-    return {
-      ...item,
-      currentBalance: Number(currentBalance.toFixed(4)),
-      effectiveRate: Number(effectiveRate.toFixed(2)),
-      effectiveMin: Number(effectiveMin.toFixed(4)),
-      stockValue: Number((Math.max(0, currentBalance) * effectiveRate).toFixed(2)),
-    };
-  });
+
+    const existing = grouped.get(key);
+    if (!existing) {
+      grouped.set(key, {
+        ...item,
+        vendorNames: item.vendorName ? [item.vendorName] : [],
+        currentBalance: Number(currentBalance.toFixed(4)),
+        effectiveRate: Number(effectiveRate.toFixed(2)),
+        effectiveMin: Number(effectiveMin.toFixed(4)),
+        stockValue: Number((Math.max(0, currentBalance) * effectiveRate).toFixed(2)),
+      });
+    } else {
+      if (item.vendorName && !existing.vendorNames.includes(item.vendorName)) {
+        existing.vendorNames.push(item.vendorName);
+      }
+      if (existing.effectiveRate <= 0 && effectiveRate > 0) {
+        existing.effectiveRate = Number(effectiveRate.toFixed(2));
+        existing.stockValue = Number((Math.max(0, existing.currentBalance) * existing.effectiveRate).toFixed(2));
+      }
+      if (effectiveMin > existing.effectiveMin) {
+        existing.effectiveMin = Number(effectiveMin.toFixed(4));
+      }
+    }
+  }
+
+  return Array.from(grouped.values()).map(({ vendorNames, ...row }) => ({
+    ...row,
+    vendorName: vendorNames.join(", "),
+  }));
 }
 
 
