@@ -132,7 +132,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { organizationId, to, text, templateName, templateParams } = body;
+    const { organizationId, to, text, templateName, templateParams, templateLanguage } = body;
 
     if (!organizationId || !to) {
       return NextResponse.json({ error: "organizationId and 'to' recipient number are required." }, { status: 400 });
@@ -140,7 +140,7 @@ export async function POST(req: NextRequest) {
 
     let result;
     if (templateName) {
-      result = await sendWhatsAppTemplate(to, templateName, templateParams || [], organizationId);
+      result = await sendWhatsAppTemplate(to, templateName, templateParams || [], organizationId, templateLanguage);
     } else if (text) {
       result = await sendWhatsAppTextMessage(to, text, organizationId);
     } else {

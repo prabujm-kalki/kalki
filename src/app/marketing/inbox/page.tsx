@@ -41,6 +41,42 @@ interface GroupedThread {
   latestMessage: ChatMessage;
   messages: ChatMessage[];
   hasInbound: boolean;
+  lastInboundAt?: string | null;
+}
+
+interface WhatsAppTemplateItem {
+  id: string;
+  name: string;
+  displayName?: string | null;
+  category: string;
+  language: string;
+  status: string;
+  bodyText: string;
+  headerText?: string | null;
+  footerText?: string | null;
+  variableCount: number;
+}
+
+const WINDOW_24H_MS = 24 * 60 * 60 * 1000;
+
+function getTemplateVarCount(tpl: WhatsAppTemplateItem | null): number {
+  if (!tpl) return 0;
+  let maxIdx = tpl.variableCount || 0;
+  const matches = (tpl.bodyText || "").matchAll(/\{\{(\d+)\}\}/g);
+  for (const m of matches) {
+    const idx = Number(m[1]);
+    if (idx > maxIdx) maxIdx = idx;
+  }
+  return maxIdx;
+}
+
+function renderTemplatePreview(tpl: WhatsAppTemplateItem | null, params: string[]): string {
+  if (!tpl) return "";
+  return (tpl.bodyText || "").replace(/\{\{(\d+)\}\}/g, (_, numStr) => {
+    const idx = Number(numStr) - 1;
+    const val = params[idx]?.trim();
+    return val ? val : `{{${numStr}}}`;
+  });
 }
 
 export default function MarketingInboxPage() {
@@ -54,10 +90,36 @@ export default function MarketingInboxPage() {
   const [sending, setSending] = useState(false);
   const [sendSuccess, setSendSuccess] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<WhatsAppTemplateItem[]>([]);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
+  const [templateParams, setTemplateParams] = useState<string[]>([]);
+  const [forceTemplateMode, setForceTemplateMode] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const fetchTemplates = async () => {
+    if (!selected?.organizationId) return;
+    setTemplatesLoading(true);
+    try {
+      const res = await fetch(`/api/marketing/templates?organizationId=${selected.organizationId}`);
+      const json = await res.json();
+      if (json.success && Array.isArray(json.data)) {
+        const approved = json.data.filter((t: WhatsAppTemplateItem) => (t.status || "").toUpperCase() === "APPROVED");
+        setTemplates(approved);
+        if (approved.length > 0 && !selectedTemplateId) {
+          setSelectedTemplateId(approved[0].id);
+        }
+      }
+    } catch (e) {
+      console.error("[Fetch Templates Error]:", e);
+    } finally {
+      setTemplatesLoading(false);
+    }
+  };
 
   const fetchConversations = async () => {
     if (!selected?.organizationId) return;
@@ -66,6 +128,7 @@ export default function MarketingInboxPage() {
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
         setConversations(json.data);
+        setNowMs(Date.now());
       }
     } catch (e) {
       console.error("[Fetch Conversations Error]:", e);
@@ -76,8 +139,13 @@ export default function MarketingInboxPage() {
 
   useEffect(() => {
     fetchConversations();
+    fetchTemplates();
     const interval = setInterval(fetchConversations, 6000); // 6-second live polling
-    return () => clearInterval(interval);
+    const clockInterval = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => {
+      clearInterval(interval);
+      clearInterval(clockInterval);
+    };
   }, [selected?.organizationId]);
 
   // Group raw messages into Contact Conversation Threads
@@ -100,6 +168,7 @@ export default function MarketingInboxPage() {
           latestMessage: msg,
           messages: [msg],
           hasInbound: msg.direction === "INBOUND",
+          lastInboundAt: msg.direction === "INBOUND" ? msg.createdAt : null,
         });
       } else {
         const th = threadMap.get(key)!;
@@ -112,6 +181,9 @@ export default function MarketingInboxPage() {
         }
         if (msg.direction === "INBOUND") {
           th.hasInbound = true;
+          if (!th.lastInboundAt || new Date(msg.createdAt).getTime() > new Date(th.lastInboundAt).getTime()) {
+            th.lastInboundAt = msg.createdAt;
+          }
         }
       }
     }
@@ -156,6 +228,41 @@ export default function MarketingInboxPage() {
     if (!selectedContactKey) return groupedThreads[0] || null;
     return groupedThreads.find((t) => t.contactKey === selectedContactKey) || groupedThreads[0] || null;
   }, [groupedThreads, selectedContactKey]);
+
+  // 24-hour WhatsApp Customer Service Window status for activeThread
+  const windowInfo = useMemo(() => {
+    if (!activeThread?.lastInboundAt) {
+      return { isOpen: false, remainingLabel: null, reason: "No inbound reply received yet" };
+    }
+    const elapsed = nowMs - new Date(activeThread.lastInboundAt).getTime();
+    if (elapsed >= WINDOW_24H_MS) {
+      return { isOpen: false, remainingLabel: null, reason: "Last customer reply was over 24 hours ago" };
+    }
+    const remainingMs = Math.max(0, WINDOW_24H_MS - elapsed);
+    const hrs = Math.floor(remainingMs / (60 * 60 * 1000));
+    const mins = Math.floor((remainingMs % (60 * 60 * 1000)) / (60 * 1000));
+    return {
+      isOpen: true,
+      remainingLabel: `${hrs}h ${mins}m left`,
+      reason: null,
+    };
+  }, [activeThread?.lastInboundAt, nowMs]);
+
+  const selectedTemplate = useMemo(() => {
+    return templates.find((t) => t.id === selectedTemplateId) || templates[0] || null;
+  }, [templates, selectedTemplateId]);
+
+  const templateVarCount = useMemo(() => getTemplateVarCount(selectedTemplate), [selectedTemplate]);
+
+  useEffect(() => {
+    setForceTemplateMode(false);
+    setSendError(null);
+    setSendSuccess(null);
+  }, [selectedContactKey]);
+
+  useEffect(() => {
+    setTemplateParams((prev) => Array.from({ length: templateVarCount }, (_, i) => prev[i] || ""));
+  }, [selectedTemplate?.id, templateVarCount]);
 
   // Scroll to bottom when messages update
   useEffect(() => {
@@ -250,6 +357,65 @@ export default function MarketingInboxPage() {
     } finally {
       setSending(false);
       setTimeout(() => inputRef.current?.focus(), 50);
+    }
+  };
+
+  // Handle Approved Template Submission (when 24h window is closed or user chooses template)
+  const handleSendTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeThread || !selectedTemplate || !selected?.organizationId) return;
+
+    const destinationPhone = activeThread.contactPhone;
+    const paramsToSend = templateParams.slice(0, templateVarCount).map((p) => p.trim());
+    if (templateVarCount > 0 && paramsToSend.some((p) => !p)) {
+      setSendError(`Please fill in all ${templateVarCount} template variable(s).`);
+      return;
+    }
+
+    setSending(true);
+    setSendSuccess(null);
+    setSendError(null);
+
+    const previewText = renderTemplatePreview(selectedTemplate, paramsToSend);
+    const optimisticMsg: ChatMessage = {
+      id: `temp-${Date.now()}`,
+      direction: "OUTBOUND",
+      status: "SENT",
+      messageType: "template",
+      content: `[Template: ${selectedTemplate.name}] ${previewText}`,
+      senderNumber: "Kalki",
+      recipientNumber: destinationPhone,
+      createdAt: new Date().toISOString(),
+    };
+    setConversations((prev) => [optimisticMsg, ...prev]);
+
+    try {
+      const res = await fetch("/api/settings/whatsapp/communications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          organizationId: selected.organizationId,
+          to: destinationPhone,
+          templateName: selectedTemplate.name,
+          templateLanguage: selectedTemplate.language,
+          templateParams: paramsToSend,
+        }),
+      });
+
+      const json = await res.json();
+      if (json.success) {
+        setSendSuccess(`Template "${selectedTemplate.displayName || selectedTemplate.name}" sent!`);
+        setTimeout(() => setSendSuccess(null), 4000);
+        setTemplateParams(Array.from({ length: templateVarCount }, () => ""));
+        setForceTemplateMode(false);
+        fetchConversations();
+      } else {
+        setSendError(json.error || "Failed to send WhatsApp template.");
+      }
+    } catch (err: any) {
+      setSendError(err?.message || "Network exception sending template.");
+    } finally {
+      setSending(false);
     }
   };
 
@@ -516,13 +682,20 @@ export default function MarketingInboxPage() {
                   style={{
                     fontSize: "0.7rem",
                     fontWeight: 600,
-                    padding: "0.2rem 0.5rem",
+                    padding: "0.22rem 0.6rem",
                     borderRadius: "1rem",
-                    backgroundColor: "#dcfce7",
-                    color: "#15803d",
+                    backgroundColor: windowInfo.isOpen ? "#dcfce7" : "#fef3c7",
+                    color: windowInfo.isOpen ? "#15803d" : "#92400e",
+                    border: `1px solid ${windowInfo.isOpen ? "#bbf7d0" : "#fde68a"}`,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.3rem",
                   }}
                 >
-                  WhatsApp Connected
+                  <Clock size={11} />
+                  {windowInfo.isOpen
+                    ? `24h Window Open • Free (${windowInfo.remainingLabel})`
+                    : "24h Window Closed • Template Required"}
                 </span>
               </div>
             </div>
@@ -542,6 +715,14 @@ export default function MarketingInboxPage() {
             >
               {activeThread.messages.map((msg, index) => {
                 const isInbound = msg.direction === "INBOUND";
+                const isFailed = !isInbound && (msg.status || "").toUpperCase() === "FAILED";
+                const deliveryErr = msg.metadata?.delivery_error;
+                const failReason = isFailed
+                  ? deliveryErr?.error_data?.details ||
+                    deliveryErr?.message ||
+                    deliveryErr?.title ||
+                    "Delivery failed (rejected by Meta)"
+                  : null;
 
                 return (
                   <div
@@ -549,8 +730,14 @@ export default function MarketingInboxPage() {
                     style={{
                       alignSelf: isInbound ? "flex-start" : "flex-end",
                       maxWidth: "70%",
-                      backgroundColor: isInbound ? "#f0fdf4" : "#eff6ff",
-                      border: `1px solid ${isInbound ? "#bbf7d0" : "#bfdbfe"}`,
+                      backgroundColor: isInbound
+                        ? "#f0fdf4"
+                        : isFailed
+                        ? "#fef2f2"
+                        : "#eff6ff",
+                      border: `1px solid ${
+                        isInbound ? "#bbf7d0" : isFailed ? "#fecaca" : "#bfdbfe"
+                      }`,
                       borderRadius: isInbound ? "1rem 1rem 1rem 0.25rem" : "1rem 1rem 0.25rem 1rem",
                       padding: "0.75rem 1rem",
                       boxShadow: "0 1px 2px rgba(0,0,0,0.03)",
@@ -667,8 +854,22 @@ export default function MarketingInboxPage() {
                         })}
                       </span>
                       {!isInbound && (
-                        <span>
-                          {msg.status === "READ" ? (
+                        <span
+                          title={failReason || msg.status}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "0.2rem",
+                            color: isFailed ? "#dc2626" : undefined,
+                            fontWeight: isFailed ? 600 : undefined,
+                          }}
+                        >
+                          {isFailed ? (
+                            <>
+                              <AlertCircle size={13} color="#dc2626" />
+                              <span>Failed</span>
+                            </>
+                          ) : msg.status === "READ" ? (
                             <CheckCheck size={13} color="#2563eb" />
                           ) : msg.status === "DELIVERED" ? (
                             <CheckCheck size={13} color="#64748b" />
@@ -678,6 +879,21 @@ export default function MarketingInboxPage() {
                         </span>
                       )}
                     </div>
+                    {failReason && (
+                      <div
+                        style={{
+                          marginTop: "0.2rem",
+                          padding: "0.3rem 0.5rem",
+                          borderRadius: "0.35rem",
+                          backgroundColor: "#fee2e2",
+                          color: "#991b1b",
+                          fontSize: "0.71rem",
+                          lineHeight: 1.35,
+                        }}
+                      >
+                        ⚠ {failReason}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -686,7 +902,7 @@ export default function MarketingInboxPage() {
 
             {/* Pinned Reply Form */}
             <form
-              onSubmit={handleSendReply}
+              onSubmit={!windowInfo.isOpen || forceTemplateMode ? handleSendTemplate : handleSendReply}
               style={{
                 flexShrink: 0,
                 padding: "0.85rem 1.25rem",
@@ -694,9 +910,50 @@ export default function MarketingInboxPage() {
                 backgroundColor: "#f8fafc",
                 display: "flex",
                 flexDirection: "column",
-                gap: "0.4rem",
+                gap: "0.5rem",
               }}
             >
+              {/* 24h Window Status Banner */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "0.5rem",
+                  padding: "0.35rem 0.65rem",
+                  borderRadius: "0.4rem",
+                  backgroundColor: windowInfo.isOpen ? "#f0fdf4" : "#fffbeb",
+                  border: `1px solid ${windowInfo.isOpen ? "#bbf7d0" : "#fde68a"}`,
+                  fontSize: "0.75rem",
+                  color: windowInfo.isOpen ? "#166534" : "#92400e",
+                }}
+              >
+                <span>
+                  {windowInfo.isOpen
+                    ? `✓ 24h customer window open (${windowInfo.remainingLabel}) — free-form replies are free of cost.`
+                    : `⚠ 24h window closed (${windowInfo.reason}). Select an approved template to start or re-open the chat.`}
+                </span>
+                {windowInfo.isOpen && (
+                  <button
+                    type="button"
+                    onClick={() => setForceTemplateMode((v) => !v)}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      color: "#1d4ed8",
+                      fontWeight: 600,
+                      fontSize: "0.74rem",
+                      cursor: "pointer",
+                      padding: 0,
+                      flexShrink: 0,
+                      textDecoration: "underline",
+                    }}
+                  >
+                    {forceTemplateMode ? "Back to Free-form" : "Use Template"}
+                  </button>
+                )}
+              </div>
+
               {sendSuccess && (
                 <div
                   style={{
@@ -726,126 +983,268 @@ export default function MarketingInboxPage() {
                 </div>
               )}
 
-              {selectedFile && (
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "0.5rem",
-                    padding: "0.4rem 0.7rem",
-                    borderRadius: "0.4rem",
-                    backgroundColor: "#eff6ff",
-                    border: "1px solid #bfdbfe",
-                    fontSize: "0.78rem",
-                    color: "#1e40af",
-                  }}
-                >
-                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    📎 {selectedFile.name} ({Math.max(1, Math.round(selectedFile.size / 1024))} KB)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedFile(null);
-                      if (fileInputRef.current) fileInputRef.current.value = "";
-                    }}
-                    title="Remove attachment"
-                    style={{
-                      background: "none",
-                      border: "none",
-                      cursor: "pointer",
-                      color: "#64748b",
-                      display: "flex",
-                      alignItems: "center",
-                      padding: 0,
-                    }}
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              )}
+              {!windowInfo.isOpen || forceTemplateMode ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                  {templatesLoading ? (
+                    <div style={{ fontSize: "0.8rem", color: "#64748b", padding: "0.25rem 0" }}>
+                      Loading approved WhatsApp templates...
+                    </div>
+                  ) : templates.length === 0 ? (
+                    <div
+                      style={{
+                        padding: "0.6rem 0.8rem",
+                        borderRadius: "0.5rem",
+                        backgroundColor: "#ffffff",
+                        border: "1px solid #e2e8f0",
+                        fontSize: "0.8rem",
+                        color: "#475569",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                      }}
+                    >
+                      <span>No approved WhatsApp templates found. Sync or create one in Template Studio.</span>
+                      <a
+                        href="/marketing/templates"
+                        style={{ color: "#2563eb", fontWeight: 600, textDecoration: "underline" }}
+                      >
+                        Open Template Studio
+                      </a>
+                    </div>
+                  ) : (
+                    <>
+                      <div style={{ display: "flex", gap: "0.65rem", alignItems: "center" }}>
+                        <select
+                          value={selectedTemplate?.id || ""}
+                          onChange={(e) => setSelectedTemplateId(e.target.value)}
+                          disabled={sending}
+                          style={{
+                            flex: 1,
+                            padding: "0.55rem 0.75rem",
+                            borderRadius: "0.5rem",
+                            border: "1px solid #cbd5e1",
+                            backgroundColor: "#ffffff",
+                            color: "#0f172a",
+                            fontSize: "0.84rem",
+                            fontWeight: 500,
+                            outline: "none",
+                          }}
+                        >
+                          {templates.map((tpl) => (
+                            <option key={tpl.id} value={tpl.id}>
+                              {tpl.displayName || tpl.name} ({tpl.category} • {tpl.language})
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="submit"
+                          disabled={sending || !selectedTemplate}
+                          style={{
+                            padding: "0.58rem 1.15rem",
+                            borderRadius: "0.5rem",
+                            border: "none",
+                            backgroundColor: sending || !selectedTemplate ? "#94a3b8" : "#2563eb",
+                            color: "#ffffff",
+                            fontWeight: 600,
+                            fontSize: "0.84rem",
+                            cursor: sending || !selectedTemplate ? "not-allowed" : "pointer",
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "0.45rem",
+                            flexShrink: 0,
+                          }}
+                        >
+                          <Send size={14} />
+                          {sending ? "Sending..." : "Send Template"}
+                        </button>
+                      </div>
 
-              <div style={{ display: "flex", gap: "0.65rem", alignItems: "center" }}>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,audio/*,video/*"
-                  style={{ display: "none" }}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0] || null;
-                    setSelectedFile(file);
-                  }}
-                />
-                <button
-                  type="button"
-                  disabled={sending}
-                  onClick={() => fileInputRef.current?.click()}
-                  title="Attach image, audio, video, or document"
-                  style={{
-                    padding: "0.65rem 0.75rem",
-                    borderRadius: "0.5rem",
-                    border: "1px solid #cbd5e1",
-                    backgroundColor: "#ffffff",
-                    color: selectedFile ? "#2563eb" : "#475569",
-                    cursor: sending ? "not-allowed" : "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0,
-                  }}
-                >
-                  <Paperclip size={16} />
-                </button>
-                <input
-                  ref={inputRef}
-                  type="text"
-                  required={!selectedFile}
-                  value={replyText}
-                  onChange={(e) => setReplyText(e.target.value)}
-                  placeholder={
-                    selectedFile
-                      ? `Add a caption for ${selectedFile.name} (optional)...`
-                      : `Type a reply to ${activeThread.contactName} (+${activeThread.contactPhone.replace(/\D/g, "")})...`
-                  }
-                  disabled={sending}
-                  style={{
-                    flex: 1,
-                    padding: "0.65rem 0.95rem",
-                    borderRadius: "0.5rem",
-                    border: "1px solid #cbd5e1",
-                    fontSize: "0.875rem",
-                    outline: "none",
-                    backgroundColor: "#ffffff",
-                    color: "#0f172a",
-                    boxSizing: "border-box",
-                  }}
-                />
-                <button
-                  type="submit"
-                  disabled={sending || (!replyText.trim() && !selectedFile)}
-                  style={{
-                    padding: "0.65rem 1.25rem",
-                    borderRadius: "0.5rem",
-                    border: "none",
-                    backgroundColor:
-                      sending || (!replyText.trim() && !selectedFile) ? "#94a3b8" : "#16a34a",
-                    color: "#ffffff",
-                    fontWeight: 600,
-                    fontSize: "0.875rem",
-                    cursor:
-                      sending || (!replyText.trim() && !selectedFile) ? "not-allowed" : "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.45rem",
-                    flexShrink: 0,
-                    transition: "all 0.15s ease",
-                  }}
-                >
-                  <Send size={15} />
-                  {sending ? "Sending..." : "Reply"}
-                </button>
-              </div>
+                      {templateVarCount > 0 && (
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+                            gap: "0.45rem",
+                          }}
+                        >
+                          {Array.from({ length: templateVarCount }).map((_, idx) => (
+                            <input
+                              key={idx}
+                              type="text"
+                              required
+                              value={templateParams[idx] || ""}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setTemplateParams((prev) => {
+                                  const next = [...prev];
+                                  next[idx] = val;
+                                  return next;
+                                });
+                              }}
+                              placeholder={`Variable {{${idx + 1}}}`}
+                              disabled={sending}
+                              style={{
+                                padding: "0.45rem 0.65rem",
+                                borderRadius: "0.4rem",
+                                border: "1px solid #cbd5e1",
+                                backgroundColor: "#ffffff",
+                                color: "#0f172a",
+                                fontSize: "0.8rem",
+                                outline: "none",
+                              }}
+                            />
+                          ))}
+                        </div>
+                      )}
+
+                      {selectedTemplate && (
+                        <div
+                          style={{
+                            padding: "0.5rem 0.75rem",
+                            borderRadius: "0.45rem",
+                            backgroundColor: "#ffffff",
+                            border: "1px solid #e2e8f0",
+                            fontSize: "0.78rem",
+                            color: "#334155",
+                            whiteSpace: "pre-wrap",
+                            lineHeight: 1.4,
+                            maxHeight: "90px",
+                            overflowY: "auto",
+                          }}
+                        >
+                          <span style={{ fontWeight: 600, color: "#64748b", marginRight: "0.35rem" }}>
+                            Preview:
+                          </span>
+                          {renderTemplatePreview(selectedTemplate, templateParams)}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {selectedFile && (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "0.5rem",
+                        padding: "0.4rem 0.7rem",
+                        borderRadius: "0.4rem",
+                        backgroundColor: "#eff6ff",
+                        border: "1px solid #bfdbfe",
+                        fontSize: "0.78rem",
+                        color: "#1e40af",
+                      }}
+                    >
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        📎 {selectedFile.name} ({Math.max(1, Math.round(selectedFile.size / 1024))} KB)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedFile(null);
+                          if (fileInputRef.current) fileInputRef.current.value = "";
+                        }}
+                        title="Remove attachment"
+                        style={{
+                          background: "none",
+                          border: "none",
+                          cursor: "pointer",
+                          color: "#64748b",
+                          display: "flex",
+                          alignItems: "center",
+                          padding: 0,
+                        }}
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  )}
+
+                  <div style={{ display: "flex", gap: "0.65rem", alignItems: "center" }}>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,audio/*,video/*"
+                      style={{ display: "none" }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0] || null;
+                        setSelectedFile(file);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={sending}
+                      onClick={() => fileInputRef.current?.click()}
+                      title="Attach image, audio, video, or document"
+                      style={{
+                        padding: "0.65rem 0.75rem",
+                        borderRadius: "0.5rem",
+                        border: "1px solid #cbd5e1",
+                        backgroundColor: "#ffffff",
+                        color: selectedFile ? "#2563eb" : "#475569",
+                        cursor: sending ? "not-allowed" : "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Paperclip size={16} />
+                    </button>
+                    <input
+                      ref={inputRef}
+                      type="text"
+                      required={!selectedFile}
+                      value={replyText}
+                      onChange={(e) => setReplyText(e.target.value)}
+                      placeholder={
+                        selectedFile
+                          ? `Add a caption for ${selectedFile.name} (optional)...`
+                          : `Type a reply to ${activeThread.contactName} (+${activeThread.contactPhone.replace(/\D/g, "")})...`
+                      }
+                      disabled={sending}
+                      style={{
+                        flex: 1,
+                        padding: "0.65rem 0.95rem",
+                        borderRadius: "0.5rem",
+                        border: "1px solid #cbd5e1",
+                        fontSize: "0.875rem",
+                        outline: "none",
+                        backgroundColor: "#ffffff",
+                        color: "#0f172a",
+                        boxSizing: "border-box",
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      disabled={sending || (!replyText.trim() && !selectedFile)}
+                      style={{
+                        padding: "0.65rem 1.25rem",
+                        borderRadius: "0.5rem",
+                        border: "none",
+                        backgroundColor:
+                          sending || (!replyText.trim() && !selectedFile) ? "#94a3b8" : "#16a34a",
+                        color: "#ffffff",
+                        fontWeight: 600,
+                        fontSize: "0.875rem",
+                        cursor:
+                          sending || (!replyText.trim() && !selectedFile) ? "not-allowed" : "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.45rem",
+                        flexShrink: 0,
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      <Send size={15} />
+                      {sending ? "Sending..." : "Reply"}
+                    </button>
+                  </div>
+                </>
+              )}
             </form>
           </div>
         ) : (
