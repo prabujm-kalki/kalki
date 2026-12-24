@@ -6,7 +6,8 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { TaskTimelineModal } from "./TaskTimelineModal";
 import { POTimelineModal } from "./POTimelineModal";
-import { openWhatsAppUrl, resolveWhatsappPreferences, buildPoWhatsappMessage } from "@/lib/whatsapp-po";
+import { resolveWhatsappPreferences, buildPoWhatsappMessage } from "@/lib/whatsapp-po";
+import { WhatsAppPreviewModal } from "@/components/ui/WhatsAppPreviewModal";
 
 export interface Activity {
   id: string;
@@ -62,6 +63,15 @@ export function RecentActivityFeed({ activities }: RecentActivityFeedProps) {
   // States for Task Timeline
   const [timelineTaskId, setTimelineTaskId] = useState<string | null>(null);
   const [timelinePoId, setTimelinePoId] = useState<string | null>(null);
+  const [whatsAppModal, setWhatsAppModal] = useState<{
+    poId: string;
+    poNumber: string;
+    totalAmount: number | string | null;
+    vendorName: string;
+    vendorPhone: string;
+    initialMessage: string;
+    dispatchMode: "API_AUTOMATED" | "WEB_LINK_POPUP";
+  } | null>(null);
 
   return (
     <div className="card" style={{ padding: '1rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)', backgroundColor: 'white' }}>
@@ -269,25 +279,6 @@ export function RecentActivityFeed({ activities }: RecentActivityFeedProps) {
                               return;
                             }
 
-                            if (resolvedPolicy.dispatchMode === "API_AUTOMATED") {
-                              try {
-                                const res = await fetch(`/api/purchase-orders/${activity.realId}/send-whatsapp`, {
-                                  method: "POST",
-                                  headers: { "Content-Type": "application/json" },
-                                });
-                                const data = await res.json();
-                                if (data.success) {
-                                  alert(`PO #${activity.id} dispatched successfully via WhatsApp API.`);
-                                  window.location.reload();
-                                } else {
-                                  alert(data.error || "Failed to dispatch via WhatsApp API.");
-                                }
-                              } catch (err: any) {
-                                alert(err?.message || "Failed to dispatch via WhatsApp API.");
-                              }
-                              return;
-                            }
-
                             let fetchedLines: any[] | null = null;
                             try {
                               if (activity.publicToken) {
@@ -304,8 +295,9 @@ export function RecentActivityFeed({ activities }: RecentActivityFeedProps) {
                             }
 
                             const phoneObj = activity.vendorPhone as any;
-                            const phone = phoneObj?.phone?.replace(/\D/g, '') || '';
-                            const { whatsappUrl } = buildPoWhatsappMessage({
+                            const rawPhone = phoneObj?.phone || phoneObj?.whatsapp || phoneObj?.mobile || "";
+                            const phone = rawPhone.replace(/\D/g, '');
+                            const { text } = buildPoWhatsappMessage({
                               poNumber: activity.id,
                               totalAmount: activity.value,
                               publicToken: activity.publicToken,
@@ -314,15 +306,16 @@ export function RecentActivityFeed({ activities }: RecentActivityFeedProps) {
                               poWhatsappPreference: resolvedPolicy.contentFormat,
                               whatsappPoTemplate: activity.whatsappPoTemplate,
                             });
-                            
-                            try {
-                              await fetch(`/api/purchase-orders/${activity.realId}/mark-sent`, { method: "POST" });
-                              openWhatsAppUrl(whatsappUrl);
-                              window.location.reload();
-                            } catch (e) {
-                              console.error(e);
-                              openWhatsAppUrl(whatsappUrl);
-                            }
+
+                            setWhatsAppModal({
+                              poId: activity.realId || activity.id,
+                              poNumber: activity.id,
+                              totalAmount: activity.value,
+                              vendorName: activity.entity || "Vendor",
+                              vendorPhone: rawPhone || phone,
+                              initialMessage: text,
+                              dispatchMode: resolvedPolicy.dispatchMode,
+                            });
                           }}
                           style={{ padding: '0.3rem 0.6rem', backgroundColor: activity.status === 'Sent_to_vendor' ? '#94a3b8' : '#4ade80', color: 'white', border: 'none', borderRadius: '0.25rem', fontSize: '0.65rem', cursor: 'pointer', fontWeight: 'bold' }}
                         >{activity.status === 'Sent_to_vendor' ? 'Sent via WhatsApp' : 'Send via WhatsApp'}
@@ -399,6 +392,19 @@ export function RecentActivityFeed({ activities }: RecentActivityFeedProps) {
           )}
         </tbody>
       </table>
+
+      <WhatsAppPreviewModal
+        isOpen={!!whatsAppModal}
+        onClose={() => setWhatsAppModal(null)}
+        onSent={() => window.location.reload()}
+        poId={whatsAppModal?.poId}
+        poNumber={whatsAppModal?.poNumber || ""}
+        totalAmount={whatsAppModal?.totalAmount}
+        vendorName={whatsAppModal?.vendorName || ""}
+        vendorPhone={whatsAppModal?.vendorPhone || ""}
+        initialMessage={whatsAppModal?.initialMessage || ""}
+        dispatchMode={whatsAppModal?.dispatchMode || "API_AUTOMATED"}
+      />
     </div>
   );
 }

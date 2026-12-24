@@ -117,19 +117,33 @@ export function buildPoWhatsappMessage(params: PoWhatsappParams): {
     text = `Hello, please find Purchase Order #${poNum} for ${amountFormatted}.\n\n${itemsList ? `Items:\n${itemsList}\n\n` : ""}View and download the PDF here: ${publicUrl}`;
   }
 
-  let phoneDigits = (params.vendorPhone || "").replace(/\D/g, "");
-  // Standardize 10-digit Indian mobile numbers by prefixing 91 (WhatsApp wa.me strictly requires country code)
+  const phoneDigits = normalizeWhatsAppPhone(params.vendorPhone || "");
+  const whatsappUrl = buildWhatsAppWebUrl(phoneDigits, text);
+
+  return { text, whatsappUrl, phoneDigits };
+}
+
+/**
+ * Normalizes a phone number string to WhatsApp-compatible digits (defaulting 10-digit Indian numbers to 91).
+ */
+export function normalizeWhatsAppPhone(rawPhone: string): string {
+  let phoneDigits = (rawPhone || "").replace(/\D/g, "");
   if (phoneDigits.length === 10 && /^[6-9]/.test(phoneDigits)) {
     phoneDigits = `91${phoneDigits}`;
   } else if (phoneDigits.length === 11 && phoneDigits.startsWith("0")) {
     phoneDigits = `91${phoneDigits.slice(1)}`;
   }
+  return phoneDigits;
+}
 
-  const whatsappUrl = phoneDigits
+/**
+ * Builds a wa.me deep link for a given phone number and message body.
+ */
+export function buildWhatsAppWebUrl(rawPhone: string, text: string): string {
+  const phoneDigits = normalizeWhatsAppPhone(rawPhone);
+  return phoneDigits
     ? `https://wa.me/${phoneDigits}?text=${encodeURIComponent(text)}`
     : `https://wa.me/?text=${encodeURIComponent(text)}`;
-
-  return { text, whatsappUrl, phoneDigits };
 }
 
 /**

@@ -5,7 +5,8 @@ import Link from "next/link";
 import { Bell, ChevronRight, ChevronDown, Check, X, RefreshCw, AlertCircle, FileCheck, AlertTriangle, MessageCircle, MapPin, Calendar, Clock } from "lucide-react";
 import type { GlobalPendingTaskItem } from "@/app/actions/pending-tasks";
 import { auditSpotPurchase } from "@/app/purchasing/actions";
-import { buildPoWhatsappMessage, formatIndianCurrency, openWhatsAppUrl, resolveWhatsappPreferences } from "@/lib/whatsapp-po";
+import { buildPoWhatsappMessage, formatIndianCurrency, resolveWhatsappPreferences } from "@/lib/whatsapp-po";
+import { WhatsAppPreviewModal } from "@/components/ui/WhatsAppPreviewModal";
 
 // Deterministic palette for different locations to easily differentiate visually
 // Deterministic palette for different locations to easily differentiate visually
@@ -92,7 +93,8 @@ export function ActionRequiredBanner({
     totalAmount: number | string | null;
     vendorName: string;
     vendorPhone: string;
-    whatsappUrl: string;
+    initialMessage: string;
+    dispatchMode: "API_AUTOMATED" | "WEB_LINK_POPUP";
     poId: string;
   } | null>(null);
 
@@ -192,45 +194,27 @@ export function ActionRequiredBanner({
           });
 
           // If master muted or vendor excluded, suppress WhatsApp popups completely
-          if (!resolvedPolicy.isGloballyDisabled && phoneDigits) {
+          if (!resolvedPolicy.isGloballyDisabled && resolvedPolicy.dispatchMode !== "NO_WHATSAPP" && phoneDigits) {
             const poNumber = approvedPo.poNumber || `PO-${approvedPo.id.slice(0, 8).toUpperCase()}`;
+            const { text } = buildPoWhatsappMessage({
+              poNumber,
+              totalAmount: approvedPo.totalAmount,
+              publicToken: approvedPo.publicToken,
+              lines: resData.lines || reviewLines,
+              vendorPhone: phoneDigits,
+              poWhatsappPreference: resolvedPolicy.contentFormat,
+              whatsappPoTemplate: resData.whatsappPoTemplate || null,
+            });
 
-            if (resolvedPolicy.dispatchMode === "API_AUTOMATED") {
-              // Direct Automated API Dispatch in background
-              fetch(`/api/purchase-orders/${approvedPo.id}/send-whatsapp`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-              })
-                .then(r => r.json())
-                .then(apiRes => {
-                  if (apiRes.success) {
-                    console.log(`[WhatsApp Automation] Dispatched PO #${poNumber} via Meta API`);
-                  } else {
-                    console.warn(`[WhatsApp Automation] API dispatch issue:`, apiRes.error);
-                  }
-                })
-                .catch(err => console.error("[WhatsApp Automation] Network error:", err));
-            } else if (resolvedPolicy.dispatchMode === "WEB_LINK_POPUP") {
-              // Interactive modal trigger
-              const { whatsappUrl } = buildPoWhatsappMessage({
-                poNumber,
-                totalAmount: approvedPo.totalAmount,
-                publicToken: approvedPo.publicToken,
-                lines: resData.lines || reviewLines,
-                vendorPhone: phoneDigits,
-                poWhatsappPreference: resolvedPolicy.contentFormat,
-                whatsappPoTemplate: resData.whatsappPoTemplate || null,
-              });
-
-              setWhatsAppModal({
-                poNumber,
-                totalAmount: approvedPo.totalAmount,
-                vendorName: currentVendor?.name || reviewingPo.vendorName || "the vendor",
-                vendorPhone: vendorPhoneRaw || "Vendor",
-                whatsappUrl,
-                poId: approvedPo.id,
-              });
-            }
+            setWhatsAppModal({
+              poNumber,
+              totalAmount: approvedPo.totalAmount,
+              vendorName: currentVendor?.name || reviewingPo.vendorName || "the vendor",
+              vendorPhone: vendorPhoneRaw || phoneDigits,
+              initialMessage: text,
+              dispatchMode: resolvedPolicy.dispatchMode,
+              poId: approvedPo.id,
+            });
           }
         }
       } else {
@@ -243,20 +227,6 @@ export function ActionRequiredBanner({
     } finally {
       setSubmittingApproval(false);
     }
-  };
-
-  const handleConfirmSendWhatsAppModal = async () => {
-    if (!whatsAppModal) return;
-    try {
-      await fetch(`/api/purchase-orders/${whatsAppModal.poId}/mark-sent`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" }
-      });
-    } catch (e) {
-      console.error("Failed to mark as sent", e);
-    }
-    openWhatsAppUrl(whatsAppModal.whatsappUrl);
-    setWhatsAppModal(null);
   };
 
   const escalatedCount = tasks.filter(t => Boolean(t.isEscalated || (t.type === "ROUTINE" && t.priority === "HIGH"))).length;
@@ -747,187 +717,17 @@ export function ActionRequiredBanner({
       )}
 
       {/* Kalki BOS Styled WhatsApp Dispatch Modal */}
-      {whatsAppModal && (
-        <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(15, 23, 42, 0.65)",
-            backdropFilter: "blur(4px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 9999,
-            padding: "20px",
-          }}
-        >
-          <div
-            style={{
-              backgroundColor: "#ffffff",
-              borderRadius: "12px",
-              width: "100%",
-              maxWidth: "480px",
-              boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)",
-              border: "1px solid #e2e8f0",
-              overflow: "hidden",
-            }}
-          >
-            {/* Header */}
-            <div
-              style={{
-                padding: "16px 20px",
-                borderBottom: "1px solid #f1f5f9",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                backgroundColor: "#f8fafc",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                <div
-                  style={{
-                    width: "36px",
-                    height: "36px",
-                    borderRadius: "8px",
-                    backgroundColor: "#dcfce7",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "#16a34a",
-                  }}
-                >
-                  <MessageCircle size={20} />
-                </div>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: "16px", fontWeight: "600", color: "#0f172a" }}>
-                    Send PO via WhatsApp
-                  </h3>
-                  <p style={{ margin: 0, fontSize: "12px", color: "#64748b" }}>
-                    Purchase Order #{whatsAppModal.poNumber} approved
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setWhatsAppModal(null)}
-                style={{
-                  background: "none",
-                  border: "none",
-                  color: "#94a3b8",
-                  cursor: "pointer",
-                  padding: "4px",
-                  display: "flex",
-                  alignItems: "center",
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Content Body */}
-            <div style={{ padding: "20px" }}>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "flex-start",
-                  gap: "10px",
-                  padding: "12px",
-                  backgroundColor: "#f0fdf4",
-                  borderRadius: "8px",
-                  border: "1px solid #bbf7d0",
-                  marginBottom: "16px",
-                }}
-              >
-                <Check size={18} style={{ color: "#16a34a", flexShrink: 0, marginTop: "2px" }} />
-                <div style={{ fontSize: "13px", color: "#166534" }}>
-                  This Purchase Order has been approved and is ready to be dispatched to the supplier.
-                </div>
-              </div>
-
-              <div
-                style={{
-                  backgroundColor: "#f8fafc",
-                  border: "1px solid #e2e8f0",
-                  borderRadius: "8px",
-                  padding: "14px",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "8px",
-                  fontSize: "13px",
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span style={{ color: "#64748b" }}>Supplier:</span>
-                  <strong style={{ color: "#0f172a" }}>{whatsAppModal.vendorName}</strong>
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span style={{ color: "#64748b" }}>Contact:</span>
-                  <span style={{ color: "#0f172a", fontFamily: "monospace" }}>{whatsAppModal.vendorPhone}</span>
-                </div>
-                {whatsAppModal.totalAmount ? (
-                  <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px dashed #e2e8f0", paddingTop: "6px" }}>
-                    <span style={{ color: "#64748b" }}>Total Amount:</span>
-                    <strong style={{ color: "#16a34a" }}>{formatIndianCurrency(whatsAppModal.totalAmount)}</strong>
-                  </div>
-                ) : null}
-              </div>
-            </div>
-
-            {/* Actions Footer */}
-            <div
-              style={{
-                padding: "14px 20px",
-                backgroundColor: "#f8fafc",
-                borderTop: "1px solid #f1f5f9",
-                display: "flex",
-                justifyContent: "flex-end",
-                gap: "10px",
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setWhatsAppModal(null)}
-                style={{
-                  padding: "9px 16px",
-                  borderRadius: "6px",
-                  border: "1px solid #cbd5e1",
-                  backgroundColor: "#ffffff",
-                  color: "#475569",
-                  fontSize: "13px",
-                  fontWeight: "600",
-                  cursor: "pointer",
-                }}
-              >
-                Skip for Now
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmSendWhatsAppModal}
-                style={{
-                  padding: "9px 18px",
-                  borderRadius: "6px",
-                  border: "none",
-                  backgroundColor: "#16a34a",
-                  color: "#ffffff",
-                  fontSize: "13px",
-                  fontWeight: "600",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.05)",
-                }}
-              >
-                <Check size={16} />
-                Send via WhatsApp
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <WhatsAppPreviewModal
+        isOpen={!!whatsAppModal}
+        onClose={() => setWhatsAppModal(null)}
+        poId={whatsAppModal?.poId}
+        poNumber={whatsAppModal?.poNumber || ""}
+        totalAmount={whatsAppModal?.totalAmount}
+        vendorName={whatsAppModal?.vendorName || ""}
+        vendorPhone={whatsAppModal?.vendorPhone || ""}
+        initialMessage={whatsAppModal?.initialMessage || ""}
+        dispatchMode={whatsAppModal?.dispatchMode || "API_AUTOMATED"}
+      />
     </div>
   );
 }

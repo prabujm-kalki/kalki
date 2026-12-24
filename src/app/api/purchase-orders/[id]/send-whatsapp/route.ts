@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { purchaseOrders, vendors, organizations } from "@/db/schema";
+import { purchaseOrders, purchaseOrderLines, items, vendors, organizations } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { eq } from "drizzle-orm";
 import { sendWhatsAppTextMessage } from "@/lib/whatsapp";
@@ -18,6 +18,13 @@ export async function POST(
     }
 
     const { id } = await params;
+
+    let body: { customMessage?: string; customPhone?: string } = {};
+    try {
+      body = await req.json();
+    } catch {
+      // Optional JSON body; ignore if empty
+    }
 
     const [po] = await db
       .select({
@@ -74,7 +81,8 @@ export async function POST(
       (vendor?.contactDetails as any)?.whatsapp ||
       (vendor?.contactDetails as any)?.mobile ||
       "";
-    const phoneDigits = vendorPhoneRaw.replace(/\D/g, "");
+    const customPhoneDigits = (body.customPhone || "").replace(/\D/g, "");
+    const phoneDigits = customPhoneDigits || vendorPhoneRaw.replace(/\D/g, "");
 
     if (!phoneDigits) {
       return NextResponse.json({
@@ -85,17 +93,49 @@ export async function POST(
 
     const poNumber = po.poNumber || `PO-${po.id.slice(0, 8).toUpperCase()}`;
 
-    const { text } = buildPoWhatsappMessage({
+    const rawLines = await db
+      .select({
+        itemName: items.nameEn,
+        orderedQuantity: purchaseOrderLines.orderedQuantity,
+        purchaseUnit: items.purchaseUnit,
+        unit: items.unit,
+      })
+      .from(purchaseOrderLines)
+      .leftJoin(items, eq(purchaseOrderLines.itemId, items.id))
+      .where(eq(purchaseOrderLines.poId, po.id));
+
+    const lines = rawLines.map((l) => ({
+      itemName: l.itemName || "Item",
+      orderedQuantity: l.orderedQuantity,
+      unitOfMeasure: l.purchaseUnit || l.unit || "",
+    }));
+
+    const appOrigin = (
+      process.env.NEXT_PUBLIC_APP_URL ||
+      process.env.BETTER_AUTH_URL ||
+      req.nextUrl.origin ||
+      ""
+    ).replace(/\/$/, "");
+    const publicUrl = po.publicToken && appOrigin ? `${appOrigin}/public/po/${po.publicToken}` : undefined;
+
+    const { text: defaultText } = buildPoWhatsappMessage({
       poNumber,
       totalAmount: po.totalAmount,
       publicToken: po.publicToken,
+      publicUrl,
+      lines,
       vendorPhone: phoneDigits,
       poWhatsappPreference: vendor?.poWhatsappPreference,
       orgWhatsappContentFormat: org?.whatsappContentFormat,
       whatsappPoTemplate: org?.whatsappPoTemplate,
     });
 
-    const sendRes = await sendWhatsAppTextMessage(phoneDigits, text, po.organizationId);
+    const finalText =
+      typeof body.customMessage === "string" && body.customMessage.trim().length > 0
+        ? body.customMessage.trim()
+        : defaultText;
+
+    const sendRes = await sendWhatsAppTextMessage(phoneDigits, finalText, po.organizationId);
 
     if (sendRes.success) {
       await db

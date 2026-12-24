@@ -6,7 +6,8 @@ import { QuickPurchaseModal } from "./QuickPurchaseModal";
 
 import { useSearchParams, useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
-import { openWhatsAppUrl, resolveWhatsappPreferences, buildPoWhatsappMessage } from "@/lib/whatsapp-po";
+import { resolveWhatsappPreferences, buildPoWhatsappMessage } from "@/lib/whatsapp-po";
+import { WhatsAppPreviewModal } from "@/components/ui/WhatsAppPreviewModal";
 
 interface PendingApproval {
   id: string;
@@ -58,6 +59,15 @@ export function DashboardActions({
   const searchParams = useSearchParams();
   const router = useRouter();
   const [loadingId, setLoadingId] = useState<string | null>(null);
+  const [whatsAppModal, setWhatsAppModal] = useState<{
+    poId: string;
+    poNumber: string;
+    totalAmount: number | string | null;
+    vendorName: string;
+    vendorPhone: string;
+    initialMessage: string;
+    dispatchMode: "API_AUTOMATED" | "WEB_LINK_POPUP";
+  } | null>(null);
   const [isQuickPurchaseOpen, setIsQuickPurchaseOpen] = useState(false);
   
   // Review Modal State
@@ -154,34 +164,29 @@ export function DashboardActions({
           });
 
           if (!resolvedPolicy.isGloballyDisabled && resolvedPolicy.dispatchMode !== "NO_WHATSAPP") {
-            if (resolvedPolicy.dispatchMode === "API_AUTOMATED") {
-              fetch(`/api/purchase-orders/${realId}/send-whatsapp`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-              }).catch(e => console.error(e));
-            } else if (resolvedPolicy.dispatchMode === "WEB_LINK_POPUP") {
-              if (window.confirm('Do you want to send the list through WhatsApp?')) {
-                const phoneObj = vendorPhone as any;
-                const phone = phoneObj?.phone?.replace(/\D/g, '') || '';
-                const { whatsappUrl } = buildPoWhatsappMessage({
-                  poNumber: id,
-                  totalAmount: approval.amount,
-                  publicToken: publicToken,
-                  lines: apiLines,
-                  vendorPhone: phone,
-                  poWhatsappPreference: resolvedPolicy.contentFormat,
-                  whatsappPoTemplate: resJson.whatsappPoTemplate || whatsappPoTemplate,
-                });
-                
-                try {
-                  await fetch(`/api/purchase-orders/${realId}/mark-sent`, { method: "POST" });
-                  openWhatsAppUrl(whatsappUrl);
-                } catch (e) {
-                  console.error(e);
-                  openWhatsAppUrl(whatsappUrl);
-                }
-              }
-            }
+            const phoneObj = vendorPhone as any;
+            const rawPhone = phoneObj?.phone || phoneObj?.whatsapp || phoneObj?.mobile || "";
+            const phone = rawPhone.replace(/\D/g, '');
+            const { text } = buildPoWhatsappMessage({
+              poNumber: id,
+              totalAmount: approval.amount,
+              publicToken: publicToken,
+              lines: apiLines,
+              vendorPhone: phone,
+              poWhatsappPreference: resolvedPolicy.contentFormat,
+              whatsappPoTemplate: resJson.whatsappPoTemplate || whatsappPoTemplate,
+            });
+
+            setWhatsAppModal({
+              poId: realId,
+              poNumber: id,
+              totalAmount: approval.amount,
+              vendorName: approval.vendorName || "Vendor",
+              vendorPhone: rawPhone || phone,
+              initialMessage: text,
+              dispatchMode: resolvedPolicy.dispatchMode,
+            });
+            return;
           }
         }
         router.refresh();
@@ -510,6 +515,22 @@ export function DashboardActions({
           )}
         </div>
       </div>
+
+      <WhatsAppPreviewModal
+        isOpen={!!whatsAppModal}
+        onClose={() => {
+          setWhatsAppModal(null);
+          router.refresh();
+        }}
+        onSent={() => router.refresh()}
+        poId={whatsAppModal?.poId}
+        poNumber={whatsAppModal?.poNumber || ""}
+        totalAmount={whatsAppModal?.totalAmount}
+        vendorName={whatsAppModal?.vendorName || ""}
+        vendorPhone={whatsAppModal?.vendorPhone || ""}
+        initialMessage={whatsAppModal?.initialMessage || ""}
+        dispatchMode={whatsAppModal?.dispatchMode || "API_AUTOMATED"}
+      />
     </div>
   );
 }
