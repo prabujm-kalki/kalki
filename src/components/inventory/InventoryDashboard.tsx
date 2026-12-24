@@ -494,24 +494,23 @@ export function InventoryDashboard() {
           >
             <X size={18} />
           </button>
-          <h3 style={{ margin: "0 0 0.25rem 0" }}>Record Movement — {selectedItem.itemName}</h3>
+          <h3 style={{ margin: "0 0 0.25rem 0" }}>Adjust Stock — {selectedItem.itemName}</h3>
           <p style={{ margin: 0, fontSize: "0.82rem", color: "#64748b" }}>
             Current balance: <strong>{selectedItem.currentBalance} {selectedItem.unitOfMeasure}</strong>
+            {" · "}
+            For spoilage/staff meals use{" "}
+            <Link href={`/inventory/wastage${qs}`} style={{ color: "#2563eb", textDecoration: "underline" }}>
+              Stock Movements → Wastage
+            </Link>
+            ; for vendor deliveries use Purchasing GRN.
           </p>
           {submitError && <div style={{ marginTop: "0.6rem" }}><StatusMessage tone="error">{submitError}</StatusMessage></div>}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "0.75rem", marginTop: "0.85rem" }}>
             <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem", fontSize: "0.82rem", fontWeight: 600 }}>
-              Event Type *
-              <select className="kalki-select" name="eventType" required disabled={submitting}>
-                <option value="">Select event…</option>
-                <option value="OPENING_STOCK">Opening Stock (+)</option>
-                <option value="RECEIPT">Stock Receipt (+)</option>
-                <option value="CONSUMPTION">Kitchen Consumption (−)</option>
-                <option value="WASTE">Waste / Spoilage (−)</option>
-                <option value="DAMAGE">Damage / Breakage (−)</option>
-                <option value="EXPIRY">Expiry Write-off (−)</option>
-                <option value="STAFF_MEAL">Staff Meal (−)</option>
+              Adjustment Type *
+              <select className="kalki-select" name="eventType" required disabled={submitting} defaultValue="ADJUSTMENT">
                 <option value="ADJUSTMENT">Manual Adjustment (+/−)</option>
+                <option value="OPENING_STOCK">Opening Stock (+)</option>
               </select>
             </label>
             <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem", fontSize: "0.82rem", fontWeight: 600 }}>
@@ -535,7 +534,7 @@ export function InventoryDashboard() {
           <div style={{ marginTop: "0.9rem", display: "flex", gap: "0.6rem", justifyContent: "flex-end" }}>
             <button type="button" className="kalki-button kalki-button--secondary" onClick={() => setSelectedItem(null)}>Cancel</button>
             <button type="submit" className="kalki-button kalki-button--primary" disabled={submitting}>
-              {submitting ? "Saving…" : "Confirm Movement"}
+              {submitting ? "Saving…" : "Confirm Adjustment"}
             </button>
           </div>
         </form>

@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { purchaseOrders, purchaseOrderLines, vendorItems } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { getSessionContext } from "@/domains/session/service";
+import { calculateDiscount, type DiscountType } from "@/lib/discount";
 import { eq, and } from "drizzle-orm";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -16,6 +17,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const { 
       verifiedLines, 
       cashierBillAmount, 
+      grossBillAmount,
+      discountType,
+      discountValue,
       cashierPaymentMethod, 
       sourceAccountId,
       cashierAttachments, 
@@ -25,6 +29,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!verifiedLines || !Array.isArray(verifiedLines) || !cashierBillAmount || !cashierPaymentMethod) {
       return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
     }
+
+    const dType: DiscountType = discountType === "percent" ? "percent" : "fixed";
+    const hasDiscount = discountValue !== undefined && discountValue !== null && discountValue !== "" && Number(discountValue) > 0;
+    const discountCalc = hasDiscount
+      ? calculateDiscount(grossBillAmount || cashierBillAmount, dType, discountValue)
+      : null;
+
+    if (discountCalc && !discountCalc.isValid) {
+      return NextResponse.json({ error: discountCalc.error || "Invalid discount" }, { status: 400 });
+    }
+
+    const effectiveBillAmount = discountCalc ? discountCalc.netAmount : Number(cashierBillAmount);
 
     const context = await getSessionContext(session.user);
     const userOrgIds = context.scopes.map((s) => s.organizationId);
@@ -68,12 +84,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (sourceAccountId) {
       finalAttachments.push({ type: "SOURCE_ACCOUNT", accountId: sourceAccountId });
     }
+    if (discountCalc && discountCalc.discountAmount > 0) {
+      finalAttachments.push({
+        type: "DISCOUNT",
+        discountType: discountCalc.discountType,
+        discountValue: discountCalc.discountValue,
+        discountAmount: discountCalc.discountAmount,
+        grossBillAmount: discountCalc.grossAmount,
+        netBillAmount: discountCalc.netAmount,
+      });
+    }
 
     // Update PO status to accounts_pending
     await db.update(purchaseOrders)
       .set({
         status: "accounts_pending",
-        cashierBillAmount: Number(cashierBillAmount).toString(),
+        cashierBillAmount: effectiveBillAmount.toString(),
         cashierPaymentMethod,
         cashierAttachments: finalAttachments.length > 0 ? finalAttachments : null,
       })

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { CheckCircle2, Settings, ShieldAlert } from "lucide-react";
+import { Settings, ShieldAlert } from "lucide-react";
 import { useSessionView } from "@/components/AppShell";
 import { StatusMessage } from "@/components/StatusMessage";
 import { apiGet, apiSend } from "@/lib/api";
@@ -23,10 +23,8 @@ type SettingsState = {
 
 type HygieneState = {
   untrackedRawMaterialsCount: number;
-  trackedExpensesCount: number;
   duplicateNamesCount: number;
   untrackedRawMaterials: Array<{ id: string; nameEn: string; unit: string }>;
-  trackedExpenses: Array<{ id: string; nameEn: string; unit: string }>;
   duplicates: Array<{ normName: string; cnt: number; units: string }>;
 };
 
@@ -190,20 +188,6 @@ export function InventorySettingsClient() {
                       </div>
                     ))}
                   </div>
-                </div>
-
-                <div style={{ padding: "0.75rem", border: "1px solid #fecaca", background: "#fef2f2", borderRadius: "8px" }}>
-                  <div style={{ fontWeight: 700, color: "#991b1b" }}>Tracked EXPENSE Items ({hygiene.trackedExpensesCount})</div>
-                  <p style={{ fontSize: "0.74rem", color: "#991b1b", margin: "0.25rem 0 0.5rem 0" }}>
-                    Expenses should never hold physical stock.
-                  </p>
-                  {hygiene.trackedExpensesCount === 0 ? (
-                    <span style={{ fontSize: "0.76rem", color: "#059669", display: "inline-flex", alignItems: "center", gap: "0.25rem" }}><CheckCircle2 size={13} /> Clean</span>
-                  ) : (
-                    <button type="button" className="kalki-button kalki-button--danger" style={{ fontSize: "0.76rem", padding: "0.35rem 0.65rem" }} onClick={() => void handleToggleTracking(hygiene.trackedExpenses.map((x) => x.id), false)}>
-                      Disable Tracking ({hygiene.trackedExpensesCount})
-                    </button>
-                  )}
                 </div>
 
                 <div style={{ padding: "0.75rem", border: "1px solid #e2e8f0", background: "#f8fafc", borderRadius: "8px" }}>

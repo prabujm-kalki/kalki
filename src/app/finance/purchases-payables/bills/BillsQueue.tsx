@@ -139,6 +139,11 @@ export function BillsQueue({ initialPos }: { initialPos: any[] }) {
                    <td style={{ padding: '0.75rem 1rem' }}>{po.vendorName}</td>
                    <td style={{ padding: '0.75rem 1rem', fontWeight: '600', color: isZeroBill ? '#ef4444' : '#10b981' }}>
                      {formatCurrency(po.verifiedBillAmount || po.totalAmount)}
+                     {attachments.discount && Number(attachments.discount.amount) > 0 && (
+                       <span style={{ fontSize: '0.72rem', color: '#475569', display: 'block', fontWeight: 500 }}>
+                         Bill: {formatCurrency(attachments.discount.grossBillAmount)} • Disc: -{formatCurrency(attachments.discount.amount)}
+                       </span>
+                     )}
                      {isZeroBill && <span style={{ fontSize: '0.7rem', color: '#dc2626', display: 'block' }}>(Not Received)</span>}
                    </td>
                    <td style={{ padding: '0.75rem 1rem' }}>

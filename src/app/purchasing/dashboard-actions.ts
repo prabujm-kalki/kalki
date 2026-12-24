@@ -22,7 +22,7 @@ import {
   employeeRoleAssignments,
   taskDefinitions,
 } from "@/db/schema";
-import { eq, sum, count, desc, and, gte, sql, inArray, or, isNotNull } from "drizzle-orm";
+import { eq, ne, sum, count, desc, and, gte, sql, inArray, or, isNotNull } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { getSessionContext } from "@/domains/session/service";
@@ -216,22 +216,43 @@ export async function fetchPurchaseDashboardData(params?: {
       ...empRoles.map((r) => r.roleId)
     ]));
 
+    const parseIstDateBoundary = (dateStr: string, endOfDay: boolean): Date => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+        return new Date(`${dateStr}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}+05:30`);
+      }
+      const d = new Date(dateStr);
+      if (endOfDay) {
+        d.setHours(23, 59, 59, 999);
+      } else {
+        d.setHours(0, 0, 0, 0);
+      }
+      return d;
+    };
+
     const now = new Date();
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const istNowParts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(now).split("-");
+    const istYear = Number(istNowParts[0]);
+    const istMonth = Number(istNowParts[1]); // 1-12
+    const startOfMonth = new Date(`${istYear}-${String(istMonth).padStart(2, "0")}-01T00:00:00.000+05:30`);
+    const prevMonthYear = istMonth === 1 ? istYear - 1 : istYear;
+    const prevMonth = istMonth === 1 ? 12 : istMonth - 1;
+    const startOfLastMonth = new Date(`${prevMonthYear}-${String(prevMonth).padStart(2, "0")}-01T00:00:00.000+05:30`);
     const twoDaysAgo = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000);
 
-    // Parse date filters if provided
+    // Parse date filters if provided (anchored to IST so UTC server timezone does not shift day boundaries)
     let filterStart: Date = startOfMonth;
     let filterEnd: Date | undefined = undefined;
 
     if (params?.startDate) {
-      filterStart = new Date(params.startDate);
-      filterStart.setHours(0, 0, 0, 0);
+      filterStart = parseIstDateBoundary(params.startDate, false);
     }
     if (params?.endDate) {
-      filterEnd = new Date(params.endDate);
-      filterEnd.setHours(23, 59, 59, 999);
+      filterEnd = parseIstDateBoundary(params.endDate, true);
     }
 
     // Tenant conditions
@@ -246,17 +267,18 @@ export async function fetchPurchaseDashboardData(params?: {
     ].filter(Boolean);
 
     // Date range filters for Purchase by Category (defaults to main date filter if not specified)
-    let catDateFilters = poDateFilters;
-    if (params?.categoryStartDate || params?.categoryEndDate) {
-      const catStart = params.categoryStartDate ? new Date(params.categoryStartDate) : filterStart;
-      catStart.setHours(0, 0, 0, 0);
-      const catEnd = params.categoryEndDate ? new Date(params.categoryEndDate) : undefined;
-      if (catEnd) catEnd.setHours(23, 59, 59, 999);
-      catDateFilters = [
-        gte(purchaseOrders.createdAt, catStart),
-        catEnd ? sql`${purchaseOrders.createdAt} <= ${catEnd}` : undefined,
-      ].filter(Boolean);
-    }
+    const catStart = params?.categoryStartDate ? parseIstDateBoundary(params.categoryStartDate, false) : filterStart;
+    const catEnd = params?.categoryEndDate ? parseIstDateBoundary(params.categoryEndDate, true) : filterEnd;
+
+    const catDateFilters = [
+      gte(purchaseOrders.createdAt, catStart),
+      catEnd ? sql`${purchaseOrders.createdAt} <= ${catEnd}` : undefined,
+    ].filter(Boolean);
+
+    const spotCatDateFilters = [
+      gte(spotPurchases.createdAt, catStart),
+      catEnd ? sql`${spotPurchases.createdAt} <= ${catEnd}` : undefined,
+    ].filter(Boolean);
 
     // Date range filters for spot purchases
     const spotDateFilters = [
@@ -300,11 +322,15 @@ export async function fetchPurchaseDashboardData(params?: {
         ...poTenantFilters
       ));
 
-    // 3. Current / Filtered Period Spot Spend
+    // 3. Current / Filtered Period Spot Spend (exclude VOIDED)
     const currentSpotSpendPromise = db
       .select({ total: sum(spotPurchases.totalAmount) })
       .from(spotPurchases)
-      .where(and(...spotDateFilters, ...spotTenantFilters));
+      .where(and(
+        ...spotDateFilters,
+        ...spotTenantFilters,
+        ne(spotPurchases.auditStatus, "VOIDED")
+      ));
 
     // 4. Total POs Count (In Filtered Period)
     const totalOrdersPromise = db
@@ -475,14 +501,15 @@ export async function fetchPurchaseDashboardData(params?: {
       .orderBy(desc(items.baseMinStock))
       .limit(5);
 
-    // 16. Monthly Trend (Real spend aggregation by month)
+    // 16. Monthly Trend (Real spend aggregation by month in IST, including both POs and non-voided Spot Purchases)
     const trendMonthsCount = params?.trendRange === "3M" ? 3 : params?.trendRange === "12M" ? 12 : 6;
-    const trendStartDate = new Date(now.getFullYear(), now.getMonth() - trendMonthsCount + 1, 1);
-    
+    const trendStartDateObj = new Date(istYear, istMonth - 1 - (trendMonthsCount - 1), 1);
+    const trendStartStr = `${trendStartDateObj.getFullYear()}-${String(trendStartDateObj.getMonth() + 1).padStart(2, "0")}-01T00:00:00.000+05:30`;
+    const trendStartDate = new Date(trendStartStr);
+
     const monthlyTrendPromise = db
       .select({
-        monthLabel: sql<string>`TO_CHAR(${purchaseOrders.createdAt}, 'Mon YY')`,
-        monthDate: sql<string>`DATE_TRUNC('month', ${purchaseOrders.createdAt})::text`,
+        monthLabel: sql<string>`TO_CHAR(${purchaseOrders.createdAt} AT TIME ZONE 'Asia/Kolkata', 'Mon YY')`,
         totalSpend: sql<number>`COALESCE(SUM(CASE 
           WHEN ${purchaseOrders.status} IN ('cancelled', 'rejected') THEN 0 
           ELSE COALESCE(${purchaseOrders.cashierBillAmount}::numeric, ${purchaseOrders.totalAmount}::numeric, 0)
@@ -494,14 +521,40 @@ export async function fetchPurchaseDashboardData(params?: {
         sql`${purchaseOrders.status} NOT IN ('cancelled', 'rejected')`,
         gte(purchaseOrders.createdAt, trendStartDate)
       ))
-      .groupBy(sql`DATE_TRUNC('month', ${purchaseOrders.createdAt})`, sql`TO_CHAR(${purchaseOrders.createdAt}, 'Mon YY')`)
-      .orderBy(sql`DATE_TRUNC('month', ${purchaseOrders.createdAt}) ASC`);
+      .groupBy(sql`DATE_TRUNC('month', ${purchaseOrders.createdAt} AT TIME ZONE 'Asia/Kolkata')`, sql`TO_CHAR(${purchaseOrders.createdAt} AT TIME ZONE 'Asia/Kolkata', 'Mon YY')`)
+      .orderBy(sql`DATE_TRUNC('month', ${purchaseOrders.createdAt} AT TIME ZONE 'Asia/Kolkata') ASC`);
 
-    // 17. Category Spend Breakdown
-    const categorySpendPromise = db
+    const monthlySpotTrendPromise = db
       .select({
+        monthLabel: sql<string>`TO_CHAR(${spotPurchases.createdAt} AT TIME ZONE 'Asia/Kolkata', 'Mon YY')`,
+        totalSpend: sql<number>`COALESCE(SUM(${spotPurchases.totalAmount}::numeric), 0)`
+      })
+      .from(spotPurchases)
+      .where(and(
+        ...spotTenantFilters,
+        ne(spotPurchases.auditStatus, "VOIDED"),
+        gte(spotPurchases.createdAt, trendStartDate)
+      ))
+      .groupBy(sql`DATE_TRUNC('month', ${spotPurchases.createdAt} AT TIME ZONE 'Asia/Kolkata')`, sql`TO_CHAR(${spotPurchases.createdAt} AT TIME ZONE 'Asia/Kolkata', 'Mon YY')`);
+
+    // 17. Category Spend Breakdown (POs prorated by actual billed amount + non-voided Spot Purchases)
+    const categoryPOsPromise = db
+      .select({
+        id: purchaseOrders.id,
+        effectiveSpend: sql<number>`COALESCE(${purchaseOrders.cashierBillAmount}::numeric, ${purchaseOrders.totalAmount}::numeric, 0)`
+      })
+      .from(purchaseOrders)
+      .where(and(
+        ...poTenantFilters,
+        ...catDateFilters,
+        sql`${purchaseOrders.status} NOT IN ('cancelled', 'rejected')`
+      ));
+
+    const categoryPOLinesPromise = db
+      .select({
+        poId: purchaseOrderLines.poId,
         categoryName: sql<string>`COALESCE(${itemCategories.name}, 'General')`,
-        totalVal: sql<number>`COALESCE(SUM((${purchaseOrderLines.orderedQuantity}::numeric) * (${purchaseOrderLines.unitRate}::numeric)), 0)`
+        lineWeight: sql<number>`COALESCE((COALESCE(${purchaseOrderLines.receivedQuantity}, ${purchaseOrderLines.orderedQuantity})::numeric) * (${purchaseOrderLines.unitRate}::numeric), 0)`
       })
       .from(purchaseOrderLines)
       .innerJoin(purchaseOrders, eq(purchaseOrderLines.poId, purchaseOrders.id))
@@ -511,9 +564,22 @@ export async function fetchPurchaseDashboardData(params?: {
         ...poTenantFilters,
         ...catDateFilters,
         sql`${purchaseOrders.status} NOT IN ('cancelled', 'rejected')`
+      ));
+
+    const spotCategorySpendPromise = db
+      .select({
+        categoryName: sql<string>`COALESCE(${itemCategories.name}, 'General')`,
+        totalVal: sql<number>`COALESCE(SUM(${spotPurchases.totalAmount}::numeric), 0)`
+      })
+      .from(spotPurchases)
+      .leftJoin(items, eq(spotPurchases.itemId, items.id))
+      .leftJoin(itemCategories, eq(items.categoryId, itemCategories.id))
+      .where(and(
+        ...spotTenantFilters,
+        ...spotCatDateFilters,
+        ne(spotPurchases.auditStatus, "VOIDED")
       ))
-      .groupBy(itemCategories.name)
-      .orderBy(desc(sql`COALESCE(SUM((${purchaseOrderLines.orderedQuantity}::numeric) * (${purchaseOrderLines.unitRate}::numeric)), 0)`));
+      .groupBy(itemCategories.name);
 
     // 18. Pending Tasks (Audits & Approvals)
     const pendingAuditsPromise = db
@@ -652,7 +718,10 @@ export async function fetchPurchaseDashboardData(params?: {
       topItemsRaw,
       lowStockRaw,
       monthlyTrendsRaw,
-      categorySpendRaw,
+      monthlySpotTrendsRaw,
+      categoryPOsRaw,
+      categoryPOLinesRaw,
+      spotCategorySpendRaw,
       pendingAudits,
       allSpotAudits,
       pendingApprovalPOs,
@@ -675,7 +744,10 @@ export async function fetchPurchaseDashboardData(params?: {
       topItemsPromise,
       lowStockPromise,
       monthlyTrendPromise,
-      categorySpendPromise,
+      monthlySpotTrendPromise,
+      categoryPOsPromise,
+      categoryPOLinesPromise,
+      spotCategorySpendPromise,
       pendingAuditsPromise,
       allSpotAuditsPromise,
       pendingApprovalPOsPromise,
@@ -921,18 +993,18 @@ export async function fetchPurchaseDashboardData(params?: {
       minStock: `${item.minStock || 0} ${item.unit || "kg"}`
     }));
 
-    // Map Monthly Trends dynamically according to trendMonthsCount
+    // Map Monthly Trends dynamically according to trendMonthsCount (in IST, combining POs + non-voided Spot Purchases)
     const dynamicMonths: string[] = [];
     for (let i = trendMonthsCount - 1; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const d = new Date(istYear, istMonth - 1 - i, 1);
       dynamicMonths.push(d.toLocaleDateString("en-US", { month: "short", year: "2-digit" })); // e.g. "Oct 26"
     }
 
     const monthlyTrends: MonthlyTrendItem[] = dynamicMonths.map((mLabel) => {
-      // Match with monthLabel or startsWith month name
       const mPrefix = mLabel.split(" ")[0];
-      const match = monthlyTrendsRaw.find(r => r.monthLabel === mLabel || r.monthLabel?.startsWith(mPrefix));
-      const total = match ? Number(match.totalSpend) : 0;
+      const poMatch = monthlyTrendsRaw.find(r => r.monthLabel === mLabel || r.monthLabel?.startsWith(mPrefix));
+      const spotMatch = monthlySpotTrendsRaw.find(r => r.monthLabel === mLabel || r.monthLabel?.startsWith(mPrefix));
+      const total = (poMatch ? Number(poMatch.totalSpend) : 0) + (spotMatch ? Number(spotMatch.totalSpend) : 0);
       // Proportional category segments based on total
       return {
         month: mLabel,
@@ -944,21 +1016,51 @@ export async function fetchPurchaseDashboardData(params?: {
       };
     });
 
-    // Map Category Breakdown
-    const palette = ["#22c55e", "#ef4444", "#f59e0b", "#0284c7", "#6366f1", "#a855f7", "#94a3b8"];
-    const totalCatSpend = categorySpendRaw.reduce((sum, c) => sum + Number(c.totalVal), 0);
-    const effectiveTotal = totalCatSpend > 0 ? totalCatSpend : totalMonthlySpend || 1;
+    // Map Category Breakdown (Prorate PO effective spend across line categories + add non-voided Spot Purchases)
+    const categoryTotalsMap = new Map<string, number>();
+    const poLinesByPoId = new Map<string, { categoryName: string; weight: number }[]>();
+    for (const line of categoryPOLinesRaw) {
+      const arr = poLinesByPoId.get(line.poId) || [];
+      arr.push({ categoryName: line.categoryName, weight: Number(line.lineWeight || 0) });
+      poLinesByPoId.set(line.poId, arr);
+    }
 
-    const categoryBreakdown: CategoryBreakdownItem[] = categorySpendRaw.length > 0
-      ? categorySpendRaw.map((cat, idx) => ({
-          name: cat.categoryName,
-          value: Number(cat.totalVal),
-          percentage: Math.round((Number(cat.totalVal) / effectiveTotal) * 100),
-          color: palette[idx % palette.length]
-        }))
-      : [
-          { name: "Vegetables & Groceries", value: totalMonthlySpend, percentage: 100, color: "#22c55e" }
-        ];
+    for (const po of categoryPOsRaw) {
+      const poSpend = Number(po.effectiveSpend || 0);
+      if (poSpend <= 0) continue;
+      const lines = poLinesByPoId.get(po.id) || [];
+      const totalWeight = lines.reduce((s, l) => s + l.weight, 0);
+      if (totalWeight > 0) {
+        for (const line of lines) {
+          const share = poSpend * (line.weight / totalWeight);
+          categoryTotalsMap.set(line.categoryName, (categoryTotalsMap.get(line.categoryName) || 0) + share);
+        }
+      } else {
+        categoryTotalsMap.set("General", (categoryTotalsMap.get("General") || 0) + poSpend);
+      }
+    }
+
+    for (const spotCat of spotCategorySpendRaw) {
+      const val = Number(spotCat.totalVal || 0);
+      if (val <= 0) continue;
+      categoryTotalsMap.set(spotCat.categoryName, (categoryTotalsMap.get(spotCat.categoryName) || 0) + val);
+    }
+
+    const categorySpendSorted = Array.from(categoryTotalsMap.entries())
+      .map(([categoryName, totalVal]) => ({ categoryName, totalVal: Math.round(totalVal * 100) / 100 }))
+      .filter((c) => c.totalVal > 0)
+      .sort((a, b) => b.totalVal - a.totalVal);
+
+    const palette = ["#22c55e", "#ef4444", "#f59e0b", "#0284c7", "#6366f1", "#a855f7", "#94a3b8", "#ec4899", "#14b8a6"];
+    const totalCatSpend = categorySpendSorted.reduce((sum, c) => sum + c.totalVal, 0);
+    const effectiveTotal = Math.round(totalCatSpend);
+
+    const categoryBreakdown: CategoryBreakdownItem[] = categorySpendSorted.map((cat, idx) => ({
+      name: cat.categoryName,
+      value: Math.round(cat.totalVal),
+      percentage: totalCatSpend > 0 ? Math.round((cat.totalVal / totalCatSpend) * 100) : 0,
+      color: palette[idx % palette.length]
+    }));
 
     // Map Pending Tasks
     const pendingTasks: PendingTaskItem[] = [];

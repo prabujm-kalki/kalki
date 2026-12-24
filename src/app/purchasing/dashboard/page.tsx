@@ -442,10 +442,15 @@ export default function PurchaseDashboardPage() {
     }
   };
 
-  // Helper to compute date bounds based on preset
+  // Helper to compute date bounds based on preset (in local calendar date, not UTC)
   const getDateBounds = useCallback((preset: string, from?: string, to?: string) => {
     const today = new Date();
-    const formatDate = (d: Date) => d.toISOString().split("T")[0];
+    const formatDate = (d: Date) => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    };
 
     switch (preset) {
       case "today": {
@@ -921,7 +926,7 @@ export default function PurchaseDashboardPage() {
   // Compute Conic Gradient from live Category Breakdown
   const conicGradientString = React.useMemo(() => {
     if (!categoryBreakdown || categoryBreakdown.length === 0) {
-      return "conic-gradient(#22c55e 0% 100%)";
+      return "conic-gradient(#e2e8f0 0% 100%)";
     }
     let currentPct = 0;
     const parts = categoryBreakdown.map((cat) => {
@@ -1792,20 +1797,26 @@ export default function PurchaseDashboardPage() {
 
               {/* Dynamic Category Breakdown Table */}
               <div style={{ display: "flex", flexDirection: "column", gap: "6px", width: "100%", fontSize: "11px" }}>
-                {categoryBreakdown.map((cat, i) => (
-                  <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px" }}>
-                    <span style={{ display: "flex", alignItems: "center", gap: "6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      <span style={{ width: "7px", height: "7px", borderRadius: "50%", backgroundColor: cat.color, flexShrink: 0 }} />
-                      <span style={{ color: "#334155" }}>{cat.name}</span>
-                    </span>
-                    <span style={{ display: "inline-flex", gap: "8px", flexShrink: 0 }}>
-                      <span style={{ color: "#94a3b8", width: "26px", textAlign: "right" }}>{cat.percentage}%</span>
-                      <span style={{ fontWeight: 600, color: "#1e293b", minWidth: "55px", textAlign: "right" }}>
-                        {formatCurrency(cat.value)}
-                      </span>
-                    </span>
+                {categoryBreakdown.length === 0 ? (
+                  <div style={{ color: "#64748b", fontSize: "12px", fontWeight: 500 }}>
+                    No purchases in this period
                   </div>
-                ))}
+                ) : (
+                  categoryBreakdown.map((cat, i) => (
+                    <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "4px" }}>
+                      <span style={{ display: "flex", alignItems: "center", gap: "6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        <span style={{ width: "7px", height: "7px", borderRadius: "50%", backgroundColor: cat.color, flexShrink: 0 }} />
+                        <span style={{ color: "#334155" }}>{cat.name}</span>
+                      </span>
+                      <span style={{ display: "inline-flex", gap: "8px", flexShrink: 0 }}>
+                        <span style={{ color: "#94a3b8", width: "26px", textAlign: "right" }}>{cat.percentage}%</span>
+                        <span style={{ fontWeight: 600, color: "#1e293b", minWidth: "55px", textAlign: "right" }}>
+                          {formatCurrency(cat.value)}
+                        </span>
+                      </span>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           </div>

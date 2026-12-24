@@ -3,6 +3,7 @@ import { db } from '@/db';
 import { purchaseOrders, purchaseOrderLines, locationRoleAssignments, organizationRoleAssignments } from '@/db/schema';
 import { eq, and } from 'drizzle-orm';
 import { requireAuthenticatedUser, loadAuthorizationGrants } from "@/lib/authorization";
+import { calculateDiscount, type DiscountType } from "@/lib/discount";
 import fs from 'fs/promises';
 import path from 'path';
 
@@ -49,6 +50,9 @@ export async function POST(
     const formData = await request.formData();
     
     const verifiedBillAmount = formData.get('verifiedBillAmount') as string;
+    const grossBillAmountStr = formData.get('grossBillAmount') as string | null;
+    const discountTypeRaw = (formData.get('discountType') as string | null) || 'fixed';
+    const discountValueStr = formData.get('discountValue') as string | null;
     const paymentMethod = formData.get('paymentMethod') as string;
     const notes = formData.get('notes') as string;
     const linesStr = formData.get('lines') as string;
@@ -57,6 +61,18 @@ export async function POST(
     if (!verifiedBillAmount || !linesStr) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
+
+    const discountType: DiscountType = discountTypeRaw === 'percent' ? 'percent' : 'fixed';
+    const hasDiscount = discountValueStr !== null && discountValueStr !== '' && Number(discountValueStr) > 0;
+    const discountCalc = hasDiscount
+      ? calculateDiscount(grossBillAmountStr || verifiedBillAmount, discountType, discountValueStr)
+      : null;
+
+    if (discountCalc && !discountCalc.isValid) {
+      return NextResponse.json({ error: discountCalc.error || "Invalid discount" }, { status: 400 });
+    }
+
+    const effectiveBillAmount = discountCalc ? discountCalc.netAmount.toString() : verifiedBillAmount;
     
     if (po.status !== 'audited' && !billFile) {
       return NextResponse.json({ error: "Missing bill file" }, { status: 400 });
@@ -119,7 +135,7 @@ export async function POST(
           ).limit(1);
 
           if (limitCheck.length > 0 && limitCheck[0].maxLimit !== null) {
-            if (parseFloat(verifiedBillAmount) > parseFloat(limitCheck[0].maxLimit)) {
+            if (parseFloat(effectiveBillAmount) > parseFloat(limitCheck[0].maxLimit)) {
               // Limit exceeded for this role, must escalate
               requiresEscalation = true;
               const roleInfo = await tx.select().from(businessRoles).where(eq(businessRoles.id, checkingRoleId)).limit(1);
@@ -150,7 +166,7 @@ export async function POST(
           nextStatus = 'audited'; // Escalated bill approval
         } else {
           // Within cashier limit! Auto-process invoice or close if zero amount
-          const billNum = parseFloat(verifiedBillAmount || '0');
+          const billNum = parseFloat(effectiveBillAmount || '0');
           if (billNum <= 0) {
             nextStatus = 'cancelled';
           } else {
@@ -158,7 +174,7 @@ export async function POST(
           }
         }
       } else {
-        const billNum = parseFloat(verifiedBillAmount || '0');
+        const billNum = parseFloat(effectiveBillAmount || '0');
         if (billNum <= 0) {
           nextStatus = 'cancelled';
         } else {
@@ -166,14 +182,34 @@ export async function POST(
         }
       }
 
+      const existingAttachments = (po.cashierAttachments && typeof po.cashierAttachments === 'object' && !Array.isArray(po.cashierAttachments))
+        ? (po.cashierAttachments as Record<string, any>)
+        : {};
+      const nextAttachments: Record<string, any> = {
+        ...existingAttachments,
+        ...(notes ? { notes } : {}),
+        ...(fileUrl ? { fileUrl } : {}),
+        ...(discountCalc && discountCalc.discountAmount > 0
+          ? {
+              discount: {
+                type: discountCalc.discountType,
+                value: discountCalc.discountValue,
+                amount: discountCalc.discountAmount,
+                grossBillAmount: discountCalc.grossAmount,
+                netBillAmount: discountCalc.netAmount,
+              },
+            }
+          : {}),
+      };
+
       // 1. Update purchase order status and cashier fields
       await tx.update(purchaseOrders)
         .set({
           status: nextStatus as any, 
           billReviewRoleId: nextBillReviewRoleId,
-          cashierBillAmount: verifiedBillAmount,
+          cashierBillAmount: effectiveBillAmount,
           cashierPaymentMethod: paymentMethod || po.paymentMethod || 'cash',
-          cashierAttachments: fileUrl ? { notes, fileUrl } : (notes ? { ...(po.cashierAttachments as any || {}), notes } : po.cashierAttachments),
+          cashierAttachments: Object.keys(nextAttachments).length > 0 ? nextAttachments : po.cashierAttachments,
           updatedAt: new Date(),
         })
         .where(eq(purchaseOrders.id, id));
@@ -212,7 +248,7 @@ export async function POST(
 
       // 3. If within limit and auto-completed, record the supplier invoice directly in finance ledger
       if (nextStatus === 'completed') {
-        const billNum = parseFloat(verifiedBillAmount || '0');
+        const billNum = parseFloat(effectiveBillAmount || '0');
         if (billNum > 0) {
           const { employees } = await import('@/db/schema');
           const { recordSupplierInvoice } = await import('@/domains/finance/service');

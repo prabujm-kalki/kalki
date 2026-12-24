@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { X, CheckCircle, FileCheck } from "lucide-react";
+import { calculateDiscount, type DiscountType } from "@/lib/discount";
 
 export function PaymentAuditQueue({ initialPos }: { initialPos: any[] }) {
   const [pos, setPos] = useState(initialPos);
@@ -12,6 +13,8 @@ export function PaymentAuditQueue({ initialPos }: { initialPos: any[] }) {
   
   // States for Auditor override
   const [verifiedBillAmount, setverifiedBillAmount] = useState<string>("");
+  const [discountType, setDiscountType] = useState<DiscountType>("fixed");
+  const [discountValue, setDiscountValue] = useState<string>("");
   const [cashierPaymentMethod, setCashierPaymentMethod] = useState<string>("petty_cash");
   const [auditNotes, setauditNotes] = useState<string>("");
   const [billFile, setBillFile] = useState<File | null>(null);
@@ -29,6 +32,8 @@ export function PaymentAuditQueue({ initialPos }: { initialPos: any[] }) {
     setErrorMsg("");
     setLoadingLines(true);
     setverifiedBillAmount(po.verifiedBillAmount || po.totalAmount || "");
+    setDiscountType("fixed");
+    setDiscountValue("");
     try {
       // Fetch pricing config if available
       try {
@@ -101,11 +106,18 @@ export function PaymentAuditQueue({ initialPos }: { initialPos: any[] }) {
     return acc + (qty * price);
   }, 0);
 
+  const grossBillAmount = verifiedBillAmount !== "" ? Number(verifiedBillAmount) : calculatedTotal;
+  const discountCalc = calculateDiscount(grossBillAmount, discountType, discountValue);
   const difference = (verifiedBillAmount === "" ? 0 : Number(verifiedBillAmount) - calculatedTotal);
 
   const submitAudit = async () => {
     setErrorMsg("");
-    const finalAmount = verifiedBillAmount || calculatedTotal.toString();
+    if (!discountCalc.isValid) {
+      setErrorMsg(discountCalc.error || "Invalid discount value.");
+      return;
+    }
+
+    const finalAmount = discountCalc.netAmount.toString();
     
     if (auditingPo.status !== 'audited' && !billFile) {
       setErrorMsg("It is mandatory to upload the physical bill image/PDF.");
@@ -120,6 +132,10 @@ export function PaymentAuditQueue({ initialPos }: { initialPos: any[] }) {
     try {
       const formData = new FormData();
       formData.append("verifiedBillAmount", finalAmount);
+      formData.append("grossBillAmount", grossBillAmount.toString());
+      formData.append("discountType", discountType);
+      formData.append("discountValue", discountCalc.discountValue.toString());
+      formData.append("discountAmount", discountCalc.discountAmount.toString());
       formData.append("paymentMethod", cashierPaymentMethod);
       formData.append("notes", auditNotes);
       formData.append("lines", JSON.stringify(auditLines));
@@ -344,6 +360,70 @@ export function PaymentAuditQueue({ initialPos }: { initialPos: any[] }) {
                       </div>
                       
                       <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '0.5rem' }}>
+                          <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: '600' }}>
+                            Discount (Optional)
+                          </label>
+                          <div style={{ display: 'inline-flex', border: '1px solid #cbd5e1', borderRadius: '0.25rem', overflow: 'hidden', backgroundColor: '#ffffff' }}>
+                            <button
+                              type="button"
+                              onClick={() => setDiscountType("fixed")}
+                              style={{
+                                padding: '0.15rem 0.5rem',
+                                fontSize: '0.75rem',
+                                fontWeight: '600',
+                                border: 'none',
+                                cursor: 'pointer',
+                                backgroundColor: discountType === "fixed" ? '#2563eb' : 'transparent',
+                                color: discountType === "fixed" ? '#ffffff' : '#475569',
+                              }}
+                            >
+                              ₹ Fixed
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDiscountType("percent")}
+                              style={{
+                                padding: '0.15rem 0.5rem',
+                                fontSize: '0.75rem',
+                                fontWeight: '600',
+                                border: 'none',
+                                borderLeft: '1px solid #cbd5e1',
+                                cursor: 'pointer',
+                                backgroundColor: discountType === "percent" ? '#2563eb' : 'transparent',
+                                color: discountType === "percent" ? '#ffffff' : '#475569',
+                              }}
+                            >
+                              % Percent
+                            </button>
+                          </div>
+                        </div>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={discountValue}
+                          onChange={(e) => setDiscountValue(e.target.value)}
+                          style={{ width: '100%', padding: '0.5rem', border: discountCalc.isValid ? '1px solid #cbd5e1' : '1px solid #ef4444', borderRadius: '0.25rem', fontSize: '1rem', fontWeight: 'bold' }}
+                          placeholder={discountType === "percent" ? "0 %" : "0.00 ₹"}
+                        />
+                        {!discountCalc.isValid ? (
+                          <p style={{ margin: '0.35rem 0 0 0', fontSize: '0.75rem', color: '#ef4444', fontWeight: '600' }}>
+                            {discountCalc.error}
+                          </p>
+                        ) : (
+                          <div style={{ marginTop: '0.4rem', fontSize: '0.78rem', color: '#475569', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <span>
+                              {discountCalc.discountAmount > 0 ? `Disc: -${formatCurrency(discountCalc.discountAmount)}` : 'No discount'}
+                            </span>
+                            <span style={{ fontWeight: '700', color: '#0f766e', fontSize: '0.85rem' }}>
+                              Net: {formatCurrency(discountCalc.netAmount)}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
                         <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: '600', marginBottom: '0.5rem' }}>
                           Payment Method (Cashier)
                         </label>
@@ -404,6 +484,19 @@ export function PaymentAuditQueue({ initialPos }: { initialPos: any[] }) {
                         />
                       </div>
                     </div>
+
+                    {discountCalc.discountAmount > 0 && (
+                      <div style={{ marginTop: '1rem', padding: '0.75rem 1rem', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '0.375rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', fontSize: '0.875rem' }}>
+                        <div style={{ color: '#334155' }}>
+                          Gross Bill: <strong>{formatCurrency(discountCalc.grossAmount)}</strong>
+                          <span style={{ margin: '0 0.5rem', color: '#94a3b8' }}>|</span>
+                          Discount ({discountType === 'percent' ? `${discountCalc.discountValue}%` : 'Fixed'}): <strong style={{ color: '#15803d' }}>-{formatCurrency(discountCalc.discountAmount)}</strong>
+                        </div>
+                        <div style={{ fontSize: '1rem', fontWeight: '700', color: '#0f766e' }}>
+                          Net Payable: {formatCurrency(discountCalc.netAmount)}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </>
               )}

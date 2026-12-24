@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useRouter, useParams, useSearchParams } from "next/navigation";
 import { fetchBankAccounts } from "@/app/finance/banking-actions";
+import { calculateDiscount, type DiscountType } from "@/lib/discount";
 
 export default function CashierVerifyPage() {
   const router = useRouter();
@@ -18,6 +19,8 @@ export default function CashierVerifyPage() {
   const [lines, setLines] = useState<any[]>([]);
   
   const [cashierBillAmount, setCashierBillAmount] = useState("");
+  const [discountType, setDiscountType] = useState<DiscountType>("fixed");
+  const [discountValue, setDiscountValue] = useState("");
   const [cashierPaymentMethod, setCashierPaymentMethod] = useState("CASH");
   const [accountsList, setAccountsList] = useState<any[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState("");
@@ -89,7 +92,8 @@ export default function CashierVerifyPage() {
 
   const selectedAccount = accountsList.find((a: any) => a.id === selectedAccountId);
   const currentAvailableBalance = selectedAccount ? Number(selectedAccount.balance || 0) : null;
-  const numBillAmount = Number(cashierBillAmount || 0);
+  const discountCalc = calculateDiscount(cashierBillAmount || 0, discountType, discountValue);
+  const numBillAmount = discountCalc.netAmount;
 
   const handleRateChange = (index: number, value: string) => {
     const newLines = [...lines];
@@ -106,6 +110,11 @@ export default function CashierVerifyPage() {
 
     if (!cashierBillAmount) {
       setError("Bill amount is required.");
+      return;
+    }
+
+    if (!discountCalc.isValid) {
+      setError(discountCalc.error || "Invalid discount value.");
       return;
     }
 
@@ -142,7 +151,11 @@ export default function CashierVerifyPage() {
             itemId: l.itemId,
             verifiedUnitRate: l.verifiedUnitRate
           })),
-          cashierBillAmount,
+          cashierBillAmount: discountCalc.netAmount.toString(),
+          grossBillAmount: discountCalc.grossAmount.toString(),
+          discountType,
+          discountValue: discountCalc.discountValue,
+          discountAmount: discountCalc.discountAmount,
           cashierPaymentMethod,
           sourceAccountId: cashierPaymentMethod !== "CREDIT" ? selectedAccountId || undefined : undefined,
           cashierAttachments: atts,
@@ -246,6 +259,64 @@ export default function CashierVerifyPage() {
                 style={{ width: "100%", padding: "8px", borderRadius: "4px", border: "1px solid var(--border-color)" }}
                 placeholder="Enter bill amount"
               />
+            </div>
+
+            <div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                <label style={{ fontSize: "14px", fontWeight: 500 }}>Discount (Optional)</label>
+                <div style={{ display: "inline-flex", border: "1px solid var(--border-color)", borderRadius: "4px", overflow: "hidden" }}>
+                  <button
+                    type="button"
+                    onClick={() => setDiscountType("fixed")}
+                    style={{
+                      padding: "2px 8px",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      border: "none",
+                      cursor: "pointer",
+                      backgroundColor: discountType === "fixed" ? "var(--primary-color)" : "transparent",
+                      color: discountType === "fixed" ? "white" : "inherit",
+                    }}
+                  >
+                    ₹ Fixed
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDiscountType("percent")}
+                    style={{
+                      padding: "2px 8px",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      border: "none",
+                      borderLeft: "1px solid var(--border-color)",
+                      cursor: "pointer",
+                      backgroundColor: discountType === "percent" ? "var(--primary-color)" : "transparent",
+                      color: discountType === "percent" ? "white" : "inherit",
+                    }}
+                  >
+                    % Percent
+                  </button>
+                </div>
+              </div>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={discountValue}
+                onChange={(e) => setDiscountValue(e.target.value)}
+                style={{ width: "100%", padding: "8px", borderRadius: "4px", border: discountCalc.isValid ? "1px solid var(--border-color)" : "1px solid #dc2626" }}
+                placeholder={discountType === "percent" ? "Enter discount %" : "Enter discount ₹"}
+              />
+              {!discountCalc.isValid ? (
+                <p style={{ color: "#dc2626", fontSize: "12px", marginTop: "4px" }}>{discountCalc.error}</p>
+              ) : (
+                discountCalc.discountAmount > 0 && (
+                  <div style={{ marginTop: "8px", padding: "8px 10px", backgroundColor: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: "4px", fontSize: "13px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span>Disc: -₹{discountCalc.discountAmount.toFixed(2)}</span>
+                    <strong style={{ color: "#0f766e" }}>Net Payable: ₹{discountCalc.netAmount.toFixed(2)}</strong>
+                  </div>
+                )
+              )}
             </div>
 
             <div>
