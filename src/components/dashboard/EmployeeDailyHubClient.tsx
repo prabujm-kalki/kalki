@@ -217,43 +217,52 @@ export function EmployeeDailyHubClient({
               const isEscalated = (task.status as string) === "ESCALATED";
               const isUpcoming = (task.status as string) === "UPCOMING";
               const isCompleted = task.status === "COMPLETED";
+              const isReceiveTask = task.id.startsWith("po-receive-");
 
-              const cardBg = isOverdue
-                ? "#fff5f5"
-                : isEscalated
-                  ? "#fff7ed"
-                  : isUpcoming
-                    ? "#f8fafc"
-                    : isCompleted
+              const cardBg = isReceiveTask
+                ? "#eff6ff"
+                : isOverdue
+                  ? "#fff5f5"
+                  : isEscalated
+                    ? "#fff7ed"
+                    : isUpcoming
                       ? "#f8fafc"
-                      : "#f0fdf4";
-              const cardBorder = isOverdue
-                ? "#fca5a5"
-                : isEscalated
-                  ? "#fdba74"
-                  : isUpcoming
-                    ? "#cbd5e1"
-                    : isCompleted
-                      ? "#e2e8f0"
-                      : "#86efac";
-              const accentColor = isOverdue
-                ? "#ef4444"
-                : isEscalated
-                  ? "#ea580c"
-                  : isUpcoming
-                    ? "#94a3b8"
-                    : isCompleted
+                      : isCompleted
+                        ? "#f8fafc"
+                        : "#f0fdf4";
+              const cardBorder = isReceiveTask
+                ? "#93c5fd"
+                : isOverdue
+                  ? "#fca5a5"
+                  : isEscalated
+                    ? "#fdba74"
+                    : isUpcoming
+                      ? "#cbd5e1"
+                      : isCompleted
+                        ? "#e2e8f0"
+                        : "#86efac";
+              const accentColor = isReceiveTask
+                ? "#2563eb"
+                : isOverdue
+                  ? "#ef4444"
+                  : isEscalated
+                    ? "#ea580c"
+                    : isUpcoming
+                      ? "#94a3b8"
+                      : isCompleted
+                        ? "#64748b"
+                        : "#16a34a";
+              const subTextColor = isReceiveTask
+                ? "#1e40af"
+                : isOverdue
+                  ? "#dc2626"
+                  : isEscalated
+                    ? "#c2410c"
+                    : isUpcoming
                       ? "#64748b"
-                      : "#16a34a";
-              const subTextColor = isOverdue
-                ? "#dc2626"
-                : isEscalated
-                  ? "#c2410c"
-                  : isUpcoming
-                    ? "#64748b"
-                    : isCompleted
-                      ? "#64748b"
-                      : "#15803d";
+                      : isCompleted
+                        ? "#64748b"
+                        : "#15803d";
 
               return (
                 <div
@@ -318,13 +327,15 @@ export function EmployeeDailyHubClient({
                     <Link
                       href={task.actionUrl || `/tasks${qs}`}
                       style={{
-                        background: isOverdue
-                          ? "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)"
-                          : isEscalated
-                            ? "linear-gradient(135deg, #f97316 0%, #ea580c 100%)"
-                            : isCompleted
-                              ? "#64748b"
-                              : "linear-gradient(135deg, #16a34a 0%, #15803d 100%)",
+                        background: isReceiveTask
+                          ? "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)"
+                          : isOverdue
+                            ? "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)"
+                            : isEscalated
+                              ? "linear-gradient(135deg, #f97316 0%, #ea580c 100%)"
+                              : isCompleted
+                                ? "#64748b"
+                                : "linear-gradient(135deg, #16a34a 0%, #15803d 100%)",
                         color: "#ffffff",
                         padding: "0.45rem 0.9rem",
                         borderRadius: "8px",
@@ -332,9 +343,11 @@ export function EmployeeDailyHubClient({
                         fontWeight: 700,
                         textDecoration: "none",
                         whiteSpace: "nowrap",
-                        boxShadow: isOverdue
-                          ? "0 2px 6px rgba(239, 68, 68, 0.25)"
-                          : "0 2px 6px rgba(22, 163, 74, 0.25)"
+                        boxShadow: isReceiveTask
+                          ? "0 2px 6px rgba(37, 99, 235, 0.25)"
+                          : isOverdue
+                            ? "0 2px 6px rgba(239, 68, 68, 0.25)"
+                            : "0 2px 6px rgba(22, 163, 74, 0.25)"
                       }}
                     >
                       {task.actionLabel || "Start Task"}

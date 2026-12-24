@@ -587,6 +587,8 @@ export async function fetchEmployeePersonalPulse(params?: {
         .select({
           id: purchaseOrders.id,
           poNumber: purchaseOrders.poNumber,
+          vendorId: purchaseOrders.vendorId,
+          locationId: purchaseOrders.locationId,
           vendorName: vendors.name,
         })
         .from(purchaseOrders)
@@ -595,15 +597,55 @@ export async function fetchEmployeePersonalPulse(params?: {
         .orderBy(desc(purchaseOrders.createdAt))
         .limit(15);
 
+      // Look up schedule displayLabel (e.g. "Vegetables", "Chicken") for each vendor+location
+      const receiveVendorIds = Array.from(new Set(pendingReceivePos.map((p) => p.vendorId).filter(Boolean)));
+      const receiveScheduleLabelByVendorLoc = new Map<string, string>();
+      const receiveScheduleLabelByVendor = new Map<string, string>();
+      if (receiveVendorIds.length > 0) {
+        const { purchaseSchedules } = await import("@/db/schema");
+        const schedRows = await db
+          .select({
+            vendorId: purchaseSchedules.vendorId,
+            locationId: purchaseSchedules.locationId,
+            displayLabel: purchaseSchedules.displayLabel,
+          })
+          .from(purchaseSchedules)
+          .where(
+            and(
+              eq(purchaseSchedules.organizationId, organizationId),
+              eq(purchaseSchedules.isActive, true),
+              inArray(purchaseSchedules.vendorId, receiveVendorIds)
+            )
+          );
+        for (const s of schedRows) {
+          const lbl = s.displayLabel?.trim();
+          if (!lbl) continue;
+          if (s.locationId) {
+            receiveScheduleLabelByVendorLoc.set(`${s.vendorId}__${s.locationId}`, lbl);
+          }
+          if (!receiveScheduleLabelByVendor.has(s.vendorId)) {
+            receiveScheduleLabelByVendor.set(s.vendorId, lbl);
+          }
+        }
+      }
+
       const tenantQs = `organizationId=${organizationId}${locationId ? `&locationId=${locationId}` : ""}`;
       for (const po of pendingReceivePos) {
+        const displayLabel =
+          (po.locationId && receiveScheduleLabelByVendorLoc.get(`${po.vendorId}__${po.locationId}`)) ||
+          receiveScheduleLabelByVendor.get(po.vendorId) ||
+          po.vendorName ||
+          po.poNumber ||
+          po.id.slice(0, 8).toUpperCase();
+        const poRef = po.poNumber || po.id.slice(0, 8).toUpperCase();
+
         assignedTasks.push({
           id: `po-receive-${po.id}`,
-          title: `Receive: ${po.poNumber || po.id.slice(0, 8).toUpperCase()}${po.vendorName ? ` (${po.vendorName})` : ""}`,
+          title: `Receive: ${displayLabel}`,
           priority: "HIGH",
           status: "PENDING",
           dueAt: null,
-          dueText: "Receive Stage",
+          dueText: `${poRef} • Receive Stage`,
           actionUrl: `/purchasing/receive/${po.id}?${tenantQs}&from=dashboard`,
           actionLabel: "Receive",
         });
