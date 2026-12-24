@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
-import { itemSubcategories, itemCategories } from "@/db/schema";
+import { itemSubcategories, itemCategories, items } from "@/db/schema";
 import { requireAuthenticatedUser, loadAuthorizationGrants } from "@/lib/authorization";
 import { eq, and, ilike } from "drizzle-orm";
-import { headers } from "next/headers";
 
 export async function GET(req: NextRequest) {
   try {
@@ -90,6 +89,39 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(newSubcategory);
   } catch (error: any) {
     console.error("POST /api/item-subcategories error:", error);
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const actor = await requireAuthenticatedUser(req);
+    if (!actor) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    const { searchParams } = new URL(req.url);
+    const id = searchParams.get("id");
+
+    if (!id) {
+      return NextResponse.json({ error: "id is required" }, { status: 400 });
+    }
+
+    const mappedItems = await db
+      .select({ id: items.id })
+      .from(items)
+      .where(eq(items.subcategoryId, id))
+      .limit(1);
+
+    if (mappedItems.length > 0) {
+      return NextResponse.json(
+        { error: "Cannot delete subcategory: it has items mapped to it." },
+        { status: 409 }
+      );
+    }
+
+    await db.delete(itemSubcategories).where(eq(itemSubcategories.id, id));
+    return NextResponse.json({ success: true });
+  } catch (error: any) {
+    console.error("DELETE /api/item-subcategories error:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
