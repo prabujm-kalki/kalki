@@ -71,7 +71,16 @@ export default function PurchaseDashboardPage() {
   const [totalCategorySpend, setTotalCategorySpend] = useState<number>(0);
   const [spotAuditList, setSpotAuditList] = useState<any[]>([]);
   const [trendRange, setTrendRange] = useState<"3M" | "6M" | "12M">("6M");
+  const [recentPoPage, setRecentPoPage] = useState<number>(1);
   const { selected, session } = useSessionView();
+
+  const RECENT_PO_PAGE_SIZE = 5;
+  const totalRecentPoPages = Math.max(1, Math.ceil(purchases.length / RECENT_PO_PAGE_SIZE));
+  const safeRecentPoPage = Math.min(recentPoPage, totalRecentPoPages);
+  const paginatedPurchases = purchases.slice(
+    (safeRecentPoPage - 1) * RECENT_PO_PAGE_SIZE,
+    safeRecentPoPage * RECENT_PO_PAGE_SIZE
+  );
 
   useEffect(() => {
     if (!session || !selected) return;
@@ -987,7 +996,7 @@ export default function PurchaseDashboardPage() {
         .dashboard-root {
           background-color: #f8fafc;
           min-height: 100vh;
-          padding: 18px 24px 32px 24px;
+          padding: 10px 16px 24px 16px;
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
           box-sizing: border-box;
           width: 100%;
@@ -995,9 +1004,9 @@ export default function PurchaseDashboardPage() {
         .premium-card {
           background-color: #ffffff;
           border: 1px solid #edf2f7;
-          border-radius: 12px;
+          border-radius: 10px;
           box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px 0 rgba(0, 0, 0, 0.02);
-          padding: 16px 20px;
+          padding: 14px 16px;
           box-sizing: border-box;
         }
         .kpi-card-clickable {
@@ -1005,6 +1014,7 @@ export default function PurchaseDashboardPage() {
           text-decoration: none !important;
           color: inherit;
           display: flex;
+          padding: 10px 12px !important;
           transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
           position: relative;
         }
@@ -1027,51 +1037,53 @@ export default function PurchaseDashboardPage() {
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 16px;
-          margin-bottom: 20px;
+          gap: 12px;
+          margin-bottom: 10px;
           flex-wrap: wrap;
         }
         .kpi-grid {
           display: grid;
           grid-template-columns: repeat(5, 1fr);
-          gap: 14px;
-          margin-bottom: 20px;
+          gap: 10px;
+          margin-bottom: 12px;
           width: 100%;
         }
         .analytics-grid {
           display: grid;
-          grid-template-columns: 63% 37%;
-          gap: 14px;
-          margin-bottom: 20px;
+          grid-template-columns: 58% 42%;
+          gap: 12px;
+          margin-bottom: 12px;
           width: 100%;
         }
         .tables-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(min(100%, 600px), 1fr));
-          gap: 16px;
-          margin-bottom: 20px;
+          grid-template-columns: repeat(auto-fit, minmax(min(100%, 540px), 1fr));
+          gap: 12px;
+          margin-bottom: 14px;
           width: 100%;
         }
         .performance-grid {
           display: grid;
           grid-template-columns: repeat(3, 1fr);
-          gap: 14px;
-          margin-bottom: 20px;
+          gap: 12px;
+          margin-bottom: 14px;
           width: 100%;
         }
         .kpi-value {
-          font-size: 24px;
+          font-size: 18px;
           font-weight: 700;
           color: #0f172a;
-          margin: 4px 0 2px 0;
+          margin: 1px 0;
           line-height: 1.2;
           letter-spacing: -0.01em;
+          white-space: nowrap;
         }
         .kpi-label {
-          font-size: 12px;
-          font-weight: 500;
+          font-size: 11px;
+          font-weight: 600;
           color: #64748b;
           text-transform: none;
+          white-space: nowrap;
         }
         .table-header {
           background-color: #f8fafc;
@@ -1108,19 +1120,19 @@ export default function PurchaseDashboardPage() {
           display: block;
         }
 
-        /* Medium screens & laptops (1024px - 1366px): stack gracefully at 100% zoom */
-        @media (max-width: 1366px) {
+        /* Medium screens & tablets (<= 1024px): stack gracefully */
+        @media (max-width: 1024px) {
           .analytics-grid {
             grid-template-columns: 1fr !important;
-            gap: 16px !important;
+            gap: 12px !important;
           }
           .tables-grid {
             grid-template-columns: 1fr !important;
-            gap: 16px !important;
+            gap: 12px !important;
           }
           .performance-grid {
             grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)) !important;
-            gap: 14px !important;
+            gap: 12px !important;
           }
         }
 
@@ -1458,21 +1470,21 @@ export default function PurchaseDashboardPage() {
           <Link
             href={`/purchasing/reports?type=all&from=${currentRangeBounds.startDate}&to=${currentRangeBounds.endDate}${queryTenant}`}
             className="premium-card kpi-card-clickable"
-            style={{ display: "flex", alignItems: "center", gap: "12px", textDecoration: "none" }}
+            style={{ display: "flex", alignItems: "center", gap: "10px", textDecoration: "none" }}
             title="Click to view all purchase records justifying this spend"
           >
-            <div style={{ width: "38px", height: "38px", borderRadius: "10px", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, backgroundColor: "#eff6ff", color: "#3b82f6" }}>
-              <FileText size={19} />
+            <div style={{ width: "30px", height: "30px", borderRadius: "8px", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, backgroundColor: "#eff6ff", color: "#3b82f6" }}>
+              <FileText size={15} />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div className="kpi-label">Total Purchase Value</div>
               <div className="kpi-value">
                 {formatCurrency(kpiData.totalMonthlySpend)}
               </div>
-              <div style={{ fontSize: "11px", fontWeight: 600, color: kpiData.spendVsLastMonthPercent > 0 ? "#16a34a" : kpiData.spendVsLastMonthPercent < 0 ? "#dc2626" : "#64748b", display: "flex", alignItems: "center", gap: "3px" }}>
-                <span style={{ fontSize: "9px" }}>{kpiData.spendVsLastMonthPercent > 0 ? "▲" : kpiData.spendVsLastMonthPercent < 0 ? "▼" : "—"}</span>
+              <div style={{ fontSize: "10px", fontWeight: 600, color: kpiData.spendVsLastMonthPercent > 0 ? "#16a34a" : kpiData.spendVsLastMonthPercent < 0 ? "#dc2626" : "#64748b", display: "flex", alignItems: "center", gap: "3px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                <span style={{ fontSize: "8px" }}>{kpiData.spendVsLastMonthPercent > 0 ? "▲" : kpiData.spendVsLastMonthPercent < 0 ? "▼" : "—"}</span>
                 <span>{Math.abs(kpiData.spendVsLastMonthPercent)}%</span>
-                <span style={{ color: "#94a3b8", fontWeight: 400 }}>vs previous month</span>
+                <span style={{ color: "#94a3b8", fontWeight: 400 }}>vs prev mo</span>
               </div>
             </div>
           </Link>
@@ -1481,17 +1493,17 @@ export default function PurchaseDashboardPage() {
           <Link
             href={`/purchasing/reports?type=all_orders&from=${currentRangeBounds.startDate}&to=${currentRangeBounds.endDate}${queryTenant}`}
             className="premium-card kpi-card-clickable"
-            style={{ display: "flex", alignItems: "center", gap: "12px", textDecoration: "none" }}
+            style={{ display: "flex", alignItems: "center", gap: "10px", textDecoration: "none" }}
             title={`Click to view all ${kpiData.totalOrdersCount} purchase orders`}
           >
-            <div style={{ width: "38px", height: "38px", borderRadius: "10px", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, backgroundColor: "#e0f2fe", color: "#0284c7" }}>
-              <ShoppingCart size={19} />
+            <div style={{ width: "30px", height: "30px", borderRadius: "8px", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, backgroundColor: "#e0f2fe", color: "#0284c7" }}>
+              <ShoppingCart size={15} />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div className="kpi-label">Purchase Orders</div>
               <div className="kpi-value">{kpiData.totalOrdersCount}</div>
-              <div style={{ fontSize: "11px", fontWeight: 600, color: kpiData.ordersThisMonthCount > 0 ? "#16a34a" : "#64748b", display: "flex", alignItems: "center", gap: "3px" }}>
-                <span style={{ fontSize: "9px" }}>{kpiData.ordersThisMonthCount > 0 ? "▲" : "—"}</span>
+              <div style={{ fontSize: "10px", fontWeight: 600, color: kpiData.ordersThisMonthCount > 0 ? "#16a34a" : "#64748b", display: "flex", alignItems: "center", gap: "3px", whiteSpace: "nowrap" }}>
+                <span style={{ fontSize: "8px" }}>{kpiData.ordersThisMonthCount > 0 ? "▲" : "—"}</span>
                 <span>{kpiData.ordersThisMonthCount} this month</span>
               </div>
             </div>
@@ -1501,17 +1513,17 @@ export default function PurchaseDashboardPage() {
           <Link
             href={`/purchasing/reports?type=goods_received&from=${currentRangeBounds.startDate}&to=${currentRangeBounds.endDate}${queryTenant}`}
             className="premium-card kpi-card-clickable"
-            style={{ display: "flex", alignItems: "center", gap: "12px", textDecoration: "none" }}
+            style={{ display: "flex", alignItems: "center", gap: "10px", textDecoration: "none" }}
             title={`Click to view all ${kpiData.goodsReceivedCount} received orders`}
           >
-            <div style={{ width: "38px", height: "38px", borderRadius: "10px", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, backgroundColor: "#dcfce7", color: "#16a34a" }}>
-              <Truck size={19} />
+            <div style={{ width: "30px", height: "30px", borderRadius: "8px", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, backgroundColor: "#dcfce7", color: "#16a34a" }}>
+              <Truck size={15} />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div className="kpi-label">Goods Received</div>
               <div className="kpi-value">{kpiData.goodsReceivedCount}</div>
-              <div style={{ fontSize: "11px", fontWeight: 600, color: kpiData.goodsReceivedCount > 0 ? "#16a34a" : "#64748b", display: "flex", alignItems: "center", gap: "3px" }}>
-                <span style={{ fontSize: "9px" }}>{kpiData.goodsReceivedCount > 0 ? "▲" : "—"}</span>
+              <div style={{ fontSize: "10px", fontWeight: 600, color: kpiData.goodsReceivedCount > 0 ? "#16a34a" : "#64748b", display: "flex", alignItems: "center", gap: "3px", whiteSpace: "nowrap" }}>
+                <span style={{ fontSize: "8px" }}>{kpiData.goodsReceivedCount > 0 ? "▲" : "—"}</span>
                 <span>{kpiData.goodsReceivedCount} this month</span>
               </div>
             </div>
@@ -1521,23 +1533,23 @@ export default function PurchaseDashboardPage() {
           <Link
             href={`/purchasing/reports?type=pending_receipts${queryTenant}`}
             className="premium-card kpi-card-clickable"
-            style={{ display: "flex", alignItems: "center", gap: "12px", textDecoration: "none" }}
+            style={{ display: "flex", alignItems: "center", gap: "10px", textDecoration: "none" }}
             title={`Click to view the ${kpiData.pendingReceiptsCount} pending receipt orders`}
           >
-            <div style={{ width: "38px", height: "38px", borderRadius: "10px", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, backgroundColor: "#fef3c7", color: "#d97706" }}>
-              <Clock size={19} />
+            <div style={{ width: "30px", height: "30px", borderRadius: "8px", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, backgroundColor: "#fef3c7", color: "#d97706" }}>
+              <Clock size={15} />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div className="kpi-label">Pending Receipts</div>
               <div className="kpi-value">{kpiData.pendingReceiptsCount}</div>
-              <div style={{ fontSize: "11px", fontWeight: 600, color: kpiData.overdueCount > 0 ? "#dc2626" : "#64748b", display: "flex", alignItems: "center", gap: "3px" }}>
+              <div style={{ fontSize: "10px", fontWeight: 600, color: kpiData.overdueCount > 0 ? "#dc2626" : "#64748b", display: "flex", alignItems: "center", gap: "3px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                 {kpiData.overdueCount > 0 ? (
                   <>
-                    <span style={{ fontSize: "9px" }}>▲</span>
-                    <span>{kpiData.overdueCount} awaiting delivery</span>
+                    <span style={{ fontSize: "8px" }}>▲</span>
+                    <span>{kpiData.overdueCount} awaiting</span>
                   </>
                 ) : (
-                  <span>All shipments on schedule</span>
+                  <span>On schedule</span>
                 )}
               </div>
             </div>
@@ -1547,16 +1559,16 @@ export default function PurchaseDashboardPage() {
           <Link
             href={`/purchasing/reports?type=pending_bills${queryTenant}`}
             className="premium-card kpi-card-clickable"
-            style={{ display: "flex", alignItems: "center", gap: "12px", textDecoration: "none" }}
+            style={{ display: "flex", alignItems: "center", gap: "10px", textDecoration: "none" }}
             title={`Click to view all ${kpiData.pendingBillsCount} pending invoices / bills`}
           >
-            <div style={{ width: "38px", height: "38px", borderRadius: "10px", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, backgroundColor: "#ffedd5", color: "#ea580c" }}>
-              <Wallet size={19} />
+            <div style={{ width: "30px", height: "30px", borderRadius: "8px", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, backgroundColor: "#ffedd5", color: "#ea580c" }}>
+              <Wallet size={15} />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div className="kpi-label">Pending Bills</div>
               <div className="kpi-value">{formatCurrency(kpiData.pendingBillsAmount)}</div>
-              <div style={{ fontSize: "11px", fontWeight: 500, color: "#d97706" }}>
+              <div style={{ fontSize: "10px", fontWeight: 500, color: "#d97706", whiteSpace: "nowrap" }}>
                 <span>{kpiData.pendingBillsCount} invoices</span>
               </div>
             </div>
@@ -1711,8 +1723,8 @@ export default function PurchaseDashboardPage() {
             <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
               {/* Donut Chart */}
               <div style={{
-                width: "148px",
-                height: "148px",
+                width: "122px",
+                height: "122px",
                 borderRadius: "50%",
                 background: conicGradientString,
                 display: "flex",
@@ -1720,11 +1732,11 @@ export default function PurchaseDashboardPage() {
                 justifyContent: "center",
                 flexShrink: 0
               }}>
-                <div style={{ width: "94px", height: "94px", borderRadius: "50%", backgroundColor: "#ffffff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
-                  <span style={{ fontSize: "12px", fontWeight: 700, color: "#0f172a" }}>
+                <div style={{ width: "78px", height: "78px", borderRadius: "50%", backgroundColor: "#ffffff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+                  <span style={{ fontSize: "11px", fontWeight: 700, color: "#0f172a" }}>
                     {formatCurrency(totalCategorySpend)}
                   </span>
-                  <span style={{ fontSize: "8px", fontWeight: 600, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.03em" }}>TOTAL PURCHASE</span>
+                  <span style={{ fontSize: "7.5px", fontWeight: 600, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.03em" }}>TOTAL PURCHASE</span>
                 </div>
               </div>
 
@@ -1749,25 +1761,14 @@ export default function PurchaseDashboardPage() {
           </div>
         </div>
 
-        {/* Shift-End Spot Purchase Audit Queue */}
-        {selected?.organizationId && selected?.locationId && (
-          <div id="shift-end-audit" style={{ marginBottom: "20px", scrollMarginTop: "80px" }}>
-            <ShiftEndAuditQueue
-              purchases={spotAuditList}
-              organizationId={selected.organizationId}
-              locationId={selected.locationId}
-              currentUserId={session?.user?.id || ""}
-              onAuditComplete={() => loadData({ silent: true })}
-            />
-          </div>
-        )}
-
         {/* 3. Operational Tables Row (2-column Grid - Live DB Data) */}
         <div className="tables-grid">
           {/* Recent Purchase Orders */}
           <div className="premium-card">
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "12px" }}>
-              <h2 style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a", margin: 0 }}>Recent Purchase Orders</h2>
+              <h2 style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a", margin: 0 }}>
+                Recent Purchase Orders <span style={{ fontSize: "11px", fontWeight: 500, color: "#64748b" }}>(Last 10 Days)</span>
+              </h2>
               <Link href={`/purchasing/reports?type=all_orders&from=${currentRangeBounds.startDate}&to=${currentRangeBounds.endDate}${queryTenant}`} style={{ fontSize: "11px", fontWeight: 600, color: "#2563eb", textDecoration: "none" }}>
                 View All
               </Link>
@@ -1786,14 +1787,14 @@ export default function PurchaseDashboardPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {purchases.length === 0 ? (
+                  {paginatedPurchases.length === 0 ? (
                     <tr>
                       <td colSpan={5} style={{ textAlign: "center", padding: "20px", color: "#64748b", fontSize: "13px" }}>
-                        No purchase orders recorded yet.
+                        No purchase orders in the last 10 days.
                       </td>
                     </tr>
                   ) : (
-                    purchases.map((po) => (
+                    paginatedPurchases.map((po) => (
                       <tr key={po.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
                         {/* PO No. - Single line, click opens preview modal */}
                         <td className="table-cell" style={{ fontFamily: "monospace", fontWeight: 600, whiteSpace: "nowrap" }}>
@@ -2044,7 +2045,7 @@ export default function PurchaseDashboardPage() {
 
             {/* Mobile Fallback Cards */}
             <div className="mobile-only-feed">
-              {purchases.map((po) => (
+              {paginatedPurchases.map((po) => (
                 <div key={po.id} style={{ border: "1px solid #e2e8f0", borderRadius: "10px", padding: "12px", display: "flex", flexDirection: "column", gap: "10px", backgroundColor: "#ffffff" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     {po.publicToken ? (
@@ -2261,6 +2262,53 @@ export default function PurchaseDashboardPage() {
                 </div>
               ))}
             </div>
+            {/* Pagination Bar (5 items per page) */}
+            {purchases.length > 0 && (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "10px", paddingTop: "10px", borderTop: "1px solid #f1f5f9", fontSize: "12px", color: "#64748b" }}>
+                <span>
+                  Showing {(safeRecentPoPage - 1) * RECENT_PO_PAGE_SIZE + 1}–{Math.min(safeRecentPoPage * RECENT_PO_PAGE_SIZE, purchases.length)} of {purchases.length}
+                </span>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                  <button
+                    type="button"
+                    disabled={safeRecentPoPage <= 1}
+                    onClick={() => setRecentPoPage((p) => Math.max(1, p - 1))}
+                    style={{
+                      padding: "4px 10px",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      borderRadius: "6px",
+                      border: "1px solid #e2e8f0",
+                      backgroundColor: safeRecentPoPage <= 1 ? "#f8fafc" : "#ffffff",
+                      color: safeRecentPoPage <= 1 ? "#cbd5e1" : "#334155",
+                      cursor: safeRecentPoPage <= 1 ? "not-allowed" : "pointer"
+                    }}
+                  >
+                    Prev
+                  </button>
+                  <span style={{ fontSize: "11px", fontWeight: 600, color: "#334155", padding: "0 4px" }}>
+                    {safeRecentPoPage} / {totalRecentPoPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeRecentPoPage >= totalRecentPoPages}
+                    onClick={() => setRecentPoPage((p) => Math.min(totalRecentPoPages, p + 1))}
+                    style={{
+                      padding: "4px 10px",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      borderRadius: "6px",
+                      border: "1px solid #e2e8f0",
+                      backgroundColor: safeRecentPoPage >= totalRecentPoPages ? "#f8fafc" : "#ffffff",
+                      color: safeRecentPoPage >= totalRecentPoPages ? "#cbd5e1" : "#334155",
+                      cursor: safeRecentPoPage >= totalRecentPoPages ? "not-allowed" : "pointer"
+                    }}
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Pending Deliveries & Follow-ups - Connected to Live Actionable POs */}
@@ -2499,6 +2547,19 @@ export default function PurchaseDashboardPage() {
             </div>
           </div>
         </div>
+
+        {/* Shift-End Spot Purchase Audit Queue (Last section of Purchase Dashboard) */}
+        {selected?.organizationId && selected?.locationId && (
+          <div id="shift-end-audit" style={{ marginTop: "4px", scrollMarginTop: "80px" }}>
+            <ShiftEndAuditQueue
+              purchases={spotAuditList}
+              organizationId={selected.organizationId}
+              locationId={selected.locationId}
+              currentUserId={session?.user?.id || ""}
+              onAuditComplete={() => loadData({ silent: true })}
+            />
+          </div>
+        )}
       </div>
 
       {/* Review & Approve PO Modal */}

@@ -355,7 +355,8 @@ export async function fetchPurchaseDashboardData(params?: {
       .from(vendors)
       .where(and(...vendorFilters));
 
-    // 11. Recent POs (With Line Item Count and Delivery Metadata)
+    // 11. Recent POs (Last 10 days, up to 50 rows, with Line Item Count and Delivery Metadata)
+    const tenDaysAgo = new Date(now.getTime() - 10 * 24 * 60 * 60 * 1000);
     const recentPOsPromise = db
       .select({
         id: purchaseOrders.id,
@@ -379,9 +380,9 @@ export async function fetchPurchaseDashboardData(params?: {
       .from(purchaseOrders)
       .leftJoin(vendors, eq(purchaseOrders.vendorId, vendors.id))
       .leftJoin(organizations, eq(purchaseOrders.organizationId, organizations.id))
-      .where(and(...poDateFilters, ...poTenantFilters))
+      .where(and(gte(purchaseOrders.createdAt, tenDaysAgo), ...poTenantFilters))
       .orderBy(desc(purchaseOrders.createdAt))
-      .limit(15);
+      .limit(50);
 
     // 12. Pending Deliveries & Follow-ups (Actionable POs)
     const pendingDeliveriesPromise = db

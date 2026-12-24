@@ -31,7 +31,7 @@
 }
 
 .kalki-sidebar { 
-  width: 244px; 
+  width: 204px; 
   background: linear-gradient(180deg, #211610 0%, #170f0b 55%, #120b08 100%);
   border-right: 1px solid rgba(212, 175, 55, 0.22); 
   display: flex; 
