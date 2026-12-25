@@ -18,6 +18,7 @@ import {
   MessageSquare,
   HelpCircle,
   Save,
+  Trash2,
 } from "lucide-react";
 import Link from "next/link";
 import { useSessionView } from "@/components/AppShell";
@@ -81,8 +82,17 @@ export default function MarketingTemplateStudioPage() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [createSuccess, setCreateSuccess] = useState<string | null>(null);
 
-  // Close modal on Escape key press
+  // Delete Template Modal State
+  const [deleteTarget, setDeleteTarget] = useState<WhatsAppTemplateItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [canRemoveLocally, setCanRemoveLocally] = useState(false);
+
+  // Close modals on Escape key press
   useEscapeKey(() => setIsCreateModalOpen(false), isCreateModalOpen);
+  useEscapeKey(() => {
+    if (!deleting) setDeleteTarget(null);
+  }, Boolean(deleteTarget));
 
   const fetchTemplates = async () => {
     if (!selected?.organizationId) return;
@@ -261,6 +271,44 @@ export default function MarketingTemplateStudioPage() {
     }
   };
 
+  // Handle Delete Template (from Meta + Local DB, or Local DB only)
+  const handleDeleteTemplate = async (localOnly = false) => {
+    if (!deleteTarget || !selected?.organizationId) return;
+    setDeleting(true);
+    setDeleteError(null);
+    setCanRemoveLocally(false);
+
+    try {
+      const res = await fetch("/api/marketing/templates", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: deleteTarget.id,
+          organizationId: selected.organizationId,
+          localOnly,
+        }),
+      });
+
+      const json = await res.json();
+      if (json.success) {
+        setSyncMessage({
+          type: "success",
+          text: json.message || "Template deleted successfully.",
+        });
+        setDeleteTarget(null);
+        await fetchTemplates();
+        setTimeout(() => setSyncMessage(null), 8000);
+      } else {
+        setDeleteError(json.error || "Failed to delete template.");
+        setCanRemoveLocally(Boolean(json.canRemoveLocally));
+      }
+    } catch (err: any) {
+      setDeleteError(err?.message || "Network error while deleting template.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const active =
     templates.find((t) => t.name === selectedTemplateName) ||
     templates[0] ||
@@ -418,28 +466,68 @@ export default function MarketingTemplateStudioPage() {
                       </span>
                     </div>
 
-                    <span
-                      style={{
-                        padding: "0.15rem 0.45rem",
-                        borderRadius: "0.25rem",
-                        fontSize: "0.7rem",
-                        fontWeight: 700,
-                        backgroundColor:
-                          tpl.status === "APPROVED"
-                            ? "#dcfce7"
-                            : tpl.status === "PENDING"
-                            ? "#fef3c7"
-                            : "#fee2e2",
-                        color:
-                          tpl.status === "APPROVED"
-                            ? "#15803d"
-                            : tpl.status === "PENDING"
-                            ? "#b45309"
-                            : "#b91c1c",
-                      }}
-                    >
-                      {tpl.status}
-                    </span>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+                      <span
+                        style={{
+                          padding: "0.15rem 0.45rem",
+                          borderRadius: "0.25rem",
+                          fontSize: "0.7rem",
+                          fontWeight: 700,
+                          backgroundColor:
+                            tpl.status === "APPROVED"
+                              ? "#dcfce7"
+                              : tpl.status === "PENDING"
+                              ? "#fef3c7"
+                              : "#fee2e2",
+                          color:
+                            tpl.status === "APPROVED"
+                              ? "#15803d"
+                              : tpl.status === "PENDING"
+                              ? "#b45309"
+                              : "#b91c1c",
+                        }}
+                      >
+                        {tpl.status}
+                      </span>
+
+                      {tpl.id !== "default-1" && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDeleteError(null);
+                            setCanRemoveLocally(false);
+                            setDeleteTarget(tpl);
+                          }}
+                          title={`Delete ${tpl.name}`}
+                          aria-label={`Delete template ${tpl.name}`}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            padding: "0.25rem",
+                            borderRadius: "0.35rem",
+                            border: "1px solid transparent",
+                            backgroundColor: "transparent",
+                            color: "#94a3b8",
+                            cursor: "pointer",
+                            transition: "all 0.15s ease",
+                          }}
+                          onMouseEnter={(e) => {
+                            e.currentTarget.style.color = "#dc2626";
+                            e.currentTarget.style.backgroundColor = "#fee2e2";
+                            e.currentTarget.style.borderColor = "#fecaca";
+                          }}
+                          onMouseLeave={(e) => {
+                            e.currentTarget.style.color = "#94a3b8";
+                            e.currentTarget.style.backgroundColor = "transparent";
+                            e.currentTarget.style.borderColor = "transparent";
+                          }}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <p
@@ -782,6 +870,160 @@ export default function MarketingTemplateStudioPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          DELETE TEMPLATE CONFIRMATION MODAL
+          ========================================================================= */}
+      {deleteTarget && (
+        <div
+          className="kalki-modal-overlay"
+          onClick={() => {
+            if (!deleting) setDeleteTarget(null);
+          }}
+        >
+          <div
+            className="kalki-modal-content"
+            style={{ maxWidth: "460px" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="kalki-modal-header">
+              <h3 className="kalki-modal-title" style={{ color: "#b91c1c" }}>
+                <Trash2 size={18} color="#dc2626" />
+                Delete WhatsApp Template
+              </h3>
+              <button
+                onClick={() => {
+                  if (!deleting) setDeleteTarget(null);
+                }}
+                className="kalki-modal-close-btn"
+                title="Close"
+                disabled={deleting}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="kalki-modal-body">
+              <p style={{ margin: "0 0 0.75rem 0", fontSize: "0.875rem", color: "#334155", lineHeight: 1.5 }}>
+                Are you sure you want to delete{" "}
+                <code
+                  style={{
+                    fontWeight: 700,
+                    backgroundColor: "#f1f5f9",
+                    padding: "0.1rem 0.35rem",
+                    borderRadius: "0.25rem",
+                    color: "#0f172a",
+                  }}
+                >
+                  {deleteTarget.name}
+                </code>{" "}
+                ({deleteTarget.language}) — status{" "}
+                <strong>{deleteTarget.status}</strong>?
+              </p>
+
+              {deleteTarget.metaTemplateId ? (
+                <div
+                  style={{
+                    padding: "0.75rem",
+                    borderRadius: "0.5rem",
+                    backgroundColor: "#fffbeb",
+                    border: "1px solid #fde68a",
+                    color: "#92400e",
+                    fontSize: "0.8rem",
+                    lineHeight: 1.45,
+                    marginBottom: "0.75rem",
+                  }}
+                >
+                  This will permanently delete the template from both{" "}
+                  <strong>Meta WhatsApp</strong> and <strong>Kalki BOS</strong>.
+                  Meta enforces a <strong>30-day cooldown</strong> before you can
+                  reuse the same template name.
+                </div>
+              ) : (
+                <div
+                  style={{
+                    padding: "0.75rem",
+                    borderRadius: "0.5rem",
+                    backgroundColor: "#f8fafc",
+                    border: "1px solid #e2e8f0",
+                    color: "#475569",
+                    fontSize: "0.8rem",
+                    lineHeight: 1.45,
+                    marginBottom: "0.75rem",
+                  }}
+                >
+                  This template is stored locally in Kalki BOS and will be
+                  removed from your template catalog.
+                </div>
+              )}
+
+              {deleteError && (
+                <div className="kalki-alert-error">
+                  <AlertCircle size={16} />
+                  <span>{deleteError}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="kalki-modal-footer">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="kalki-btn-secondary"
+                disabled={deleting}
+              >
+                Cancel
+              </button>
+
+              {canRemoveLocally && (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteTemplate(true)}
+                  disabled={deleting}
+                  style={{
+                    padding: "0.55rem 0.95rem",
+                    borderRadius: "0.5rem",
+                    border: "1px solid #cbd5e1",
+                    backgroundColor: "#ffffff",
+                    color: "#334155",
+                    fontSize: "0.85rem",
+                    fontWeight: 600,
+                    cursor: deleting ? "not-allowed" : "pointer",
+                  }}
+                >
+                  {deleting ? "Removing..." : "Remove from Kalki BOS Only"}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => handleDeleteTemplate(false)}
+                disabled={deleting}
+                style={{
+                  padding: "0.55rem 1rem",
+                  borderRadius: "0.5rem",
+                  border: "none",
+                  backgroundColor: "#dc2626",
+                  color: "#ffffff",
+                  fontSize: "0.85rem",
+                  fontWeight: 600,
+                  cursor: deleting ? "not-allowed" : "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.4rem",
+                }}
+              >
+                <Trash2 size={14} />
+                {deleting
+                  ? "Deleting..."
+                  : deleteTarget.metaTemplateId
+                  ? "Delete from Meta & Kalki BOS"
+                  : "Delete Template"}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -400,3 +400,116 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: err?.message || "Failed to process template" }, { status: 500 });
   }
 }
+
+/**
+ * DELETE /api/marketing/templates?id=...&organizationId=...&localOnly=false
+ * Deletes a template from Meta Cloud API (when metaTemplateId is present and localOnly is false)
+ * and removes it from the local whatsapp_templates table.
+ */
+export async function DELETE(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url);
+    let id = searchParams.get("id");
+    let organizationId = searchParams.get("organizationId");
+    let localOnly = searchParams.get("localOnly") === "true";
+
+    if (!id || !organizationId) {
+      const body = await req.json().catch(() => ({}));
+      id = id || body.id || body.templateId;
+      organizationId = organizationId || body.organizationId;
+      if (typeof body.localOnly === "boolean") {
+        localOnly = body.localOnly;
+      }
+    }
+
+    if (!id || !organizationId) {
+      return NextResponse.json(
+        { error: "Template id and organizationId are required" },
+        { status: 400 }
+      );
+    }
+
+    const [existing] = await db
+      .select()
+      .from(whatsappTemplates)
+      .where(
+        and(
+          eq(whatsappTemplates.id, id),
+          eq(whatsappTemplates.organizationId, organizationId)
+        )
+      )
+      .limit(1);
+
+    if (!existing) {
+      return NextResponse.json({ error: "Template not found" }, { status: 404 });
+    }
+
+    const shouldDeleteFromMeta = !localOnly && Boolean(existing.metaTemplateId);
+
+    if (shouldDeleteFromMeta) {
+      const { businessAccountId, apiToken } = await getWhatsAppCredentials(organizationId);
+      const wabaId = (businessAccountId || "").trim();
+
+      if (!wabaId || !apiToken) {
+        return NextResponse.json(
+          {
+            error:
+              "WhatsApp Business Account ID (WABA ID) or Access Token is not configured. You can remove the template from Kalki BOS locally instead.",
+            canRemoveLocally: true,
+          },
+          { status: 400 }
+        );
+      }
+
+      const metaUrl = new URL(`https://graph.facebook.com/v19.0/${wabaId}/message_templates`);
+      metaUrl.searchParams.set("name", existing.name);
+      if (existing.metaTemplateId) {
+        metaUrl.searchParams.set("hsm_id", existing.metaTemplateId);
+      }
+
+      const metaRes = await fetch(metaUrl.toString(), {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${apiToken}` },
+      });
+
+      const metaData = await metaRes.json().catch(() => ({}));
+
+      if (!metaRes.ok || metaData.error) {
+        return NextResponse.json(
+          {
+            error:
+              metaData.error?.error_user_msg ||
+              metaData.error?.message ||
+              "Failed to delete template on Meta.",
+            details: metaData.error,
+            canRemoveLocally: true,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    await db
+      .delete(whatsappTemplates)
+      .where(
+        and(
+          eq(whatsappTemplates.id, id),
+          eq(whatsappTemplates.organizationId, organizationId)
+        )
+      );
+
+    return NextResponse.json({
+      success: true,
+      deletedFromMeta: shouldDeleteFromMeta,
+      message: shouldDeleteFromMeta
+        ? `Template "${existing.name}" (${existing.language}) deleted from Meta and Kalki BOS.`
+        : `Template "${existing.name}" (${existing.language}) removed from Kalki BOS.`,
+    });
+  } catch (err: any) {
+    console.error("[Templates API DELETE Error]:", err);
+    return NextResponse.json(
+      { error: err?.message || "Failed to delete template" },
+      { status: 500 }
+    );
+  }
+}
