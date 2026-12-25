@@ -21,7 +21,8 @@ vi.mock("@/domains/marketing/campaignDispatcher", () => ({
   runCampaignQueueInBackground: vi.fn(),
 }));
 
-import { launchMarketingCampaign } from "@/domains/marketing/campaignService";
+import { launchMarketingCampaign, previewCampaignAudienceCount } from "@/domains/marketing/campaignService";
+import { normalizeAudienceType, getRfmSegmentForAudience } from "@/domains/marketing/audienceTypes";
 
 describe("launchMarketingCampaign template validation", () => {
   beforeEach(() => {
@@ -92,5 +93,47 @@ describe("launchMarketingCampaign template validation", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("does not accept variable parameters");
+  });
+});
+
+describe("audienceTypes & previewCampaignAudienceCount", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("normalizes CRM segment names to CampaignAudienceType", () => {
+    expect(normalizeAudienceType("CHAMPIONS")).toBe("SEGMENT_CHAMPIONS");
+    expect(normalizeAudienceType("LOYAL")).toBe("SEGMENT_LOYAL");
+    expect(normalizeAudienceType("AT_RISK")).toBe("SEGMENT_AT_RISK");
+    expect(normalizeAudienceType("DORMANT")).toBe("SEGMENT_DORMANT");
+    expect(normalizeAudienceType("NEW")).toBe("SEGMENT_NEW");
+    expect(normalizeAudienceType("ALL")).toBe("ALL_CUSTOMERS");
+    expect(normalizeAudienceType("CUSTOM_LIST")).toBe("CUSTOM_LIST");
+    expect(getRfmSegmentForAudience("SEGMENT_CHAMPIONS")).toBe("CHAMPIONS");
+    expect(getRfmSegmentForAudience("ALL_CUSTOMERS")).toBeNull();
+  });
+
+  it("excludes opted-out and invalid phones and deduplicates in previewCampaignAudienceCount", async () => {
+    selectMock.mockImplementation(() => ({
+      from: () => ({
+        leftJoin: () => ({
+          where: async () => [
+            { id: "c1", phone: "+91 9840433215", name: "Alice", whatsappConsent: true },
+            { id: "c2", phone: "9840433215", name: "Alice Dup", whatsappConsent: true },
+            { id: "c3", phone: "9999988888", name: "Opted Out", whatsappConsent: false },
+            { id: "c4", phone: "12345", name: "Short Phone", whatsappConsent: true },
+            { id: "c5", phone: "9876543210", name: "Bob", whatsappConsent: null },
+          ],
+        }),
+      }),
+    }));
+
+    const res = await previewCampaignAudienceCount({
+      organizationId: "org-1",
+      audienceType: "SEGMENT_CHAMPIONS",
+    });
+
+    expect(res.success).toBe(true);
+    expect(res.count).toBe(2);
   });
 });

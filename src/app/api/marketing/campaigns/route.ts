@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { marketingCampaigns } from "@/db/schema";
 import { eq, desc, and } from "drizzle-orm";
 import { launchMarketingCampaign } from "@/domains/marketing/campaignService";
+import { normalizeAudienceType } from "@/domains/marketing/audienceTypes";
 
 /**
  * Marketing Campaigns API
@@ -50,6 +51,7 @@ export async function POST(req: NextRequest) {
       templateLanguage,
       audienceType = "ALL_CUSTOMERS",
       customPhoneNumbers,
+      excludeMessagedInDays,
       templateParams,
       paramMappings,
       channel,
@@ -65,8 +67,9 @@ export async function POST(req: NextRequest) {
       templateName,
       templateLanguage,
       channel: channel || "WHATSAPP",
-      audienceType: audienceType === "CUSTOM_LIST" ? "CUSTOM_LIST" : "ALL_CUSTOMERS",
+      audienceType: normalizeAudienceType(audienceType),
       customNumbers: customPhoneNumbers,
+      excludeMessagedInDays: typeof excludeMessagedInDays === "number" ? excludeMessagedInDays : null,
       templateParams,
       paramMappings,
       headerMediaType,

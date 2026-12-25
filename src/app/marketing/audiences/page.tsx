@@ -120,7 +120,7 @@ export default function MarketingAudiencesPage() {
           </p>
         </div>
         <Link
-          href={`/marketing/campaigns${query}&segment=${selectedSegment}`}
+          href={`/marketing/campaigns${query ? `${query}&` : "?"}segment=${selectedSegment}&exclude7Days=${exclude7Days ? "true" : "false"}`}
           style={{
             padding: "0.5rem 1rem",
             borderRadius: "0.5rem",

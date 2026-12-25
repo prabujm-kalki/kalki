@@ -2,7 +2,7 @@
 
 import { db } from "@/db";
 import { marketingCampaigns, campaignAudiences, customers, crmCustomerProfiles, whatsappTemplates } from "@/db/schema";
-import { eq, and, ilike } from "drizzle-orm";
+import { eq, and, ilike, gte, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { runCampaignQueueInBackground } from "./campaignDispatcher";
 import {
@@ -11,6 +11,11 @@ import {
   validateTemplatePayload,
   type TemplateParamBinding,
 } from "./templateParams";
+import {
+  getRfmSegmentForAudience,
+  normalizeAudienceType,
+  type CampaignAudienceType,
+} from "./audienceTypes";
 
 export interface LaunchCampaignParams {
   organizationId: string;
@@ -19,8 +24,9 @@ export interface LaunchCampaignParams {
   templateName: string;
   templateLanguage?: string;
   channel?: string;
-  audienceType: "ALL_CUSTOMERS" | "CUSTOM_LIST";
+  audienceType: CampaignAudienceType;
   customNumbers?: string[];
+  excludeMessagedInDays?: number | null;
   templateParams?: string[];
   paramMappings?: TemplateParamBinding[];
   headerMediaType?: "IMAGE" | "VIDEO" | "DOCUMENT" | null;
@@ -40,13 +46,151 @@ export interface LaunchCampaignResult {
   error?: string;
 }
 
+export interface PreviewAudienceParams {
+  organizationId: string;
+  locationId?: string | null;
+  audienceType: CampaignAudienceType;
+  customNumbers?: string[];
+  excludeMessagedInDays?: number | null;
+}
+
+interface ResolvedRecipient {
+  customerId?: string | null;
+  phone: string;
+  name?: string;
+}
+
+async function resolveCampaignAudience(
+  params: PreviewAudienceParams
+): Promise<ResolvedRecipient[]> {
+  const {
+    organizationId,
+    locationId,
+    audienceType,
+    customNumbers,
+    excludeMessagedInDays,
+  } = params;
+
+  const normalizedType = normalizeAudienceType(audienceType);
+  const audienceList: ResolvedRecipient[] = [];
+
+  if (normalizedType === "CUSTOM_LIST") {
+    if (!customNumbers || !Array.isArray(customNumbers)) return [];
+    const sanitized = customNumbers
+      .map((p) => p.trim().replace(/\D/g, ""))
+      .filter((p) => p.length >= 10);
+
+    const uniquePhones = Array.from(new Set(sanitized));
+    const customerPhoneMap = new Map<string, string>();
+    if (uniquePhones.length > 0) {
+      const matchedCusts = await db
+        .select({ id: customers.id, phone: customers.phone })
+        .from(customers)
+        .where(eq(customers.organizationId, organizationId));
+
+      for (const c of matchedCusts) {
+        if (c.phone) {
+          const clean = c.phone.replace(/\D/g, "").slice(-10);
+          customerPhoneMap.set(clean, c.id);
+        }
+      }
+    }
+
+    return uniquePhones.map((p) => ({
+      customerId: customerPhoneMap.get(p.slice(-10)) || null,
+      phone: p,
+    }));
+  }
+
+  const rfmSegment = getRfmSegmentForAudience(normalizedType);
+  const conditions = [eq(customers.organizationId, organizationId)];
+  if (locationId && locationId !== "ALL") {
+    conditions.push(eq(crmCustomerProfiles.preferredLocationId, locationId));
+  }
+  if (rfmSegment) {
+    conditions.push(eq(crmCustomerProfiles.rfmSegment, rfmSegment));
+  }
+
+  const custs = await db
+    .select({
+      id: customers.id,
+      phone: customers.phone,
+      name: customers.name,
+      whatsappConsent: crmCustomerProfiles.whatsappConsent,
+    })
+    .from(customers)
+    .leftJoin(crmCustomerProfiles, eq(customers.id, crmCustomerProfiles.customerId))
+    .where(and(...conditions));
+
+  const recentlyMessagedPhones = new Set<string>();
+  if (excludeMessagedInDays && excludeMessagedInDays > 0) {
+    const cutoff = new Date(Date.now() - excludeMessagedInDays * 24 * 60 * 60 * 1000);
+    const recentRows = await db
+      .select({ recipientPhone: campaignAudiences.recipientPhone })
+      .from(campaignAudiences)
+      .innerJoin(marketingCampaigns, eq(campaignAudiences.campaignId, marketingCampaigns.id))
+      .where(
+        and(
+          eq(marketingCampaigns.organizationId, organizationId),
+          inArray(campaignAudiences.deliveryStatus, ["SENT", "DELIVERED", "READ"]),
+          gte(campaignAudiences.sentAt, cutoff)
+        )
+      );
+
+    for (const row of recentRows) {
+      const clean = row.recipientPhone.replace(/\D/g, "").slice(-10);
+      if (clean.length >= 10) {
+        recentlyMessagedPhones.add(clean);
+      }
+    }
+  }
+
+  const seenPhones = new Set<string>();
+  for (const c of custs) {
+    if (c.whatsappConsent === false) continue;
+    if (!c.phone) continue;
+    const digits = c.phone.trim().replace(/\D/g, "");
+    if (digits.length < 10) continue;
+
+    const clean = digits.slice(-10);
+    if (recentlyMessagedPhones.has(clean)) continue;
+    if (seenPhones.has(clean)) continue;
+
+    seenPhones.add(clean);
+    audienceList.push({
+      customerId: c.id,
+      phone: c.phone.trim(),
+      name: c.name || undefined,
+    });
+  }
+
+  return audienceList;
+}
+
+/**
+ * Server Action: previewCampaignAudienceCount
+ * Returns the deduplicated, opted-in recipient count for the selected audience & filters.
+ */
+export async function previewCampaignAudienceCount(
+  params: PreviewAudienceParams
+): Promise<{ success: boolean; count: number; error?: string }> {
+  try {
+    if (!params.organizationId) {
+      return { success: false, count: 0, error: "organizationId is required" };
+    }
+    const list = await resolveCampaignAudience(params);
+    return { success: true, count: list.length };
+  } catch (error: any) {
+    console.error("[previewCampaignAudienceCount Error]:", error);
+    return { success: false, count: 0, error: error?.message || "Failed to preview audience" };
+  }
+}
+
 /**
  * Server Action: launchMarketingCampaign
  * 
  * 1. Creates parent marketing_campaigns record (status: 'RUNNING', launchedAt: now).
- * 2. Populates campaign_audiences ledger based on audienceType:
- *    - ALL_CUSTOMERS: Queries customer database for 10+ digit phones.
- *    - CUSTOM_LIST: Sanitizes provided phone list.
+ * 2. Populates campaign_audiences ledger based on audienceType (ALL_CUSTOMERS, SEGMENT_*, CUSTOM_LIST).
  * 3. Dispatches Meta pre-approved WhatsApp templates to each audience member.
  * 4. Records metaMessageId, delivery_status: 'SENT', sentAt: now (or 'FAILED' on error).
  * 5. Atomically increments sentCount/failedCount and sets status to 'COMPLETED'.
@@ -65,6 +209,7 @@ export async function launchMarketingCampaign(
       channel = "WHATSAPP",
       audienceType,
       customNumbers,
+      excludeMessagedInDays = null,
       templateParams = [],
       paramMappings,
       headerMediaType = null,
@@ -144,78 +289,13 @@ export async function launchMarketingCampaign(
     }
 
     // 1. Resolve Target Recipients
-    let audienceList: Array<{ customerId?: string | null; phone: string; name?: string }> = [];
-
-    if (audienceType === "CUSTOM_LIST" && customNumbers && Array.isArray(customNumbers)) {
-      const sanitized = customNumbers
-        .map((p) => p.trim().replace(/\D/g, ""))
-        .filter((p) => p.length >= 10);
-      
-      const uniquePhones = Array.from(new Set(sanitized));
-      
-      // Optionally try matching customerId if phone exists in DB
-      let customerPhoneMap = new Map<string, string>();
-      if (uniquePhones.length > 0) {
-        const matchedCusts = await db
-          .select({ id: customers.id, phone: customers.phone })
-          .from(customers)
-          .where(eq(customers.organizationId, organizationId));
-        
-        for (const c of matchedCusts) {
-          if (c.phone) {
-            const clean = c.phone.replace(/\D/g, "").slice(-10);
-            customerPhoneMap.set(clean, c.id);
-          }
-        }
-      }
-
-      audienceList = uniquePhones.map((p) => ({
-        customerId: customerPhoneMap.get(p.slice(-10)) || null,
-        phone: p,
-      }));
-    } else {
-      // ALL_CUSTOMERS mode
-      let custsQuery = db
-        .select({
-          id: customers.id,
-          phone: customers.phone,
-          name: customers.name,
-        })
-        .from(customers);
-
-      let custs: { id: string; phone: string | null; name: string | null }[];
-
-      if (locationId && locationId !== "ALL") {
-        custs = await custsQuery
-          .innerJoin(crmCustomerProfiles, eq(customers.id, crmCustomerProfiles.customerId))
-          .where(
-            and(
-              eq(customers.organizationId, organizationId),
-              eq(crmCustomerProfiles.preferredLocationId, locationId)
-            )
-          );
-      } else {
-        custs = await custsQuery.where(eq(customers.organizationId, organizationId));
-      }
-
-      const validCusts = custs.filter(
-        (c) => c.phone && c.phone.trim().replace(/\D/g, "").length >= 10
-      );
-
-      // Deduplicate by 10-digit normalized phone number
-      const seenPhones = new Set<string>();
-      for (const c of validCusts) {
-        const clean = c.phone!.trim().replace(/\D/g, "").slice(-10);
-        if (!seenPhones.has(clean)) {
-          seenPhones.add(clean);
-          audienceList.push({
-            customerId: c.id,
-            phone: c.phone!.trim(),
-            name: c.name || undefined,
-          });
-        }
-      }
-    }
+    const audienceList = await resolveCampaignAudience({
+      organizationId,
+      locationId,
+      audienceType,
+      customNumbers,
+      excludeMessagedInDays,
+    });
 
     if (audienceList.length === 0) {
       return {

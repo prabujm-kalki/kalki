@@ -1,8 +1,17 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
 import { useSessionView } from "@/components/AppShell";
-import { launchMarketingCampaign } from "@/domains/marketing/campaignService";
+import {
+  launchMarketingCampaign,
+  previewCampaignAudienceCount,
+} from "@/domains/marketing/campaignService";
+import {
+  CAMPAIGN_AUDIENCE_OPTIONS,
+  normalizeAudienceType,
+  type CampaignAudienceType,
+} from "@/domains/marketing/audienceTypes";
 import {
   buildDefaultBindings,
   extractTemplateSchema,
@@ -67,6 +76,7 @@ interface CampaignItem {
 
 export default function MarketingCampaignsPage() {
   const { selected } = useSessionView();
+  const searchParams = useSearchParams();
   const [campaigns, setCampaigns] = useState<CampaignItem[]>([]);
   const [availableTemplates, setAvailableTemplates] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -120,8 +130,11 @@ export default function MarketingCampaignsPage() {
   const [walletAmountInput, setWalletAmountInput] = useState("");
   const [savingWallet, setSavingWallet] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
-  const [audienceType, setAudienceType] = useState<"ALL_CUSTOMERS" | "CUSTOM_LIST">("ALL_CUSTOMERS");
+  const [audienceType, setAudienceType] = useState<CampaignAudienceType>("ALL_CUSTOMERS");
   const [customPhones, setCustomPhones] = useState("");
+  const [excludeRecentlyMessaged, setExcludeRecentlyMessaged] = useState(false);
+  const [audiencePreviewCount, setAudiencePreviewCount] = useState<number | null>(null);
+  const [loadingAudienceCount, setLoadingAudienceCount] = useState(false);
   const [headerMediaType, setHeaderMediaType] = useState<"NONE" | "IMAGE" | "VIDEO" | "DOCUMENT">("NONE");
   const [headerMediaId, setHeaderMediaId] = useState<string | null>(null);
   const [headerMediaFilename, setHeaderMediaFilename] = useState<string | null>(null);
@@ -312,6 +325,66 @@ export default function MarketingCampaignsPage() {
     fetchAvailableTemplates();
     fetchWaStatus();
   }, [selected?.organizationId, selected?.locationId]);
+
+  // Honor ?segment= and ?exclude7Days= when arriving from Audience Builder
+  useEffect(() => {
+    const segmentParam = searchParams.get("segment");
+    const excludeParam = searchParams.get("exclude7Days");
+    if (segmentParam) {
+      setAudienceType(normalizeAudienceType(segmentParam));
+      setExcludeRecentlyMessaged(excludeParam === "true");
+      setIsModalOpen(true);
+    }
+  }, [searchParams]);
+
+  // Live recipient count preview whenever modal audience settings change
+  useEffect(() => {
+    if (!isModalOpen || !selected?.organizationId) return;
+    let cancelled = false;
+
+    const customList =
+      audienceType === "CUSTOM_LIST"
+        ? customPhones
+            .split(/[\n,]+/)
+            .map((p) => p.trim())
+            .filter(Boolean)
+        : undefined;
+
+    setLoadingAudienceCount(true);
+    const timer = setTimeout(() => {
+      previewCampaignAudienceCount({
+        organizationId: selected.organizationId,
+        locationId: selected.locationId || null,
+        audienceType,
+        customNumbers: customList,
+        excludeMessagedInDays:
+          excludeRecentlyMessaged && audienceType !== "CUSTOM_LIST" ? 7 : null,
+      })
+        .then((res) => {
+          if (!cancelled && res.success) {
+            setAudiencePreviewCount(res.count);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setAudiencePreviewCount(null);
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingAudienceCount(false);
+        });
+    }, 150);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    isModalOpen,
+    selected?.organizationId,
+    selected?.locationId,
+    audienceType,
+    customPhones,
+    excludeRecentlyMessaged,
+  ]);
 
   // Auto-refresh live progress while any campaign is actively dispatching
   useEffect(() => {
@@ -504,6 +577,8 @@ export default function MarketingCampaignsPage() {
         channel: "WHATSAPP",
         audienceType,
         customNumbers: audienceType === "CUSTOM_LIST" ? phones : undefined,
+        excludeMessagedInDays:
+          excludeRecentlyMessaged && audienceType !== "CUSTOM_LIST" ? 7 : null,
         templateParams: legacyPreviewParams.length > 0 ? legacyPreviewParams : undefined,
         paramMappings:
           selectedTemplateSchema && slotCount > 0 ? paramBindings : undefined,
@@ -1828,15 +1903,63 @@ export default function MarketingCampaignsPage() {
 
                 {/* Target Audience */}
                 <div className="kalki-form-group">
-                  <label className="kalki-form-label">Audience Selection *</label>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.35rem" }}>
+                    <label className="kalki-form-label" style={{ marginBottom: 0 }}>
+                      Audience Selection *
+                    </label>
+                    <span
+                      style={{
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        padding: "0.15rem 0.55rem",
+                        borderRadius: "9999px",
+                        backgroundColor:
+                          audiencePreviewCount === 0 ? "#fef2f2" : "#f0fdf4",
+                        color:
+                          audiencePreviewCount === 0 ? "#b91c1c" : "#15803d",
+                        border: `1px solid ${audiencePreviewCount === 0 ? "#fecaca" : "#bbf7d0"}`,
+                      }}
+                    >
+                      {loadingAudienceCount
+                        ? "Counting recipients..."
+                        : audiencePreviewCount !== null
+                        ? `${audiencePreviewCount} reachable recipient${audiencePreviewCount === 1 ? "" : "s"}`
+                        : "Ready"}
+                    </span>
+                  </div>
                   <select
                     value={audienceType}
-                    onChange={(e) => setAudienceType(e.target.value as any)}
+                    onChange={(e) => setAudienceType(e.target.value as CampaignAudienceType)}
                     className="kalki-form-select"
                   >
-                    <option value="ALL_CUSTOMERS">All ERP Customers (Registered 10-Digit Phones)</option>
-                    <option value="CUSTOM_LIST">Custom Phone Numbers List</option>
+                    {CAMPAIGN_AUDIENCE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
+                  {audienceType !== "CUSTOM_LIST" && (
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.5rem",
+                        marginTop: "0.55rem",
+                        fontSize: "0.8rem",
+                        color: "#475569",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={excludeRecentlyMessaged}
+                        onChange={(e) => setExcludeRecentlyMessaged(e.target.checked)}
+                      />
+                      <span>
+                        Exclude customers already messaged in the last 7 days (respects WhatsApp opt-outs)
+                      </span>
+                    </label>
+                  )}
                 </div>
 
                 {/* Custom Phone Numbers Textarea */}
