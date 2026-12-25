@@ -45,6 +45,17 @@ export async function POST(
     if (hasLineChanges) {
       const hasInvalidItem = body.lines.some((l: any) => !l.itemId);
       if (hasInvalidItem) return NextResponse.json({ error: "Missing itemId in payload" }, { status: 400 });
+
+      const isApprovingOrder = action !== 'reject' && action !== 'cancel' && action !== 'return' && currentPo.status !== 'audited';
+      if (isApprovingOrder) {
+        const hasPositiveQty = body.lines.some((l: any) => Number(l.orderedQuantity || 0) > 0);
+        if (!hasPositiveQty) {
+          return NextResponse.json(
+            { error: "Cannot approve a Purchase Order with zero ordered items. Enter at least one quantity greater than 0 or reject/cancel the PO." },
+            { status: 400 }
+          );
+        }
+      }
       
       let newTotal = 0;
       
@@ -62,8 +73,20 @@ export async function POST(
       
       if (currentPo.status === 'audited' && newTotal > 0) {
         finalCashierBillAmount = newTotal.toString();
-      } else if (currentPo.status !== 'audited' && newTotal > 0) {
+      } else if (currentPo.status !== 'audited') {
         finalTotalAmount = newTotal;
+      }
+    } else if (action !== 'reject' && action !== 'cancel' && action !== 'return' && currentPo.status !== 'audited') {
+      const existingLines = await db
+        .select({ orderedQuantity: purchaseOrderLines.orderedQuantity })
+        .from(purchaseOrderLines)
+        .where(eq(purchaseOrderLines.poId, resolvedParams.id));
+      const hasPositiveQty = existingLines.some((l) => Number(l.orderedQuantity || 0) > 0);
+      if (!hasPositiveQty) {
+        return NextResponse.json(
+          { error: "Cannot approve a Purchase Order with zero ordered items. Enter at least one quantity greater than 0 or reject/cancel the PO." },
+          { status: 400 }
+        );
       }
     }
 

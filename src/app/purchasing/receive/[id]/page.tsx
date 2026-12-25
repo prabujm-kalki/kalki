@@ -150,6 +150,37 @@ export default function POReceivePage() {
     }
   };
 
+  const handleCancelEmptyPo = async () => {
+    if (!id || submitting) return;
+    if (!confirm("Cancel this Purchase Order? Since it has 0 ordered items, cancelling will remove it from pending receipts.")) {
+      return;
+    }
+    setSubmitting(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/purchase-orders/${id}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "cancel" }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || "Failed to cancel Purchase Order");
+      }
+      alert("Purchase Order cancelled.");
+      if (fromDashboard) {
+        router.push(`/${tenantQuery}`);
+        router.refresh();
+      } else {
+        router.push(`/purchasing/reports?type=pending_receipts${organizationId ? `&organizationId=${organizationId}` : ""}${locationId ? `&locationId=${locationId}` : ""}`);
+      }
+    } catch (err: any) {
+      setError(err.message || "An error occurred while cancelling the Purchase Order");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   if (loading) {
     return (
       <div style={{ padding: "40px 24px", textAlign: "center", color: "#64748b", fontFamily: "sans-serif" }}>
@@ -604,42 +635,73 @@ export default function POReceivePage() {
             gap: "12px",
             backgroundColor: "#fafbfc"
           }}>
-            {!allAcknowledged ? (
-              <span style={{ fontSize: "12px", color: "#c2410c", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                <AlertCircle size={15} />
-                <span>Please acknowledge all {totalItemsCount} items ({totalItemsCount - acknowledgedCount} remaining) before confirming receipt.</span>
-              </span>
+            {totalItemsCount === 0 ? (
+              <>
+                <span style={{ fontSize: "12px", color: "#b91c1c", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                  <AlertCircle size={15} />
+                  <span>This Purchase Order has no ordered items (all quantities are 0).</span>
+                </span>
+                {po?.status !== "cancelled" && po?.status !== "rejected" && (
+                  <button
+                    type="button"
+                    onClick={handleCancelEmptyPo}
+                    disabled={submitting}
+                    style={{
+                      backgroundColor: "#dc2626",
+                      color: "#ffffff",
+                      padding: "10px 20px",
+                      borderRadius: "6px",
+                      border: "none",
+                      cursor: submitting ? "not-allowed" : "pointer",
+                      fontWeight: 600,
+                      fontSize: "13px",
+                      opacity: submitting ? 0.7 : 1,
+                    }}
+                  >
+                    {submitting ? "Cancelling..." : "Cancel This PO"}
+                  </button>
+                )}
+              </>
             ) : (
-              <span style={{ fontSize: "12px", color: "#16a34a", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                <CheckCircle2 size={15} />
-                <span>All {totalItemsCount} items verified. Ready to record in inventory ledger.</span>
-              </span>
-            )}
+              <>
+                {!allAcknowledged ? (
+                  <span style={{ fontSize: "12px", color: "#c2410c", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                    <AlertCircle size={15} />
+                    <span>Please acknowledge all {totalItemsCount} items ({totalItemsCount - acknowledgedCount} remaining) before confirming receipt.</span>
+                  </span>
+                ) : (
+                  <span style={{ fontSize: "12px", color: "#16a34a", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                    <CheckCircle2 size={15} />
+                    <span>All {totalItemsCount} items verified. Ready to record in inventory ledger.</span>
+                  </span>
+                )}
 
-            <button 
-              type="button"
-              onClick={handleSubmit}
-              disabled={!allAcknowledged || submitting}
-              style={{
-                backgroundColor: allAcknowledged ? "#2563eb" : "#cbd5e1",
-                color: allAcknowledged ? "#ffffff" : "#64748b",
-                padding: "10px 24px",
-                borderRadius: "6px",
-                border: "none",
-                cursor: (!allAcknowledged || submitting) ? "not-allowed" : "pointer",
-                fontWeight: 600,
-                fontSize: "13px",
-                boxShadow: allAcknowledged ? "0 2px 4px rgba(37, 99, 235, 0.25)" : "none",
-                transition: "all 0.2s ease"
-              }}
-              title={!allAcknowledged ? `Please verify all ${totalItemsCount} items to enable confirmation` : "Confirm Goods Receipt"}
-            >
-              {submitting ? "Processing..." : (
-                allAcknowledged 
-                  ? "Confirm Goods Receipt" 
-                  : `Verify All Items to Confirm (${acknowledgedCount}/${totalItemsCount})`
-              )}
-            </button>
+                <button 
+                  type="button"
+                  onClick={handleSubmit}
+                  disabled={!allAcknowledged || submitting}
+                  style={{
+                    backgroundColor: allAcknowledged ? "#2563eb" : "#cbd5e1",
+                    color: allAcknowledged ? "#ffffff" : "#64748b",
+                    padding: "10px 24px",
+                    borderRadius: "6px",
+                    border: "none",
+                    cursor: (!allAcknowledged || submitting) ? "not-allowed" : "pointer",
+                    fontWeight: 600,
+                    fontSize: "13px",
+                    boxShadow: allAcknowledged ? "0 2px 4px rgba(37, 99, 235, 0.25)" : "none",
+                    transition: "all 0.2s ease"
+                  }}
+                  title={!allAcknowledged ? `Please verify all ${totalItemsCount} items to enable confirmation` : "Confirm Goods Receipt"}
+                >
+                  {submitting ? "Processing..." : (
+                    allAcknowledged 
+                      ? "Confirm Goods Receipt" 
+                      : `Verify All Items to Confirm (${acknowledgedCount}/${totalItemsCount})`
+                  )}
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>

@@ -232,6 +232,15 @@ export default async function PurchaseReportsPage({
   const isSpotView = filterType === "spot_purchases";
   const isRoutinesView = filterType === "routine_automations";
 
+  const parseIstDateBoundary = (dateStr: string, endOfDay: boolean): Date => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      return new Date(`${dateStr}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}+05:30`);
+    }
+    const d = new Date(dateStr);
+    if (endOfDay) d.setHours(23, 59, 59, 999);
+    return d;
+  };
+
   // Data fetching based on view mode
   let pendingBillsData: any[] = [];
   let reportData: any[] = [];
@@ -346,12 +355,10 @@ export default async function PurchaseReportsPage({
     }
 
     if (dateFrom) {
-      spotConditions.push(gte(spotPurchases.createdAt, new Date(dateFrom)));
+      spotConditions.push(gte(spotPurchases.createdAt, parseIstDateBoundary(dateFrom, false)));
     }
     if (dateTo) {
-      const toDate = new Date(dateTo);
-      toDate.setHours(23, 59, 59, 999);
-      spotConditions.push(lte(spotPurchases.createdAt, toDate));
+      spotConditions.push(lte(spotPurchases.createdAt, parseIstDateBoundary(dateTo, true)));
     }
     if (categoryFilter) {
       spotConditions.push(sql`COALESCE(${itemCategories.name}, 'General') = ${categoryFilter}`);
@@ -395,6 +402,9 @@ export default async function PurchaseReportsPage({
     } else if (filterType === "pending_receipts") {
       // Matches Pending Receipts metric on dashboard
       conditions.push(inArray(purchaseOrders.status, ["pending_receipt", "sent_to_vendor", "ordered", "in_transit", "approved"]));
+    } else if (filterType === "all") {
+      // Total Spend / All Purchases excludes cancelled & rejected POs to match Dashboard KPI & Purchase by Category
+      conditions.push(sql`${purchaseOrders.status} NOT IN ('cancelled', 'rejected')`);
     }
     
     if (vendorFilter) {
@@ -429,13 +439,11 @@ export default async function PurchaseReportsPage({
     
     // Date Filtering (For pending_receipts, only filter if explicitly requested via form so dashboard count matches)
     if (dateFrom && (filterType !== "pending_receipts" || resolvedParams.from)) {
-      conditions.push(gte(purchaseOrders.createdAt, new Date(dateFrom)));
+      conditions.push(gte(purchaseOrders.createdAt, parseIstDateBoundary(dateFrom, false)));
     }
     
     if (dateTo && (filterType !== "pending_receipts" || resolvedParams.to)) {
-      const toDate = new Date(dateTo);
-      toDate.setHours(23, 59, 59, 999);
-      conditions.push(lte(purchaseOrders.createdAt, toDate));
+      conditions.push(lte(purchaseOrders.createdAt, parseIstDateBoundary(dateTo, true)));
     }
 
     reportData = await db
@@ -461,14 +469,10 @@ export default async function PurchaseReportsPage({
       const spotConditions: any[] = [];
       if (organizationId) spotConditions.push(eq(spotPurchases.organizationId, organizationId));
       if (locationId && locationId !== "ALL") spotConditions.push(eq(spotPurchases.locationId, locationId));
-      if (dateFrom) spotConditions.push(gte(spotPurchases.createdAt, new Date(dateFrom)));
-      if (dateTo) {
-        const toDate = new Date(dateTo);
-        toDate.setHours(23, 59, 59, 999);
-        spotConditions.push(lte(spotPurchases.createdAt, toDate));
-      }
+      if (dateFrom) spotConditions.push(gte(spotPurchases.createdAt, parseIstDateBoundary(dateFrom, false)));
+      if (dateTo) spotConditions.push(lte(spotPurchases.createdAt, parseIstDateBoundary(dateTo, true)));
+      spotConditions.push(ne(spotPurchases.auditStatus, "VOIDED"));
       if (categoryFilter) {
-        spotConditions.push(ne(spotPurchases.auditStatus, "VOIDED"));
         spotConditions.push(sql`COALESCE(${itemCategories.name}, 'General') = ${categoryFilter}`);
       }
       const spotRows = await db
@@ -498,7 +502,46 @@ export default async function PurchaseReportsPage({
       spotSpendIncluded = spotRows.reduce((sum, r) => sum + Number(r.totalAmount || 0), 0);
     }
 
-    totalSpend = reportData.reduce((acc, curr) => acc + Number(curr.cashierBillAmount || curr.totalAmount || 0), 0) + spotSpendIncluded;
+    // When filtering by category, prorate mixed-category POs by line weight so Total Spend matches Dashboard Purchase by Category
+    let poSpendSum = 0;
+    if (categoryFilter && reportData.length > 0) {
+      const poIds = reportData.map((r) => r.id);
+      const poLines = await db
+        .select({
+          poId: purchaseOrderLines.poId,
+          categoryName: sql<string>`COALESCE(${itemCategories.name}, 'General')`,
+          lineWeight: sql<number>`COALESCE((COALESCE(${purchaseOrderLines.receivedQuantity}, ${purchaseOrderLines.orderedQuantity})::numeric) * (${purchaseOrderLines.unitRate}::numeric), 0)`,
+        })
+        .from(purchaseOrderLines)
+        .innerJoin(items, eq(purchaseOrderLines.itemId, items.id))
+        .leftJoin(itemCategories, eq(items.categoryId, itemCategories.id))
+        .where(inArray(purchaseOrderLines.poId, poIds));
+
+      const linesByPo = new Map<string, { categoryName: string; weight: number }[]>();
+      for (const l of poLines) {
+        const arr = linesByPo.get(l.poId) || [];
+        arr.push({ categoryName: l.categoryName, weight: Number(l.lineWeight || 0) });
+        linesByPo.set(l.poId, arr);
+      }
+
+      for (const po of reportData) {
+        const poTotal = Number(po.cashierBillAmount || po.totalAmount || 0);
+        const lines = linesByPo.get(po.id) || [];
+        const totalWeight = lines.reduce((s, l) => s + l.weight, 0);
+        if (totalWeight > 0) {
+          const catWeight = lines
+            .filter((l) => l.categoryName === categoryFilter)
+            .reduce((s, l) => s + l.weight, 0);
+          poSpendSum += poTotal * (catWeight / totalWeight);
+        } else if (categoryFilter === "General") {
+          poSpendSum += poTotal;
+        }
+      }
+    } else {
+      poSpendSum = reportData.reduce((acc, curr) => acc + Number(curr.cashierBillAmount || curr.totalAmount || 0), 0);
+    }
+
+    totalSpend = Math.round(poSpendSum + spotSpendIncluded);
   }
 
   // Filter Titles & Badges

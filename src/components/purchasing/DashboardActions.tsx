@@ -191,7 +191,8 @@ export function DashboardActions({
         }
         router.refresh();
       } else {
-        alert(`Failed to ${action} PO`);
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || `Failed to ${action} PO`);
       }
     } catch (e) {
       alert("An error occurred");
