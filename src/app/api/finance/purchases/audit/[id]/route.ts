@@ -217,12 +217,31 @@ export async function POST(
       // 2. Update lines and catalog tier prices if provided
       for (const line of lines) {
         if (line.id) {
-          await tx.update(purchaseOrderLines)
-            .set({
-              receivedQuantity: line.receivedQuantity !== undefined ? String(line.receivedQuantity) : undefined,
-              unitRate: line.unitRate !== undefined ? String(line.unitRate) : undefined,
-            })
-            .where(eq(purchaseOrderLines.id, line.id));
+          const lineUpdate: { receivedQuantity?: string | null; unitRate?: string } = {};
+
+          if (line.receivedQuantity === null || line.receivedQuantity === "") {
+            lineUpdate.receivedQuantity = null;
+          } else if (line.receivedQuantity !== undefined) {
+            const parsedQty = Number(line.receivedQuantity);
+            if (!Number.isFinite(parsedQty)) {
+              throw new Error(`Invalid receivedQuantity for line ${line.id}`);
+            }
+            lineUpdate.receivedQuantity = String(line.receivedQuantity);
+          }
+
+          if (line.unitRate !== undefined && line.unitRate !== null && line.unitRate !== "") {
+            const parsedRate = Number(line.unitRate);
+            if (!Number.isFinite(parsedRate)) {
+              throw new Error(`Invalid unitRate for line ${line.id}`);
+            }
+            lineUpdate.unitRate = String(line.unitRate);
+          }
+
+          if (Object.keys(lineUpdate).length > 0) {
+            await tx.update(purchaseOrderLines)
+              .set(lineUpdate)
+              .where(eq(purchaseOrderLines.id, line.id));
+          }
         }
 
         // If auditor updated selling tiers for the item, persist to master catalog
