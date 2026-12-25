@@ -18,6 +18,7 @@ import {
   time,
   decimal,
 } from "drizzle-orm/pg-core";
+import type { TemplateParamBinding } from "../domains/marketing/templateParams";
 import { sql } from "drizzle-orm";
 
 export const organizations = pgTable(
@@ -4014,7 +4015,8 @@ export const marketingCampaigns = pgTable("marketing_campaigns", {
   headerMediaType: varchar("header_media_type", { length: 20 }), // IMAGE, VIDEO, DOCUMENT, or null
   headerMediaId: text("header_media_id"), // Meta Graph API Media ID (uploaded once per campaign)
   headerMediaUrl: text("header_media_url"), // Optional public URL fallback or preview path
-  templateParams: jsonb("template_params").$type<string[]>().default([]), // Body variable values for queued dispatch
+  templateParams: jsonb("template_params").$type<string[]>().default([]), // Legacy body variable values for queued dispatch
+  paramMappings: jsonb("param_mappings").$type<TemplateParamBinding[]>().default([]), // Structured CRM/static parameter bindings
   status: varchar("status", { length: 30 }).default("DRAFT").notNull(), // DRAFT, RUNNING, COMPLETED, PAUSED, CANCELLED
   
   // Funnel Pipeline Counts
@@ -4121,6 +4123,8 @@ export const whatsappTemplates = pgTable('whatsapp_templates', {
   headerText: text('header_text'),
   footerText: text('footer_text'),
   variableCount: integer('variable_count').default(0).notNull(),
+  components: jsonb('components').$type<any[]>().default([]), // Full Meta Cloud API template components schema (HEADER, BODY, FOOTER, BUTTONS, CAROUSEL)
+  defaultParamMapping: jsonb('default_param_mapping').$type<TemplateParamBinding[]>().default([]), // Saved default CRM/static parameter bindings
   metaTemplateId: varchar('meta_template_id', { length: 255 }), // Meta assigned ID
   rejectionReason: text('rejection_reason'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

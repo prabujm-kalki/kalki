@@ -4,6 +4,13 @@ import { useState, useEffect } from "react";
 import { useSessionView } from "@/components/AppShell";
 import { launchMarketingCampaign } from "@/domains/marketing/campaignService";
 import {
+  buildDefaultBindings,
+  extractTemplateSchema,
+  resolveParamBindings,
+  type TemplateParamBinding,
+  type TemplateParamSource,
+} from "@/domains/marketing/templateParams";
+import {
   Megaphone,
   Plus,
   RefreshCw,
@@ -84,7 +91,11 @@ export default function MarketingCampaignsPage() {
   const [customTemplateName, setCustomTemplateName] = useState("");
   const [templateLanguage, setTemplateLanguage] = useState("en_US");
   const [templateVariables, setTemplateVariables] = useState("");
-  const [paramValues, setParamValues] = useState<string[]>([]);
+  const [paramBindings, setParamBindings] = useState<TemplateParamBinding[]>([]);
+  const [saveAsTemplateDefault, setSaveAsTemplateDefault] = useState(true);
+  const [testPhone, setTestPhone] = useState("");
+  const [sendingTest, setSendingTest] = useState(false);
+  const [testFeedback, setTestFeedback] = useState<{ ok: boolean; message: string } | null>(null);
   const [audienceType, setAudienceType] = useState<"ALL_CUSTOMERS" | "CUSTOM_LIST">("ALL_CUSTOMERS");
   const [customPhones, setCustomPhones] = useState("");
   const [headerMediaType, setHeaderMediaType] = useState<"NONE" | "IMAGE" | "VIDEO" | "DOCUMENT">("NONE");
@@ -214,7 +225,8 @@ export default function MarketingCampaignsPage() {
           } else {
             setHeaderMediaType("NONE");
           }
-          setParamValues(Array(first.variableCount || 0).fill(""));
+          const schema = extractTemplateSchema(first);
+          setParamBindings(buildDefaultBindings(schema, first.defaultParamMapping));
         }
       }
     } catch (e) {
@@ -286,6 +298,60 @@ export default function MarketingCampaignsPage() {
         null
       : null;
 
+  const selectedTemplateSchema = selectedTemplate ? extractTemplateSchema(selectedTemplate) : null;
+
+  const handleSendTestMessage = async () => {
+    const effectiveTemplate = (
+      templateSelectionMode === "CUSTOM" ? customTemplateName : templateName
+    ).trim();
+
+    if (!selected?.organizationId || !effectiveTemplate) return;
+    if (!testPhone.trim() || testPhone.trim().replace(/\D/g, "").length < 10) {
+      setTestFeedback({ ok: false, message: "Enter a valid 10+ digit test phone number." });
+      return;
+    }
+
+    setSendingTest(true);
+    setTestFeedback(null);
+    try {
+      const customVars = templateVariables
+        .split(",")
+        .map((v) => v.trim())
+        .filter(Boolean);
+
+      const res = await fetch("/api/marketing/campaigns/send-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          organizationId: selected.organizationId,
+          locationId: selected.locationId || null,
+          testPhone: testPhone.trim(),
+          templateName: effectiveTemplate,
+          templateLanguage,
+          paramMappings:
+            selectedTemplateSchema && selectedTemplateSchema.slots.length > 0
+              ? paramBindings
+              : undefined,
+          templateParams: templateSelectionMode === "CUSTOM" ? customVars : undefined,
+          headerMediaType: headerMediaType !== "NONE" ? headerMediaType : null,
+          headerMediaId: headerMediaType !== "NONE" ? headerMediaId : null,
+          headerMediaUrl:
+            headerMediaType !== "NONE" && headerMediaUrl.trim() ? headerMediaUrl.trim() : null,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setTestFeedback({ ok: true, message: json.message || "Test message sent!" });
+      } else {
+        setTestFeedback({ ok: false, message: json.error || "Failed to send test message." });
+      }
+    } catch (err: any) {
+      setTestFeedback({ ok: false, message: err?.message || "Network error sending test." });
+    } finally {
+      setSendingTest(false);
+    }
+  };
+
   // Handle Form Submission invoking Server Action
   const handleLaunchCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -304,23 +370,26 @@ export default function MarketingCampaignsPage() {
       .map((p) => p.trim())
       .filter((p) => p.length >= 10);
 
-    const expectedVarCount = selectedTemplate?.variableCount ?? 0;
-    const rawVars =
-      selectedTemplate && expectedVarCount > 0
-        ? Array.from({ length: expectedVarCount }, (_, idx) => (paramValues[idx] || "").trim())
-        : templateSelectionMode === "CUSTOM"
-        ? templateVariables
-            .split(",")
-            .map((v) => v.trim())
-            .filter(Boolean)
-        : [];
+    const slotCount = selectedTemplateSchema?.slots.length ?? 0;
+    const customVars = templateVariables
+      .split(",")
+      .map((v) => v.trim())
+      .filter(Boolean);
 
-    if (selectedTemplate && expectedVarCount > 0 && rawVars.some((v) => !v)) {
-      setLaunchError(
-        `Please fill in all ${expectedVarCount} required template parameter(s) ({{1}}${expectedVarCount > 1 ? `..{{${expectedVarCount}}}` : ""}).`
-      );
-      setLaunching(false);
-      return;
+    if (selectedTemplateSchema && slotCount > 0) {
+      for (const slot of selectedTemplateSchema.slots) {
+        const b = paramBindings.find(
+          (item) =>
+            item.component === slot.component &&
+            item.slot === slot.slot &&
+            (slot.component !== "BUTTON" || item.buttonIndex === slot.buttonIndex)
+        );
+        if (!b || (b.source === "static" && !b.value?.trim())) {
+          setLaunchError(`Please provide a value or CRM mapping for ${slot.label}.`);
+          setLaunching(false);
+          return;
+        }
+      }
     }
 
     const effectiveMediaType = headerMediaType !== "NONE" ? headerMediaType : null;
@@ -330,7 +399,28 @@ export default function MarketingCampaignsPage() {
       return;
     }
 
+    const legacyPreviewParams =
+      selectedTemplateSchema && slotCount > 0
+        ? resolveParamBindings(paramBindings, {
+            customerName: "{{name}}",
+            locationName: selected.locationName || undefined,
+          }).bodyParams
+        : customVars;
+
     try {
+      if (saveAsTemplateDefault && selectedTemplate?.id && selectedTemplateSchema && slotCount > 0) {
+        void fetch("/api/marketing/templates", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            organizationId: selected.organizationId,
+            action: "SAVE_PARAM_MAPPING",
+            templateId: selectedTemplate.id,
+            defaultParamMapping: paramBindings,
+          }),
+        });
+      }
+
       const result = await launchMarketingCampaign({
         organizationId: selected.organizationId,
         locationId: selected.locationId || null,
@@ -340,7 +430,9 @@ export default function MarketingCampaignsPage() {
         channel: "WHATSAPP",
         audienceType,
         customNumbers: audienceType === "CUSTOM_LIST" ? phones : undefined,
-        templateParams: rawVars.length > 0 ? rawVars : undefined,
+        templateParams: legacyPreviewParams.length > 0 ? legacyPreviewParams : undefined,
+        paramMappings:
+          selectedTemplateSchema && slotCount > 0 ? paramBindings : undefined,
         headerMediaType: effectiveMediaType,
         headerMediaId: effectiveMediaType ? headerMediaId : null,
         headerMediaUrl: effectiveMediaType && headerMediaUrl.trim() ? headerMediaUrl.trim() : null,
@@ -358,8 +450,13 @@ export default function MarketingCampaignsPage() {
           setHeaderMediaId(null);
           setHeaderMediaFilename(null);
           setHeaderMediaUrl("");
-          setParamValues(Array(selectedTemplate?.variableCount || 0).fill(""));
+          if (selectedTemplateSchema) {
+            setParamBindings(buildDefaultBindings(selectedTemplateSchema, selectedTemplate?.defaultParamMapping));
+          } else {
+            setParamBindings([]);
+          }
           setTemplateVariables("");
+          setTestFeedback(null);
           setMediaUploadError(null);
           setLaunchSuccess(null);
           fetchCampaigns();
@@ -1016,7 +1113,13 @@ export default function MarketingCampaignsPage() {
                         } else {
                           setHeaderMediaType("NONE");
                         }
-                        setParamValues(Array(match?.variableCount || 0).fill(""));
+                        if (match) {
+                          const schema = extractTemplateSchema(match);
+                          setParamBindings(buildDefaultBindings(schema, match.defaultParamMapping));
+                        } else {
+                          setParamBindings([]);
+                        }
+                        setTestFeedback(null);
                         setLaunchError(null);
                       }}
                       className="kalki-form-select"
@@ -1172,7 +1275,7 @@ export default function MarketingCampaignsPage() {
                 </div>
 
                 {/* Template Body Preview */}
-                {selectedTemplate?.bodyText && (
+                {selectedTemplateSchema && selectedTemplateSchema.bodyText && (
                   <div
                     style={{
                       background: "#f8fafc",
@@ -1198,105 +1301,163 @@ export default function MarketingCampaignsPage() {
                         style={{
                           fontSize: "0.72rem",
                           fontWeight: 600,
-                          color: (selectedTemplate.variableCount || 0) > 0 ? "#b45309" : "#15803d",
-                          background: (selectedTemplate.variableCount || 0) > 0 ? "#fef3c7" : "#dcfce7",
+                          color: selectedTemplateSchema.slots.length > 0 ? "#b45309" : "#15803d",
+                          background: selectedTemplateSchema.slots.length > 0 ? "#fef3c7" : "#dcfce7",
                           padding: "0.15rem 0.5rem",
                           borderRadius: "999px",
                         }}
                       >
-                        {(selectedTemplate.variableCount || 0) > 0
-                          ? `Requires ${selectedTemplate.variableCount} parameter${selectedTemplate.variableCount > 1 ? "s" : ""}`
+                        {selectedTemplateSchema.slots.length > 0
+                          ? `Requires ${selectedTemplateSchema.slots.length} parameter${selectedTemplateSchema.slots.length > 1 ? "s" : ""}`
                           : "No parameters needed"}
                       </span>
                     </div>
                     <div style={{ fontSize: "0.84rem", color: "#1e293b", lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
                       {(() => {
-                        let preview = selectedTemplate.bodyText as string;
-                        const count = selectedTemplate.variableCount || 0;
-                        for (let i = 1; i <= count; i++) {
-                          const val = (paramValues[i - 1] || "").trim();
-                          preview = preview.replaceAll(`{{${i}}}`, val ? `[${val}]` : `{{${i}}}`);
-                        }
+                        const resolvedPreview = resolveParamBindings(paramBindings, {
+                          customerName: "Prabhu",
+                          customerPhone: "9840433215",
+                          locationName: selected?.locationName || "Main Store",
+                        });
+                        let preview = selectedTemplateSchema.bodyText;
+                        resolvedPreview.bodyParams.forEach((val, idx) => {
+                          preview = preview.replaceAll(`{{${idx + 1}}}`, val ? `[${val}]` : `{{${idx + 1}}}`);
+                        });
                         return preview;
                       })()}
                     </div>
                   </div>
                 )}
 
-                {/* Template Parameters */}
+                {/* Structured Template Parameter Bindings */}
                 <div className="kalki-form-group">
-                  {selectedTemplate && (selectedTemplate.variableCount || 0) > 0 ? (
+                  {selectedTemplateSchema && selectedTemplateSchema.slots.length > 0 ? (
                     <>
                       <label className="kalki-form-label">
-                        Template Parameters * ({selectedTemplate.variableCount} required)
+                        Template Parameter Bindings * ({selectedTemplateSchema.slots.length} required)
                       </label>
-                      <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
-                        {Array.from({ length: selectedTemplate.variableCount }, (_, idx) => (
-                          <div key={idx} style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                            <span
+                      <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
+                        {selectedTemplateSchema.slots.map((slot) => {
+                          const current = paramBindings.find(
+                            (b) =>
+                              b.component === slot.component &&
+                              b.slot === slot.slot &&
+                              (slot.component !== "BUTTON" || b.buttonIndex === slot.buttonIndex)
+                          ) || {
+                            slot: slot.slot,
+                            component: slot.component,
+                            buttonIndex: slot.buttonIndex,
+                            buttonSubType: slot.buttonSubType,
+                            source: "static" as TemplateParamSource,
+                            value: "",
+                            fallback: "",
+                          };
+
+                          const updateBinding = (patch: Partial<TemplateParamBinding>) => {
+                            setParamBindings((prev) => {
+                              const idx = prev.findIndex(
+                                (b) =>
+                                  b.component === slot.component &&
+                                  b.slot === slot.slot &&
+                                  (slot.component !== "BUTTON" || b.buttonIndex === slot.buttonIndex)
+                              );
+                              const nextItem = { ...current, ...patch };
+                              if (idx >= 0) {
+                                const copy = [...prev];
+                                copy[idx] = nextItem;
+                                return copy;
+                              }
+                              return [...prev, nextItem];
+                            });
+                          };
+
+                          return (
+                            <div
+                              key={`${slot.component}-${slot.buttonIndex ?? 0}-${slot.slot}`}
                               style={{
-                                minWidth: "42px",
-                                fontSize: "0.78rem",
-                                fontWeight: 700,
-                                color: "#0f172a",
-                                background: "#f1f5f9",
-                                border: "1px solid #cbd5e1",
-                                borderRadius: "6px",
-                                padding: "0.45rem 0.5rem",
-                                textAlign: "center",
+                                display: "grid",
+                                gridTemplateColumns: "95px 155px 1fr",
+                                gap: "0.45rem",
+                                alignItems: "center",
                               }}
                             >
-                              {`{{${idx + 1}}}`}
-                            </span>
-                            <input
-                              type="text"
-                              required
-                              value={paramValues[idx] || ""}
-                              onChange={(e) => {
-                                const next = [...paramValues];
-                                next[idx] = e.target.value;
-                                setParamValues(next);
-                              }}
-                              placeholder={
-                                idx === 0
-                                  ? "e.g. {{name}} or Valued Customer"
-                                  : `Value for {{${idx + 1}}} (e.g. 20% OFF)`
-                              }
-                              className="kalki-form-input"
-                              style={{ flex: 1 }}
-                            />
-                            {idx === 0 && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const next = [...paramValues];
-                                  next[0] = "{{name}}";
-                                  setParamValues(next);
-                                }}
-                                title="Auto-fill each customer's name from CRM (falls back to Valued Customer)"
+                              <span
                                 style={{
-                                  padding: "0.45rem 0.65rem",
-                                  fontSize: "0.75rem",
-                                  fontWeight: 600,
-                                  color: "#15803d",
-                                  background: "#f0fdf4",
-                                  border: "1px solid #bbf7d0",
+                                  fontSize: "0.74rem",
+                                  fontWeight: 700,
+                                  color: "#0f172a",
+                                  background: "#f1f5f9",
+                                  border: "1px solid #cbd5e1",
                                   borderRadius: "6px",
-                                  cursor: "pointer",
+                                  padding: "0.45rem 0.4rem",
+                                  textAlign: "center",
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
                                   whiteSpace: "nowrap",
                                 }}
+                                title={slot.label}
                               >
-                                Use {"{{name}}"}
-                              </button>
-                            )}
-                          </div>
-                        ))}
+                                {slot.label}
+                              </span>
+
+                              <select
+                                value={current.source}
+                                onChange={(e) =>
+                                  updateBinding({ source: e.target.value as TemplateParamSource })
+                                }
+                                className="kalki-form-select"
+                                style={{ fontSize: "0.8rem", padding: "0.42rem 0.5rem" }}
+                              >
+                                <option value="customer.name">Customer Full Name</option>
+                                <option value="customer.firstName">Customer First Name</option>
+                                <option value="customer.phone">Customer Phone</option>
+                                <option value="location.name">Location / Store Name</option>
+                                <option value="static">Custom Static Text</option>
+                              </select>
+
+                              {current.source === "static" ? (
+                                <input
+                                  type="text"
+                                  required
+                                  value={current.value || ""}
+                                  onChange={(e) => updateBinding({ value: e.target.value })}
+                                  placeholder={`Value for ${slot.label} (e.g. 20% OFF)`}
+                                  className="kalki-form-input"
+                                />
+                              ) : (
+                                <input
+                                  type="text"
+                                  value={current.fallback || ""}
+                                  onChange={(e) => updateBinding({ fallback: e.target.value })}
+                                  placeholder="Fallback if missing (e.g. Valued Customer)"
+                                  className="kalki-form-input"
+                                />
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
-                      <span className="kalki-form-hint">
-                        Use <code>{"{{name}}"}</code> to personalize with each customer&apos;s CRM name (falls back to &quot;Valued Customer&quot; if unknown).
-                      </span>
+
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "0.45rem",
+                          marginTop: "0.55rem",
+                          fontSize: "0.78rem",
+                          color: "#334155",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={saveAsTemplateDefault}
+                          onChange={(e) => setSaveAsTemplateDefault(e.target.checked)}
+                        />
+                        Save these parameter bindings as the default for this template (also used by automations)
+                      </label>
                     </>
-                  ) : selectedTemplate ? (
+                  ) : selectedTemplateSchema ? (
                     <>
                       <label className="kalki-form-label">Template Parameters</label>
                       <div style={{ fontSize: "0.82rem", color: "#64748b", padding: "0.45rem 0" }}>
@@ -1317,6 +1478,64 @@ export default function MarketingCampaignsPage() {
                         Leave blank if your template does not have variable placeholders.
                       </span>
                     </>
+                  )}
+                </div>
+
+                {/* Pre-Flight Send Test Message */}
+                <div
+                  style={{
+                    background: "#f0fdf4",
+                    border: "1px solid #bbf7d0",
+                    borderRadius: "8px",
+                    padding: "0.75rem 0.9rem",
+                    marginBottom: "1rem",
+                  }}
+                >
+                  <label
+                    className="kalki-form-label"
+                    style={{ color: "#166534", marginBottom: "0.35rem", display: "block" }}
+                  >
+                    Pre-Flight Test (Recommended before bulk launch)
+                  </label>
+                  <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                    <input
+                      type="text"
+                      value={testPhone}
+                      onChange={(e) => setTestPhone(e.target.value)}
+                      placeholder="Enter your 10-digit WhatsApp number"
+                      className="kalki-form-input"
+                      style={{ flex: 1, background: "#ffffff" }}
+                    />
+                    <button
+                      type="button"
+                      disabled={sendingTest}
+                      onClick={() => void handleSendTestMessage()}
+                      style={{
+                        padding: "0.5rem 0.9rem",
+                        background: "#16a34a",
+                        color: "#ffffff",
+                        border: "none",
+                        borderRadius: "6px",
+                        fontSize: "0.8rem",
+                        fontWeight: 600,
+                        cursor: sendingTest ? "not-allowed" : "pointer",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {sendingTest ? "Sending..." : "Send Test"}
+                    </button>
+                  </div>
+                  {testFeedback && (
+                    <div
+                      style={{
+                        marginTop: "0.45rem",
+                        fontSize: "0.78rem",
+                        fontWeight: 600,
+                        color: testFeedback.ok ? "#15803d" : "#dc2626",
+                      }}
+                    >
+                      {testFeedback.message}
+                    </div>
                   )}
                 </div>
 

@@ -134,6 +134,7 @@ export async function POST(req: NextRequest) {
               headerText,
               footerText,
               variableCount,
+              components: t.components || [],
               metaTemplateId: t.id,
               rejectionReason: t.rejected_reason || null,
               updatedAt: new Date(),
@@ -152,6 +153,7 @@ export async function POST(req: NextRequest) {
             headerText,
             footerText,
             variableCount,
+            components: t.components || [],
             metaTemplateId: t.id,
             rejectionReason: t.rejected_reason || null,
           });
@@ -295,6 +297,7 @@ export async function POST(req: NextRequest) {
           headerText: headerText || null,
           footerText: footerText || null,
           variableCount,
+          components: components || [],
           metaTemplateId,
         })
         .returning();
@@ -343,6 +346,7 @@ export async function POST(req: NextRequest) {
           footerText,
           bodyText,
           variableCount,
+          components: Array.isArray(body.components) ? body.components : [],
         })
         .returning();
 
@@ -350,6 +354,43 @@ export async function POST(req: NextRequest) {
         success: true,
         message: "Template saved into Kalki BOS Template Catalog!",
         data: saved,
+      });
+    }
+
+    // =========================================================================
+    // ACTION 4: SAVE DEFAULT PARAMETER MAPPING FOR A TEMPLATE
+    // =========================================================================
+    if (action === "SAVE_PARAM_MAPPING") {
+      const { templateId, defaultParamMapping } = body;
+      if (!templateId || !Array.isArray(defaultParamMapping)) {
+        return NextResponse.json(
+          { error: "templateId and defaultParamMapping array are required" },
+          { status: 400 }
+        );
+      }
+
+      const [updated] = await db
+        .update(whatsappTemplates)
+        .set({
+          defaultParamMapping,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(whatsappTemplates.id, templateId),
+            eq(whatsappTemplates.organizationId, organizationId)
+          )
+        )
+        .returning();
+
+      if (!updated) {
+        return NextResponse.json({ error: "Template not found" }, { status: 404 });
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: "Default parameter mapping saved to template!",
+        data: updated,
       });
     }
 

@@ -54,7 +54,7 @@ describe("launchMarketingCampaign template validation", () => {
     });
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain("requires 2 body parameter(s)");
+    expect(result.error).toContain("requires 2 parameter(s)");
   });
 
   it("rejects campaign when template requires IMAGE header but no media is provided", async () => {
@@ -91,6 +91,6 @@ describe("launchMarketingCampaign template validation", () => {
     });
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain("does not accept body parameters");
+    expect(result.error).toContain("does not accept variable parameters");
   });
 });

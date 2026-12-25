@@ -1,7 +1,14 @@
 import { db } from "../src/db";
-import { marketingTemplates, marketingTemplateAudiences, customers } from "../src/db/schema";
+import { marketingTemplates, marketingTemplateAudiences, customers, whatsappTemplates } from "../src/db/schema";
 import { eq, and } from "drizzle-orm";
 import { sendWhatsAppTemplate } from "../src/lib/whatsapp";
+import {
+  buildDefaultBindings,
+  extractTemplateSchema,
+  resolveParamBindings,
+  validateTemplatePayload,
+  type TemplateParamBinding,
+} from "../src/domains/marketing/templateParams";
 
 // Rate limiting sleep helper to stay within Meta Cloud API tiers
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -23,6 +30,7 @@ export async function runMarketingCampaigns() {
     const activeTemplates = await db
       .select({
         id: marketingTemplates.id,
+        organizationId: marketingTemplates.organizationId,
         name: marketingTemplates.name,
         cycleDurationWeeks: marketingTemplates.cycleDurationWeeks,
         status: marketingTemplates.status,
@@ -71,6 +79,54 @@ export async function runMarketingCampaigns() {
 
       console.log(`    Active Audiences to Process: ${activeAudiences.length}`);
 
+      const sanitizedSlug = template.name.toLowerCase().replace(/[^a-z0-9_]/g, "_");
+      const [waTpl] = await db
+        .select({
+          name: whatsappTemplates.name,
+          language: whatsappTemplates.language,
+          headerType: whatsappTemplates.headerType,
+          headerText: whatsappTemplates.headerText,
+          bodyText: whatsappTemplates.bodyText,
+          variableCount: whatsappTemplates.variableCount,
+          components: whatsappTemplates.components,
+          defaultParamMapping: whatsappTemplates.defaultParamMapping,
+        })
+        .from(whatsappTemplates)
+        .where(
+          and(
+            eq(whatsappTemplates.organizationId, template.organizationId),
+            eq(whatsappTemplates.name, sanitizedSlug)
+          )
+        )
+        .limit(1);
+
+      let automationBindings: TemplateParamBinding[] = [
+        { slot: 1, component: "BODY", source: "customer.name", fallback: "Valued Customer" },
+      ];
+      let resolvedTemplateLang: string | undefined = undefined;
+
+      if (waTpl) {
+        resolvedTemplateLang = waTpl.language;
+        const schema = extractTemplateSchema(waTpl);
+        const saved = Array.isArray(waTpl.defaultParamMapping) ? waTpl.defaultParamMapping : [];
+        automationBindings =
+          saved.length > 0
+            ? saved
+            : schema.slots.length === 1 && schema.slots[0].component === "BODY"
+            ? [{ slot: 1, component: "BODY", source: "customer.name", fallback: "Valued Customer" }]
+            : buildDefaultBindings(schema);
+
+        const check = validateTemplatePayload({
+          templateName: waTpl.name,
+          schema,
+          bindings: automationBindings,
+        });
+        if (!check.valid) {
+          console.warn(`    [Skipped Template] ${check.error}`);
+          continue;
+        }
+      }
+
       const now = new Date();
 
       for (const audience of activeAudiences) {
@@ -80,12 +136,25 @@ export async function runMarketingCampaigns() {
 
         if (phone && phone !== "-") {
           console.log(`    [Dispatching] -> ${customerName} (${phone})`);
-          
-          // Send template message via Meta Cloud API with safe parameters
+          const resolved = waTpl
+            ? resolveParamBindings(automationBindings, {
+                customerName,
+                customerPhone: phone,
+              })
+            : { headerTextParams: [], bodyParams: [customerName], buttonParams: [] };
+
+          // Send template message via Meta Cloud API using unified binding resolution
           const sendResult = await sendWhatsAppTemplate(
             phone,
-            template.name.toLowerCase().replace(/[^a-z0-9_]/g, "_"), // sanitized template identifier
-            [customerName]
+            waTpl?.name || sanitizedSlug,
+            resolved.bodyParams,
+            template.organizationId,
+            resolvedTemplateLang,
+            undefined,
+            {
+              headerTextParams: resolved.headerTextParams,
+              buttonParams: resolved.buttonParams,
+            }
           );
 
           if (sendResult.success) {

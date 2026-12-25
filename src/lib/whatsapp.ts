@@ -162,7 +162,11 @@ export async function sendWhatsAppTemplate(
   parameters: string[] = [],
   organizationId?: string,
   languageCode?: string,
-  headerMedia?: TemplateHeaderMedia
+  headerMedia?: TemplateHeaderMedia,
+  extraComponents?: {
+    headerTextParams?: string[];
+    buttonParams?: Array<{ index: number; subType: "url" | "copy_code"; text: string }>;
+  }
 ): Promise<SendWhatsAppTemplateResponse> {
   const { phoneNumberId, apiToken: token } = await getWhatsAppCredentials(organizationId);
 
@@ -219,6 +223,14 @@ export async function sendWhatsAppTemplate(
         ],
       });
     }
+  } else if (extraComponents?.headerTextParams && extraComponents.headerTextParams.length > 0) {
+    components.push({
+      type: "header",
+      parameters: extraComponents.headerTextParams.map((p) => ({
+        type: "text",
+        text: sanitizeWhatsAppTemplateParam(p),
+      })),
+    });
   }
 
   if (parameters && parameters.length > 0) {
@@ -229,6 +241,21 @@ export async function sendWhatsAppTemplate(
         text: sanitizeWhatsAppTemplateParam(param),
       })),
     });
+  }
+
+  if (extraComponents?.buttonParams && extraComponents.buttonParams.length > 0) {
+    for (const btn of extraComponents.buttonParams) {
+      components.push({
+        type: "button",
+        sub_type: btn.subType,
+        index: String(btn.index),
+        parameters: [
+          btn.subType === "copy_code"
+            ? { type: "coupon_code", coupon_code: sanitizeWhatsAppTemplateParam(btn.text) }
+            : { type: "text", text: sanitizeWhatsAppTemplateParam(btn.text) },
+        ],
+      });
+    }
   }
 
   // Meta Cloud API's default 'hello_world' template is registered under 'en_US'

@@ -1,7 +1,12 @@
 import { db } from "@/db";
-import { marketingCampaigns, campaignAudiences, customers } from "@/db/schema";
+import { marketingCampaigns, campaignAudiences, customers, locations } from "@/db/schema";
 import { eq, sql, inArray, and } from "drizzle-orm";
 import { sendWhatsAppTemplate, type TemplateHeaderMedia } from "@/lib/whatsapp";
+import {
+  legacyParamsToBindings,
+  resolveParamBindings,
+  type TemplateParamBinding,
+} from "./templateParams";
 
 // Meta WhatsApp standard marketing conversation cost in INR
 const ESTIMATED_COST_PER_MSG = 0.86;
@@ -116,6 +121,20 @@ export async function processCampaignBatch(
       : undefined;
 
   const templateParams = Array.isArray(campaign.templateParams) ? campaign.templateParams : [];
+  const paramMappings =
+    Array.isArray(campaign.paramMappings) && campaign.paramMappings.length > 0
+      ? (campaign.paramMappings as TemplateParamBinding[])
+      : legacyParamsToBindings(templateParams);
+
+  let locationName: string | undefined;
+  if (campaign.locationId) {
+    const [loc] = await db
+      .select({ name: locations.name })
+      .from(locations)
+      .where(eq(locations.id, campaign.locationId))
+      .limit(1);
+    locationName = loc?.name || undefined;
+  }
 
   let sent = 0;
   let failed = 0;
@@ -149,19 +168,27 @@ export async function processCampaignBatch(
       chunk.map(async (recipient) => {
         const now = new Date();
         const customerName = recipient.customerId ? customerNameMap.get(recipient.customerId) : undefined;
-        const paramsToSend =
+        const resolved =
           campaign.templateName === "hello_world"
-            ? []
-            : templateParams.map((p) => (p === "{{name}}" ? customerName || "Valued Customer" : p));
+            ? { headerTextParams: [], bodyParams: [], buttonParams: [] }
+            : resolveParamBindings(paramMappings, {
+                customerName,
+                customerPhone: recipient.recipientPhone,
+                locationName,
+              });
 
         try {
           const res = await sendWhatsAppTemplate(
             recipient.recipientPhone,
             campaign.templateName,
-            paramsToSend,
+            resolved.bodyParams,
             campaign.organizationId,
             campaign.templateLanguage,
-            headerMedia
+            headerMedia,
+            {
+              headerTextParams: resolved.headerTextParams,
+              buttonParams: resolved.buttonParams,
+            }
           );
 
           if (res.success && res.messageId) {

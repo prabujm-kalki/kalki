@@ -5,6 +5,12 @@ import { marketingCampaigns, campaignAudiences, customers, crmCustomerProfiles, 
 import { eq, and, ilike } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { runCampaignQueueInBackground } from "./campaignDispatcher";
+import {
+  extractTemplateSchema,
+  legacyParamsToBindings,
+  validateTemplatePayload,
+  type TemplateParamBinding,
+} from "./templateParams";
 
 export interface LaunchCampaignParams {
   organizationId: string;
@@ -16,6 +22,7 @@ export interface LaunchCampaignParams {
   audienceType: "ALL_CUSTOMERS" | "CUSTOM_LIST";
   customNumbers?: string[];
   templateParams?: string[];
+  paramMappings?: TemplateParamBinding[];
   headerMediaType?: "IMAGE" | "VIDEO" | "DOCUMENT" | null;
   headerMediaId?: string | null;
   headerMediaUrl?: string | null;
@@ -59,6 +66,7 @@ export async function launchMarketingCampaign(
       audienceType,
       customNumbers,
       templateParams = [],
+      paramMappings,
       headerMediaType = null,
       headerMediaId = null,
       headerMediaUrl = null,
@@ -73,6 +81,9 @@ export async function launchMarketingCampaign(
       .select({
         variableCount: whatsappTemplates.variableCount,
         headerType: whatsappTemplates.headerType,
+        headerText: whatsappTemplates.headerText,
+        bodyText: whatsappTemplates.bodyText,
+        components: whatsappTemplates.components,
       })
       .from(whatsappTemplates)
       .where(
@@ -91,6 +102,9 @@ export async function launchMarketingCampaign(
           .select({
             variableCount: whatsappTemplates.variableCount,
             headerType: whatsappTemplates.headerType,
+            headerText: whatsappTemplates.headerText,
+            bodyText: whatsappTemplates.bodyText,
+            components: whatsappTemplates.components,
           })
           .from(whatsappTemplates)
           .where(
@@ -102,37 +116,31 @@ export async function launchMarketingCampaign(
           .limit(1)
       )[0];
 
+    let normalizedBindings: TemplateParamBinding[] =
+      Array.isArray(paramMappings) && paramMappings.length > 0
+        ? paramMappings
+        : legacyParamsToBindings(
+            Array.isArray(templateParams)
+              ? templateParams.map((p) => String(p ?? "").trim()).filter(Boolean)
+              : []
+          );
+
     if (matchedTemplate) {
-      const normalizedParams = Array.isArray(templateParams)
-        ? templateParams.map((p) => String(p ?? "").trim()).filter(Boolean)
-        : [];
-      const expectedVars = matchedTemplate.variableCount ?? 0;
+      const schema = extractTemplateSchema(matchedTemplate);
+      const validation = validateTemplatePayload({
+        templateName,
+        schema,
+        bindings: paramMappings,
+        legacyParams: templateParams,
+        headerMediaType,
+        headerMediaId,
+        headerMediaUrl,
+      });
 
-      if (normalizedParams.length !== expectedVars) {
-        return {
-          success: false,
-          error:
-            expectedVars === 0
-              ? `Template "${templateName}" does not accept body parameters, but ${normalizedParams.length} were provided.`
-              : `Template "${templateName}" requires ${expectedVars} body parameter(s) ({{1}}${expectedVars > 1 ? `..{{${expectedVars}}}` : ""}), but ${normalizedParams.length} were provided.`,
-        };
+      if (!validation.valid) {
+        return { success: false, error: validation.error };
       }
-
-      const requiredHeader = matchedTemplate.headerType || "NONE";
-      if (["IMAGE", "VIDEO", "DOCUMENT"].includes(requiredHeader)) {
-        if (headerMediaType && headerMediaType !== requiredHeader) {
-          return {
-            success: false,
-            error: `Template "${templateName}" requires a ${requiredHeader} header, but ${headerMediaType} was selected.`,
-          };
-        }
-        if (!headerMediaId && !headerMediaUrl?.trim()) {
-          return {
-            success: false,
-            error: `Template "${templateName}" requires a ${requiredHeader} header. Please upload a file or provide a public HTTPS URL.`,
-          };
-        }
-      }
+      normalizedBindings = validation.normalizedBindings;
     }
 
     // 1. Resolve Target Recipients
@@ -249,6 +257,7 @@ export async function launchMarketingCampaign(
         headerMediaId: headerMediaId || null,
         headerMediaUrl: headerMediaUrl || null,
         templateParams: templateParams || [],
+        paramMappings: normalizedBindings,
         status: "RUNNING",
         totalRecipients: audienceList.length,
         sentCount: 0,
