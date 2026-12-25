@@ -104,7 +104,7 @@ export async function GET(req: NextRequest) {
       .limit(1);
 
     // Fetch live Meta Messaging Tier & Quality Rating
-    const { phoneNumberId, apiToken } = await getWhatsAppCredentials(organizationId);
+    const { phoneNumberId, businessAccountId, apiToken } = await getWhatsAppCredentials(organizationId);
     let metaStatus: {
       connected: boolean;
       displayPhoneNumber?: string;
@@ -119,7 +119,7 @@ export async function GET(req: NextRequest) {
     if (phoneNumberId && apiToken) {
       try {
         const res = await fetch(
-          `https://graph.facebook.com/v19.0/${phoneNumberId}?fields=display_phone_number,verified_name,quality_rating,messaging_limit_tier,throughput`,
+          `https://graph.facebook.com/v21.0/${phoneNumberId}?fields=display_phone_number,verified_name,quality_rating,messaging_limit_tier,throughput`,
           {
             headers: { Authorization: `Bearer ${apiToken}` },
             signal: AbortSignal.timeout(4000),
@@ -127,13 +127,37 @@ export async function GET(req: NextRequest) {
         );
         const data = await res.json();
         if (res.ok && !data.error) {
+          let resolvedTier: string | undefined = data.messaging_limit_tier || undefined;
+
+          // Meta moved portfolio-level messaging limits to the WABA node
+          // (`whatsapp_business_manager_messaging_limit`) and omits `messaging_limit_tier`
+          // on the phone number node. Fall back to the WABA endpoint when omitted.
+          const wabaId = (businessAccountId || "").trim();
+          if (!resolvedTier && wabaId) {
+            try {
+              const wabaRes = await fetch(
+                `https://graph.facebook.com/v21.0/${wabaId}?fields=whatsapp_business_manager_messaging_limit`,
+                {
+                  headers: { Authorization: `Bearer ${apiToken}` },
+                  signal: AbortSignal.timeout(4000),
+                }
+              );
+              const wabaData = await wabaRes.json();
+              if (wabaRes.ok && !wabaData.error && wabaData.whatsapp_business_manager_messaging_limit) {
+                resolvedTier = wabaData.whatsapp_business_manager_messaging_limit;
+              }
+            } catch {
+              // Ignore WABA fallback timeout/error and keep phone-level status
+            }
+          }
+
           metaStatus = {
             connected: true,
             displayPhoneNumber: data.display_phone_number,
             verifiedName: data.verified_name,
             qualityRating: data.quality_rating || "UNKNOWN",
-            messagingLimitTier: data.messaging_limit_tier || "UNKNOWN",
-            messagingLimitLabel: formatTierLabel(data.messaging_limit_tier),
+            messagingLimitTier: resolvedTier || "UNKNOWN",
+            messagingLimitLabel: formatTierLabel(resolvedTier),
             throughputLevel: data.throughput?.level || undefined,
           };
         } else {
