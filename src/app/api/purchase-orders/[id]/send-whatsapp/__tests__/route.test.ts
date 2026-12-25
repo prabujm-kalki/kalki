@@ -154,17 +154,20 @@ describe("POST /api/purchase-orders/[id]/send-whatsapp", () => {
     expect(mockSendWhatsAppTextMessage).not.toHaveBeenCalled();
   });
 
-  it("uses free-form text when user customized message and 24h window is open", async () => {
+  it("uses free-form text when 24h window is open (preserving multi-line format)", async () => {
     setupDefaultDbMocks();
     mockIsWhatsApp24hWindowOpen.mockResolvedValue(true);
     mockSendWhatsAppTextMessage.mockResolvedValue({ success: true, messageId: "wamid.txt.1" });
+
+    const multiLineMsg =
+      "Kalki Restaurant - Anakalpalayam\n25.12.2026 order details:\nSmall Onion - 500 Kg\nBig Onion - 25 Kg";
 
     const req = new NextRequest("http://localhost:3001/api/purchase-orders/po-1/send-whatsapp", {
       method: "POST",
       body: JSON.stringify({
         customPhone: "919047354659",
-        customMessage: "Urgent: please deliver 100 coconuts by 10 AM.",
-        isDefaultMessage: false,
+        customMessage: multiLineMsg,
+        isDefaultMessage: true,
       }),
     });
 
@@ -176,10 +179,50 @@ describe("POST /api/purchase-orders/[id]/send-whatsapp", () => {
     expect(data.dispatchedMode).toBe("text");
     expect(mockSendWhatsAppTextMessage).toHaveBeenCalledWith(
       "919047354659",
-      "Urgent: please deliver 100 coconuts by 10 AM.",
+      multiLineMsg,
       "org-1"
     );
     expect(mockSendWhatsAppTemplate).not.toHaveBeenCalled();
+  });
+
+  it("maps 3-variable order-details template when 24h window is closed", async () => {
+    setupDefaultDbMocks({
+      whatsappConfig: { poTemplateName: "kalki_order_details", poTemplateLanguage: "en" },
+      templates: [
+        {
+          name: "kalki_order_details",
+          language: "en",
+          variableCount: 3,
+          bodyText: "{{1}}\n{{2}} order details:\n{{3}}",
+        },
+      ],
+    });
+    mockIsWhatsApp24hWindowOpen.mockResolvedValue(false);
+    mockSendWhatsAppTemplate.mockResolvedValue({ success: true, messageId: "wamid.tpl.3var" });
+
+    const req = new NextRequest("http://localhost:3001/api/purchase-orders/po-1/send-whatsapp", {
+      method: "POST",
+      body: JSON.stringify({ customPhone: "919047354659", isDefaultMessage: true }),
+    });
+
+    const res = await POST(req, { params: Promise.resolve({ id: "po-1" }) });
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.success).toBe(true);
+    expect(data.dispatchedMode).toBe("template");
+    expect(data.templateName).toBe("kalki_order_details");
+    expect(mockSendWhatsAppTemplate).toHaveBeenCalledWith(
+      "919047354659",
+      "kalki_order_details",
+      [
+        "Kalki Groups - Anakalpalayam",
+        expect.stringMatching(/^\d{2}\.\d{2}\.\d{4}$/),
+        "Tender Coconut (Elaneer) - 100 Piece",
+      ],
+      "org-1",
+      "en"
+    );
   });
 
   it("returns 400 with actionable error when 24h window is closed and no approved PO template exists", async () => {

@@ -26,6 +26,9 @@ export function GeneralSettings() {
   const [waWebhookVerifyToken, setWaWebhookVerifyToken] = useState("kalki_wa_webhook_verify_token");
   const [waAppSecret, setWaAppSecret] = useState("");
   const [existingWaConfig, setExistingWaConfig] = useState<Record<string, any>>({});
+  const [poMetaTemplateName, setPoMetaTemplateName] = useState("");
+  const [poMetaTemplateLanguage, setPoMetaTemplateLanguage] = useState("en");
+  const [approvedWaTemplates, setApprovedWaTemplates] = useState<Array<{ name: string; displayName?: string | null; language: string; category: string }>>([]);
   const [showToken, setShowToken] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedToken, setCopiedToken] = useState(false);
@@ -114,6 +117,8 @@ export function GeneralSettings() {
           
           const waConfig = data.organization.whatsappConfig || {};
           setExistingWaConfig(waConfig);
+          setPoMetaTemplateName(waConfig.poTemplateName || "");
+          setPoMetaTemplateLanguage(waConfig.poTemplateLanguage || "en");
           setWaPhoneNumberId(waConfig.phoneNumberId || "");
           setWaBusinessAccountId(waConfig.businessAccountId || waConfig.wabaId || "");
           setWaApiToken(waConfig.apiToken || "");
@@ -126,6 +131,15 @@ export function GeneralSettings() {
         console.error(err);
         setLoading(false);
       });
+
+    fetch(`/api/marketing/templates?organizationId=${selected.organizationId}`, { cache: 'no-store' })
+      .then(res => res.json())
+      .then(data => {
+        if (Array.isArray(data.templates)) {
+          setApprovedWaTemplates(data.templates.filter((t: any) => t.status === "APPROVED"));
+        }
+      })
+      .catch(() => {});
   }, [selected]);
 
   const handleSave = async () => {
@@ -150,6 +164,8 @@ export function GeneralSettings() {
             apiToken: waApiToken.trim(),
             webhookVerifyToken: waWebhookVerifyToken.trim() || "kalki_wa_webhook_verify_token",
             appSecret: waAppSecret.trim(),
+            poTemplateName: poMetaTemplateName.trim() || undefined,
+            poTemplateLanguage: poMetaTemplateLanguage.trim() || "en",
           }
         })
       });
@@ -1480,7 +1496,7 @@ export function GeneralSettings() {
               </button>
             </div>
             <p className="gs-card-desc">
-              Configure the default message sent to vendors. Placeholders: <code style={{background:'#f1f5f9', padding:'2px 4px', borderRadius:'4px', color:'#16a34a'}}>{'{poId}'}</code>, <code style={{background:'#f1f5f9', padding:'2px 4px', borderRadius:'4px', color:'#16a34a'}}>{'{amount}'}</code>, <code style={{background:'#f1f5f9', padding:'2px 4px', borderRadius:'4px', color:'#16a34a'}}>{'{items}'}</code>
+              Configure the default message sent to vendors. Placeholders: <code style={{background:'#f1f5f9', padding:'2px 4px', borderRadius:'4px', color:'#16a34a'}}>{'{poId}'}</code>, <code style={{background:'#f1f5f9', padding:'2px 4px', borderRadius:'4px', color:'#16a34a'}}>{'{amount}'}</code>, <code style={{background:'#f1f5f9', padding:'2px 4px', borderRadius:'4px', color:'#16a34a'}}>{'{items}'}</code>, <code style={{background:'#f1f5f9', padding:'2px 4px', borderRadius:'4px', color:'#16a34a'}}>{'{date}'}</code>, <code style={{background:'#f1f5f9', padding:'2px 4px', borderRadius:'4px', color:'#16a34a'}}>{'{location}'}</code>
             </p>
             <div className="gs-card-content">
               <div className="gs-textarea-wrapper">
@@ -1493,6 +1509,35 @@ export function GeneralSettings() {
                 />
                 <div className="gs-char-count">{template.length}/500</div>
               </div>
+
+              {whatsappDispatchMode === "API_AUTOMATED" && (
+                <div style={{ marginTop: '0.85rem', padding: '0.85rem', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.65rem' }}>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#1e293b', marginBottom: '0.35rem' }}>
+                    Meta Approved PO Template (used when 24h window is closed)
+                  </label>
+                  <select
+                    className="kalki-input"
+                    value={poMetaTemplateName}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPoMetaTemplateName(val);
+                      const matched = approvedWaTemplates.find(t => t.name === val);
+                      if (matched?.language) setPoMetaTemplateLanguage(matched.language);
+                    }}
+                    style={{ width: '100%', padding: '0.45rem 0.65rem', fontSize: '0.85rem' }}
+                  >
+                    <option value="">Auto-detect approved PO template</option>
+                    {approvedWaTemplates.map((tpl) => (
+                      <option key={`${tpl.name}_${tpl.language}`} value={tpl.name}>
+                        {tpl.displayName || tpl.name} ({tpl.name} • {tpl.category} • {tpl.language})
+                      </option>
+                    ))}
+                  </select>
+                  <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.35rem' }}>
+                    When the vendor replied within 24h, your exact multi-line message above is sent. When the 24h window is closed, Meta requires an approved template from Marketing &gt; Template Studio.
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

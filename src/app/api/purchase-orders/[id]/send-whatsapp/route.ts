@@ -22,7 +22,7 @@ import { buildPoWhatsappMessage, resolveWhatsappPreferences } from "@/lib/whatsa
 async function resolvePoMetaTemplate(
   organizationId: string,
   whatsappConfig: Record<string, any> | null | undefined
-): Promise<{ name: string; language: string; variableCount: number } | null> {
+): Promise<{ name: string; language: string; variableCount: number; bodyText?: string } | null> {
   const configuredName = typeof whatsappConfig?.poTemplateName === "string"
     ? whatsappConfig.poTemplateName.trim()
     : "";
@@ -33,6 +33,7 @@ async function resolvePoMetaTemplate(
         name: whatsappTemplates.name,
         language: whatsappTemplates.language,
         variableCount: whatsappTemplates.variableCount,
+        bodyText: whatsappTemplates.bodyText,
       })
       .from(whatsappTemplates)
       .where(
@@ -49,6 +50,7 @@ async function resolvePoMetaTemplate(
         name: configuredRow.name,
         language: configuredRow.language || whatsappConfig?.poTemplateLanguage || "en",
         variableCount: configuredRow.variableCount ?? 5,
+        bodyText: configuredRow.bodyText,
       };
     }
     return {
@@ -67,6 +69,7 @@ async function resolvePoMetaTemplate(
       language: whatsappTemplates.language,
       variableCount: whatsappTemplates.variableCount,
       category: whatsappTemplates.category,
+      bodyText: whatsappTemplates.bodyText,
     })
     .from(whatsappTemplates)
     .where(
@@ -94,6 +97,7 @@ async function resolvePoMetaTemplate(
     name: preferred.name,
     language: preferred.language || "en",
     variableCount: preferred.variableCount ?? 0,
+    bodyText: preferred.bodyText,
   };
 }
 
@@ -224,6 +228,7 @@ export async function POST(
       totalAmount: po.totalAmount,
       publicToken: po.publicToken,
       publicUrl,
+      locationName: location?.name || null,
       lines,
       vendorPhone: phoneDigits,
       poWhatsappPreference: vendor?.poWhatsappPreference,
@@ -236,12 +241,6 @@ export async function POST(
         ? body.customMessage.trim()
         : defaultText;
 
-    const isCustomEdited =
-      typeof body.customMessage === "string" &&
-      body.customMessage.trim().length > 0 &&
-      body.isDefaultMessage === false &&
-      body.customMessage.trim() !== defaultText.trim();
-
     const [is24hWindowOpen, poTemplate] = await Promise.all([
       isWhatsApp24hWindowOpen(po.organizationId, phoneDigits),
       resolvePoMetaTemplate(po.organizationId, org?.whatsappConfig as Record<string, any> | null),
@@ -250,7 +249,8 @@ export async function POST(
     let sendRes: { success: boolean; messageId?: string; error?: string };
     let dispatchedMode: "template" | "text" = "text";
 
-    if (isCustomEdited && is24hWindowOpen) {
+    // When the 24h customer service window is open, send the exact multi-line free-form message.
+    if (is24hWindowOpen) {
       sendRes = await sendWhatsAppTextMessage(phoneDigits, finalText, po.organizationId);
       dispatchedMode = "text";
     } else if (poTemplate) {
@@ -264,13 +264,29 @@ export async function POST(
         ? `${org?.name || "Store"} - ${location.name}`
         : org?.name || "Kalki";
 
-      const allTemplateParams = [
-        vendor?.name || "Vendor",
-        poNumber,
-        raisedByLabel,
-        itemsSummary,
-        publicUrl || appOrigin || "our portal",
-      ];
+      const istDateDot = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+      })
+        .format(new Date())
+        .replace(/\//g, ".");
+
+      const isOrderDetails3Var =
+        poTemplate.variableCount === 3 &&
+        (!poTemplate.bodyText || /order\s+details/i.test(poTemplate.bodyText)) &&
+        !(/purchase\s+order/i.test(poTemplate.bodyText || ""));
+
+      const allTemplateParams = isOrderDetails3Var
+        ? [raisedByLabel, istDateDot, itemsSummary]
+        : [
+            vendor?.name || "Vendor",
+            poNumber,
+            raisedByLabel,
+            itemsSummary,
+            publicUrl || appOrigin || "our portal",
+          ];
 
       const templateParams =
         poTemplate.variableCount > 0
@@ -285,23 +301,12 @@ export async function POST(
         poTemplate.language
       );
       dispatchedMode = "template";
-
-      if (!sendRes.success && is24hWindowOpen) {
-        console.warn(
-          `[PO WhatsApp] Template '${poTemplate.name}' failed (${sendRes.error}); falling back to free-form text within 24h window.`
-        );
-        sendRes = await sendWhatsAppTextMessage(phoneDigits, finalText, po.organizationId);
-        dispatchedMode = "text";
-      }
-    } else if (is24hWindowOpen) {
-      sendRes = await sendWhatsAppTextMessage(phoneDigits, finalText, po.organizationId);
-      dispatchedMode = "text";
     } else {
       return NextResponse.json(
         {
           success: false,
           error:
-            "24-hour WhatsApp service window is closed for this vendor and no approved Meta PO template (e.g. 'kalki_purchase_order_details') was found in Marketing > Template Studio.",
+            "24-hour WhatsApp service window is closed for this vendor and no approved Meta PO template was found in Marketing > Template Studio.",
         },
         { status: 400 }
       );

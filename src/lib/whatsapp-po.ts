@@ -8,6 +8,8 @@ export interface PoWhatsappParams {
   totalAmount?: number | string | null;
   publicToken?: string | null;
   publicUrl?: string | null;
+  locationName?: string | null;
+  dateStr?: string | null;
   lines?: Array<{
     itemName?: string | null;
     orderedQuantity?: number | string | null;
@@ -102,12 +104,23 @@ export function buildPoWhatsappMessage(params: PoWhatsappParams): {
 
   const effectiveFormat = params.poWhatsappPreference || params.orgWhatsappContentFormat || "TEXT_AND_PDF_LINK";
 
+  const now = new Date();
+  const istParts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(now);
+  const dateFormatted = params.dateStr || istParts.replace(/\//g, ".");
+
   if (params.whatsappPoTemplate) {
     text = params.whatsappPoTemplate
       .replace(/{poId}/g, poNum)
       .replace(/{amount}/g, amountFormatted)
       .replace(/{items?}/g, itemsList)
-      .replace(/{link}/g, publicUrl);
+      .replace(/{link}/g, publicUrl)
+      .replace(/{date}/g, dateFormatted)
+      .replace(/{location}|{branch}/g, params.locationName || "");
   } else if (effectiveFormat === "TEXT_ONLY") {
     text = `Hello, please find Purchase Order #${poNum} for ${amountFormatted}.${itemsList ? `\n\nItems:\n${itemsList}` : ""}`;
   } else if (effectiveFormat === "PDF_LINK_ONLY") {
