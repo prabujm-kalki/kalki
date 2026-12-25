@@ -89,6 +89,7 @@ export function WhatsAppPreviewModal({
           body: JSON.stringify({
             customMessage: messageText.trim(),
             customPhone: normalizedPhone,
+            isDefaultMessage: messageText.trim() === initialMessage.trim(),
           }),
         });
         const data = await res.json().catch(() => ({}));

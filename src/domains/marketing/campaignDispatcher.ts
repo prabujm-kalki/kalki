@@ -152,7 +152,7 @@ export async function processCampaignBatch(
         const paramsToSend =
           campaign.templateName === "hello_world"
             ? []
-            : templateParams.map((p) => (p === "{{name}}" && customerName ? customerName : p));
+            : templateParams.map((p) => (p === "{{name}}" ? customerName || "Valued Customer" : p));
 
         try {
           const res = await sendWhatsAppTemplate(

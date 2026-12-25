@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { organizations, whatsappCommunications } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq, gte, like } from "drizzle-orm";
 
 /**
  * WhatsApp Cloud API Client
@@ -80,6 +80,52 @@ export async function getWhatsAppCredentials(organizationId?: string): Promise<{
   } catch (e) {}
 
   return {};
+}
+
+/**
+ * Sanitizes a WhatsApp template body parameter for Meta Cloud API:
+ * Meta rejects parameters containing newlines, tabs, more than 4 consecutive spaces, or empty strings.
+ */
+export function sanitizeWhatsAppTemplateParam(value: unknown): string {
+  const cleaned = String(value ?? "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  if (!cleaned) return "-";
+  return cleaned.length > 1000 ? `${cleaned.slice(0, 997)}...` : cleaned;
+}
+
+/**
+ * Checks whether an inbound WhatsApp message was received from the given number
+ * within the last 24 hours (Meta's customer service window).
+ */
+export async function isWhatsApp24hWindowOpen(
+  organizationId: string,
+  mobileNumber: string
+): Promise<boolean> {
+  const formatted = formatWhatsAppMobile(mobileNumber);
+  if (!formatted || formatted.length < 10) return false;
+  const last10 = formatted.slice(-10);
+  const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+  try {
+    const [recentInbound] = await db
+      .select({ id: whatsappCommunications.id })
+      .from(whatsappCommunications)
+      .where(
+        and(
+          eq(whatsappCommunications.organizationId, organizationId),
+          eq(whatsappCommunications.direction, "INBOUND"),
+          gte(whatsappCommunications.createdAt, cutoff),
+          like(whatsappCommunications.senderNumber, `%${last10}`)
+        )
+      )
+      .limit(1);
+    return Boolean(recentInbound);
+  } catch (e) {
+    console.error("[WhatsApp] Error checking 24h service window:", e);
+    return false;
+  }
 }
 
 /**
@@ -180,7 +226,7 @@ export async function sendWhatsAppTemplate(
       type: "body",
       parameters: parameters.map((param) => ({
         type: "text",
-        text: String(param),
+        text: sanitizeWhatsAppTemplateParam(param),
       })),
     });
   }

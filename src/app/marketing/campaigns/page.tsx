@@ -84,6 +84,7 @@ export default function MarketingCampaignsPage() {
   const [customTemplateName, setCustomTemplateName] = useState("");
   const [templateLanguage, setTemplateLanguage] = useState("en_US");
   const [templateVariables, setTemplateVariables] = useState("");
+  const [paramValues, setParamValues] = useState<string[]>([]);
   const [audienceType, setAudienceType] = useState<"ALL_CUSTOMERS" | "CUSTOM_LIST">("ALL_CUSTOMERS");
   const [customPhones, setCustomPhones] = useState("");
   const [headerMediaType, setHeaderMediaType] = useState<"NONE" | "IMAGE" | "VIDEO" | "DOCUMENT">("NONE");
@@ -208,6 +209,12 @@ export default function MarketingCampaignsPage() {
           const first = json.data[0];
           setTemplateName(first.name);
           setTemplateLanguage(first.language || "en");
+          if (first.headerType && ["IMAGE", "VIDEO", "DOCUMENT"].includes(first.headerType)) {
+            setHeaderMediaType(first.headerType);
+          } else {
+            setHeaderMediaType("NONE");
+          }
+          setParamValues(Array(first.variableCount || 0).fill(""));
         }
       }
     } catch (e) {
@@ -272,6 +279,13 @@ export default function MarketingCampaignsPage() {
       ? (((totalAttributedRevenue - totalMarketingSpend) / totalMarketingSpend) * 100).toFixed(2)
       : "0.00";
 
+  const selectedTemplate =
+    templateSelectionMode === "SELECT"
+      ? availableTemplates.find((t) => t.name === templateName && t.language === templateLanguage) ||
+        availableTemplates.find((t) => t.name === templateName) ||
+        null
+      : null;
+
   // Handle Form Submission invoking Server Action
   const handleLaunchCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -290,13 +304,33 @@ export default function MarketingCampaignsPage() {
       .map((p) => p.trim())
       .filter((p) => p.length >= 10);
 
-    const rawVars = templateVariables
-      .split(",")
-      .map((v) => v.trim())
-      .filter(Boolean);
+    const expectedVarCount = selectedTemplate?.variableCount ?? 0;
+    const rawVars =
+      selectedTemplate && expectedVarCount > 0
+        ? Array.from({ length: expectedVarCount }, (_, idx) => (paramValues[idx] || "").trim())
+        : templateSelectionMode === "CUSTOM"
+        ? templateVariables
+            .split(",")
+            .map((v) => v.trim())
+            .filter(Boolean)
+        : [];
+
+    if (selectedTemplate && expectedVarCount > 0 && rawVars.some((v) => !v)) {
+      setLaunchError(
+        `Please fill in all ${expectedVarCount} required template parameter(s) ({{1}}${expectedVarCount > 1 ? `..{{${expectedVarCount}}}` : ""}).`
+      );
+      setLaunching(false);
+      return;
+    }
+
+    const effectiveMediaType = headerMediaType !== "NONE" ? headerMediaType : null;
+    if (effectiveMediaType && !headerMediaId && !headerMediaUrl.trim()) {
+      setLaunchError(`Please upload a ${effectiveMediaType.toLowerCase()} file or provide a public HTTPS URL for the template header.`);
+      setLaunching(false);
+      return;
+    }
 
     try {
-      const effectiveMediaType = headerMediaType !== "NONE" ? headerMediaType : null;
       const result = await launchMarketingCampaign({
         organizationId: selected.organizationId,
         locationId: selected.locationId || null,
@@ -324,6 +358,8 @@ export default function MarketingCampaignsPage() {
           setHeaderMediaId(null);
           setHeaderMediaFilename(null);
           setHeaderMediaUrl("");
+          setParamValues(Array(selectedTemplate?.variableCount || 0).fill(""));
+          setTemplateVariables("");
           setMediaUploadError(null);
           setLaunchSuccess(null);
           fetchCampaigns();
@@ -980,6 +1016,8 @@ export default function MarketingCampaignsPage() {
                         } else {
                           setHeaderMediaType("NONE");
                         }
+                        setParamValues(Array(match?.variableCount || 0).fill(""));
+                        setLaunchError(null);
                       }}
                       className="kalki-form-select"
                     >
@@ -1133,19 +1171,153 @@ export default function MarketingCampaignsPage() {
                   )}
                 </div>
 
-                {/* Optional Template Parameters */}
+                {/* Template Body Preview */}
+                {selectedTemplate?.bodyText && (
+                  <div
+                    style={{
+                      background: "#f8fafc",
+                      border: "1px solid #e2e8f0",
+                      borderRadius: "8px",
+                      padding: "0.75rem 0.9rem",
+                      marginBottom: "1rem",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        marginBottom: "0.35rem",
+                        gap: "0.5rem",
+                      }}
+                    >
+                      <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+                        Template Message Preview
+                      </span>
+                      <span
+                        style={{
+                          fontSize: "0.72rem",
+                          fontWeight: 600,
+                          color: (selectedTemplate.variableCount || 0) > 0 ? "#b45309" : "#15803d",
+                          background: (selectedTemplate.variableCount || 0) > 0 ? "#fef3c7" : "#dcfce7",
+                          padding: "0.15rem 0.5rem",
+                          borderRadius: "999px",
+                        }}
+                      >
+                        {(selectedTemplate.variableCount || 0) > 0
+                          ? `Requires ${selectedTemplate.variableCount} parameter${selectedTemplate.variableCount > 1 ? "s" : ""}`
+                          : "No parameters needed"}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "0.84rem", color: "#1e293b", lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
+                      {(() => {
+                        let preview = selectedTemplate.bodyText as string;
+                        const count = selectedTemplate.variableCount || 0;
+                        for (let i = 1; i <= count; i++) {
+                          const val = (paramValues[i - 1] || "").trim();
+                          preview = preview.replaceAll(`{{${i}}}`, val ? `[${val}]` : `{{${i}}}`);
+                        }
+                        return preview;
+                      })()}
+                    </div>
+                  </div>
+                )}
+
+                {/* Template Parameters */}
                 <div className="kalki-form-group">
-                  <label className="kalki-form-label">Template Parameters (Optional)</label>
-                  <input
-                    type="text"
-                    value={templateVariables}
-                    onChange={(e) => setTemplateVariables(e.target.value)}
-                    placeholder="e.g. 20% OFF, DIWALI26 (comma separated if template contains {{1}}, {{2}})"
-                    className="kalki-form-input"
-                  />
-                  <span className="kalki-form-hint">
-                    Leave blank if your template does not have variable placeholders.
-                  </span>
+                  {selectedTemplate && (selectedTemplate.variableCount || 0) > 0 ? (
+                    <>
+                      <label className="kalki-form-label">
+                        Template Parameters * ({selectedTemplate.variableCount} required)
+                      </label>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
+                        {Array.from({ length: selectedTemplate.variableCount }, (_, idx) => (
+                          <div key={idx} style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                            <span
+                              style={{
+                                minWidth: "42px",
+                                fontSize: "0.78rem",
+                                fontWeight: 700,
+                                color: "#0f172a",
+                                background: "#f1f5f9",
+                                border: "1px solid #cbd5e1",
+                                borderRadius: "6px",
+                                padding: "0.45rem 0.5rem",
+                                textAlign: "center",
+                              }}
+                            >
+                              {`{{${idx + 1}}}`}
+                            </span>
+                            <input
+                              type="text"
+                              required
+                              value={paramValues[idx] || ""}
+                              onChange={(e) => {
+                                const next = [...paramValues];
+                                next[idx] = e.target.value;
+                                setParamValues(next);
+                              }}
+                              placeholder={
+                                idx === 0
+                                  ? "e.g. {{name}} or Valued Customer"
+                                  : `Value for {{${idx + 1}}} (e.g. 20% OFF)`
+                              }
+                              className="kalki-form-input"
+                              style={{ flex: 1 }}
+                            />
+                            {idx === 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = [...paramValues];
+                                  next[0] = "{{name}}";
+                                  setParamValues(next);
+                                }}
+                                title="Auto-fill each customer's name from CRM (falls back to Valued Customer)"
+                                style={{
+                                  padding: "0.45rem 0.65rem",
+                                  fontSize: "0.75rem",
+                                  fontWeight: 600,
+                                  color: "#15803d",
+                                  background: "#f0fdf4",
+                                  border: "1px solid #bbf7d0",
+                                  borderRadius: "6px",
+                                  cursor: "pointer",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                Use {"{{name}}"}
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      <span className="kalki-form-hint">
+                        Use <code>{"{{name}}"}</code> to personalize with each customer&apos;s CRM name (falls back to &quot;Valued Customer&quot; if unknown).
+                      </span>
+                    </>
+                  ) : selectedTemplate ? (
+                    <>
+                      <label className="kalki-form-label">Template Parameters</label>
+                      <div style={{ fontSize: "0.82rem", color: "#64748b", padding: "0.45rem 0" }}>
+                        This template has no variable placeholders — no parameters needed.
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <label className="kalki-form-label">Template Parameters (Optional)</label>
+                      <input
+                        type="text"
+                        value={templateVariables}
+                        onChange={(e) => setTemplateVariables(e.target.value)}
+                        placeholder="e.g. {{name}}, 20% OFF (comma separated if template contains {{1}}, {{2}})"
+                        className="kalki-form-input"
+                      />
+                      <span className="kalki-form-hint">
+                        Leave blank if your template does not have variable placeholders.
+                      </span>
+                    </>
+                  )}
                 </div>
 
                 {/* Target Audience */}

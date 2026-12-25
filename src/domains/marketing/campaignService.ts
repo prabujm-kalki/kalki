@@ -1,7 +1,7 @@
 "use server";
 
 import { db } from "@/db";
-import { marketingCampaigns, campaignAudiences, customers, crmCustomerProfiles } from "@/db/schema";
+import { marketingCampaigns, campaignAudiences, customers, crmCustomerProfiles, whatsappTemplates } from "@/db/schema";
 import { eq, and, ilike } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { runCampaignQueueInBackground } from "./campaignDispatcher";
@@ -66,6 +66,73 @@ export async function launchMarketingCampaign(
 
     if (!organizationId || !name || !templateName) {
       return { success: false, error: "organizationId, name, and templateName are required." };
+    }
+
+    // 0. Validate template parameters and media against synced WhatsApp template metadata (if present)
+    const [exactTemplate] = await db
+      .select({
+        variableCount: whatsappTemplates.variableCount,
+        headerType: whatsappTemplates.headerType,
+      })
+      .from(whatsappTemplates)
+      .where(
+        and(
+          eq(whatsappTemplates.organizationId, organizationId),
+          eq(whatsappTemplates.name, templateName),
+          eq(whatsappTemplates.language, templateLanguage)
+        )
+      )
+      .limit(1);
+
+    const matchedTemplate =
+      exactTemplate ||
+      (
+        await db
+          .select({
+            variableCount: whatsappTemplates.variableCount,
+            headerType: whatsappTemplates.headerType,
+          })
+          .from(whatsappTemplates)
+          .where(
+            and(
+              eq(whatsappTemplates.organizationId, organizationId),
+              eq(whatsappTemplates.name, templateName)
+            )
+          )
+          .limit(1)
+      )[0];
+
+    if (matchedTemplate) {
+      const normalizedParams = Array.isArray(templateParams)
+        ? templateParams.map((p) => String(p ?? "").trim()).filter(Boolean)
+        : [];
+      const expectedVars = matchedTemplate.variableCount ?? 0;
+
+      if (normalizedParams.length !== expectedVars) {
+        return {
+          success: false,
+          error:
+            expectedVars === 0
+              ? `Template "${templateName}" does not accept body parameters, but ${normalizedParams.length} were provided.`
+              : `Template "${templateName}" requires ${expectedVars} body parameter(s) ({{1}}${expectedVars > 1 ? `..{{${expectedVars}}}` : ""}), but ${normalizedParams.length} were provided.`,
+        };
+      }
+
+      const requiredHeader = matchedTemplate.headerType || "NONE";
+      if (["IMAGE", "VIDEO", "DOCUMENT"].includes(requiredHeader)) {
+        if (headerMediaType && headerMediaType !== requiredHeader) {
+          return {
+            success: false,
+            error: `Template "${templateName}" requires a ${requiredHeader} header, but ${headerMediaType} was selected.`,
+          };
+        }
+        if (!headerMediaId && !headerMediaUrl?.trim()) {
+          return {
+            success: false,
+            error: `Template "${templateName}" requires a ${requiredHeader} header. Please upload a file or provide a public HTTPS URL.`,
+          };
+        }
+      }
     }
 
     // 1. Resolve Target Recipients

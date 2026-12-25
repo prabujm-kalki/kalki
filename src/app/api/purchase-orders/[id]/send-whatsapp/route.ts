@@ -1,11 +1,101 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { purchaseOrders, purchaseOrderLines, items, vendors, organizations } from "@/db/schema";
+import {
+  purchaseOrders,
+  purchaseOrderLines,
+  items,
+  vendors,
+  organizations,
+  locations,
+  whatsappTemplates,
+} from "@/db/schema";
 import { auth } from "@/lib/auth";
-import { eq } from "drizzle-orm";
-import { sendWhatsAppTextMessage } from "@/lib/whatsapp";
+import { and, desc, eq, ilike, or } from "drizzle-orm";
+import {
+  isWhatsApp24hWindowOpen,
+  sendWhatsAppTemplate,
+  sendWhatsAppTextMessage,
+} from "@/lib/whatsapp";
 import { buildPoWhatsappMessage, resolveWhatsappPreferences } from "@/lib/whatsapp-po";
+
+async function resolvePoMetaTemplate(
+  organizationId: string,
+  whatsappConfig: Record<string, any> | null | undefined
+): Promise<{ name: string; language: string; variableCount: number } | null> {
+  const configuredName = typeof whatsappConfig?.poTemplateName === "string"
+    ? whatsappConfig.poTemplateName.trim()
+    : "";
+
+  if (configuredName) {
+    const [configuredRow] = await db
+      .select({
+        name: whatsappTemplates.name,
+        language: whatsappTemplates.language,
+        variableCount: whatsappTemplates.variableCount,
+      })
+      .from(whatsappTemplates)
+      .where(
+        and(
+          eq(whatsappTemplates.organizationId, organizationId),
+          eq(whatsappTemplates.name, configuredName),
+          eq(whatsappTemplates.status, "APPROVED")
+        )
+      )
+      .limit(1);
+
+    if (configuredRow) {
+      return {
+        name: configuredRow.name,
+        language: configuredRow.language || whatsappConfig?.poTemplateLanguage || "en",
+        variableCount: configuredRow.variableCount ?? 5,
+      };
+    }
+    return {
+      name: configuredName,
+      language:
+        (typeof whatsappConfig?.poTemplateLanguage === "string" &&
+          whatsappConfig.poTemplateLanguage.trim()) ||
+        "en",
+      variableCount: 5,
+    };
+  }
+
+  const candidates = await db
+    .select({
+      name: whatsappTemplates.name,
+      language: whatsappTemplates.language,
+      variableCount: whatsappTemplates.variableCount,
+      category: whatsappTemplates.category,
+    })
+    .from(whatsappTemplates)
+    .where(
+      and(
+        eq(whatsappTemplates.organizationId, organizationId),
+        eq(whatsappTemplates.status, "APPROVED"),
+        or(
+          eq(whatsappTemplates.name, "kalki_purchase_order_details"),
+          and(
+            eq(whatsappTemplates.category, "UTILITY"),
+            ilike(whatsappTemplates.name, "%purchase_order%")
+          )
+        )
+      )
+    )
+    .orderBy(desc(whatsappTemplates.variableCount), desc(whatsappTemplates.createdAt))
+    .limit(5);
+
+  const preferred =
+    candidates.find((c) => c.name === "kalki_purchase_order_details") || candidates[0];
+
+  if (!preferred) return null;
+
+  return {
+    name: preferred.name,
+    language: preferred.language || "en",
+    variableCount: preferred.variableCount ?? 0,
+  };
+}
 
 export async function POST(
   req: NextRequest,
@@ -19,7 +109,7 @@ export async function POST(
 
     const { id } = await params;
 
-    let body: { customMessage?: string; customPhone?: string } = {};
+    let body: { customMessage?: string; customPhone?: string; isDefaultMessage?: boolean } = {};
     try {
       body = await req.json();
     } catch {
@@ -34,6 +124,7 @@ export async function POST(
         status: purchaseOrders.status,
         publicToken: purchaseOrders.publicToken,
         organizationId: purchaseOrders.organizationId,
+        locationId: purchaseOrders.locationId,
         vendorId: purchaseOrders.vendorId,
       })
       .from(purchaseOrders)
@@ -55,12 +146,22 @@ export async function POST(
 
     const [org] = await db
       .select({
+        name: organizations.name,
         whatsappPoTemplate: organizations.whatsappPoTemplate,
         whatsappDispatchMode: organizations.whatsappDispatchMode,
         whatsappContentFormat: organizations.whatsappContentFormat,
+        whatsappConfig: organizations.whatsappConfig,
       })
       .from(organizations)
       .where(eq(organizations.id, po.organizationId));
+
+    const [location] = po.locationId
+      ? await db
+          .select({ name: locations.name })
+          .from(locations)
+          .where(eq(locations.id, po.locationId))
+          .limit(1)
+      : [];
 
     const resolved = resolveWhatsappPreferences({
       orgDispatchMode: org?.whatsappDispatchMode,
@@ -135,7 +236,76 @@ export async function POST(
         ? body.customMessage.trim()
         : defaultText;
 
-    const sendRes = await sendWhatsAppTextMessage(phoneDigits, finalText, po.organizationId);
+    const isCustomEdited =
+      typeof body.customMessage === "string" &&
+      body.customMessage.trim().length > 0 &&
+      body.isDefaultMessage === false &&
+      body.customMessage.trim() !== defaultText.trim();
+
+    const [is24hWindowOpen, poTemplate] = await Promise.all([
+      isWhatsApp24hWindowOpen(po.organizationId, phoneDigits),
+      resolvePoMetaTemplate(po.organizationId, org?.whatsappConfig as Record<string, any> | null),
+    ]);
+
+    let sendRes: { success: boolean; messageId?: string; error?: string };
+    let dispatchedMode: "template" | "text" = "text";
+
+    if (isCustomEdited && is24hWindowOpen) {
+      sendRes = await sendWhatsAppTextMessage(phoneDigits, finalText, po.organizationId);
+      dispatchedMode = "text";
+    } else if (poTemplate) {
+      const itemsSummary =
+        lines
+          .filter((l) => Number(l.orderedQuantity || 0) > 0)
+          .map((l) => `${l.itemName} - ${l.orderedQuantity} ${l.unitOfMeasure}`.trim())
+          .join(", ") || "See PO details";
+
+      const raisedByLabel = location?.name
+        ? `${org?.name || "Store"} - ${location.name}`
+        : org?.name || "Kalki";
+
+      const allTemplateParams = [
+        vendor?.name || "Vendor",
+        poNumber,
+        raisedByLabel,
+        itemsSummary,
+        publicUrl || appOrigin || "our portal",
+      ];
+
+      const templateParams =
+        poTemplate.variableCount > 0
+          ? allTemplateParams.slice(0, poTemplate.variableCount)
+          : [];
+
+      sendRes = await sendWhatsAppTemplate(
+        phoneDigits,
+        poTemplate.name,
+        templateParams,
+        po.organizationId,
+        poTemplate.language
+      );
+      dispatchedMode = "template";
+
+      if (!sendRes.success && is24hWindowOpen) {
+        console.warn(
+          `[PO WhatsApp] Template '${poTemplate.name}' failed (${sendRes.error}); falling back to free-form text within 24h window.`
+        );
+        sendRes = await sendWhatsAppTextMessage(phoneDigits, finalText, po.organizationId);
+        dispatchedMode = "text";
+      }
+    } else if (is24hWindowOpen) {
+      sendRes = await sendWhatsAppTextMessage(phoneDigits, finalText, po.organizationId);
+      dispatchedMode = "text";
+    } else {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "24-hour WhatsApp service window is closed for this vendor and no approved Meta PO template (e.g. 'kalki_purchase_order_details') was found in Marketing > Template Studio.",
+        },
+        { status: 400 }
+      );
+    }
 
     if (sendRes.success) {
       await db
@@ -152,7 +322,11 @@ export async function POST(
       return NextResponse.json({
         success: true,
         messageId: sendRes.messageId,
-        message: `PO #${poNumber} dispatched automatically to ${vendor?.name || "vendor"} via WhatsApp API.`,
+        dispatchedMode,
+        templateName: dispatchedMode === "template" ? poTemplate?.name : undefined,
+        message: `PO #${poNumber} dispatched automatically to ${vendor?.name || "vendor"} via WhatsApp API${
+          dispatchedMode === "template" && poTemplate ? ` (Template: ${poTemplate.name})` : ""
+        }.`,
       });
     } else {
       return NextResponse.json(

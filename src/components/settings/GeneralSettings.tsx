@@ -25,6 +25,7 @@ export function GeneralSettings() {
   const [waApiToken, setWaApiToken] = useState("");
   const [waWebhookVerifyToken, setWaWebhookVerifyToken] = useState("kalki_wa_webhook_verify_token");
   const [waAppSecret, setWaAppSecret] = useState("");
+  const [existingWaConfig, setExistingWaConfig] = useState<Record<string, any>>({});
   const [showToken, setShowToken] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedToken, setCopiedToken] = useState(false);
@@ -112,6 +113,7 @@ export function GeneralSettings() {
           setCustomTones(data.organization.customTones || {});
           
           const waConfig = data.organization.whatsappConfig || {};
+          setExistingWaConfig(waConfig);
           setWaPhoneNumberId(waConfig.phoneNumberId || "");
           setWaBusinessAccountId(waConfig.businessAccountId || waConfig.wabaId || "");
           setWaApiToken(waConfig.apiToken || "");
@@ -142,6 +144,7 @@ export function GeneralSettings() {
           notificationTone: notificationTone,
           customTones: customTones,
           whatsappConfig: {
+            ...existingWaConfig,
             phoneNumberId: waPhoneNumberId.trim(),
             businessAccountId: waBusinessAccountId.trim(),
             apiToken: waApiToken.trim(),
