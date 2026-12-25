@@ -96,6 +96,30 @@ export default function MarketingCampaignsPage() {
   const [testPhone, setTestPhone] = useState("");
   const [sendingTest, setSendingTest] = useState(false);
   const [testFeedback, setTestFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const [waStatus, setWaStatus] = useState<{
+    metaStatus?: {
+      connected: boolean;
+      displayPhoneNumber?: string;
+      verifiedName?: string;
+      qualityRating?: string;
+      messagingLimitTier?: string;
+      messagingLimitLabel?: string;
+      error?: string;
+    };
+    wallet?: {
+      baselineAmount: number | null;
+      baselineUpdatedAt: string | null;
+      spendSinceBaseline: number;
+      estimatedRemaining: number | null;
+      hasPaymentError131042: boolean;
+    };
+    billingUrl?: string;
+  } | null>(null);
+  const [walletModalOpen, setWalletModalOpen] = useState(false);
+  const [walletAction, setWalletAction] = useState<"TOP_UP" | "SET_BALANCE">("TOP_UP");
+  const [walletAmountInput, setWalletAmountInput] = useState("");
+  const [savingWallet, setSavingWallet] = useState(false);
+  const [walletError, setWalletError] = useState<string | null>(null);
   const [audienceType, setAudienceType] = useState<"ALL_CUSTOMERS" | "CUSTOM_LIST">("ALL_CUSTOMERS");
   const [customPhones, setCustomPhones] = useState("");
   const [headerMediaType, setHeaderMediaType] = useState<"NONE" | "IMAGE" | "VIDEO" | "DOCUMENT">("NONE");
@@ -234,9 +258,59 @@ export default function MarketingCampaignsPage() {
     }
   };
 
+  const fetchWaStatus = async () => {
+    if (!selected?.organizationId) return;
+    try {
+      const res = await fetch(`/api/marketing/whatsapp-status?organizationId=${selected.organizationId}`);
+      const json = await res.json();
+      if (json.success && json.data) {
+        setWaStatus(json.data);
+      }
+    } catch (e) {
+      console.error("[Fetch WA Status Error]:", e);
+    }
+  };
+
+  const handleSaveWallet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected?.organizationId) return;
+    const numeric = Number(walletAmountInput);
+    if (!Number.isFinite(numeric) || numeric < 0 || (walletAction === "TOP_UP" && numeric <= 0)) {
+      setWalletError("Please enter a valid positive amount.");
+      return;
+    }
+
+    setSavingWallet(true);
+    setWalletError(null);
+    try {
+      const res = await fetch("/api/marketing/whatsapp-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          organizationId: selected.organizationId,
+          action: walletAction,
+          amount: numeric,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setWalletModalOpen(false);
+        setWalletAmountInput("");
+        await fetchWaStatus();
+      } else {
+        setWalletError(json.error || "Failed to update balance.");
+      }
+    } catch (err: any) {
+      setWalletError(err?.message || "Network error updating balance.");
+    } finally {
+      setSavingWallet(false);
+    }
+  };
+
   useEffect(() => {
     fetchCampaigns();
     fetchAvailableTemplates();
+    fetchWaStatus();
   }, [selected?.organizationId, selected?.locationId]);
 
   // Auto-refresh live progress while any campaign is actively dispatching
@@ -460,6 +534,7 @@ export default function MarketingCampaignsPage() {
           setMediaUploadError(null);
           setLaunchSuccess(null);
           fetchCampaigns();
+          fetchWaStatus();
         }, 1200);
       } else {
         setLaunchError(result.error || "Failed to launch campaign.");
@@ -629,6 +704,218 @@ export default function MarketingCampaignsPage() {
           </div>
         </div>
       </div>
+
+      {/* 2B. Meta Account Tier, Quality & Prepaid Wallet Tracker */}
+      {waStatus && (
+        <div
+          className="card"
+          style={{
+            marginBottom: "1.25rem",
+            padding: "0.95rem 1.15rem",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "1rem",
+            border: waStatus.wallet?.hasPaymentError131042
+              ? "1px solid #fca5a5"
+              : "1px solid #e2e8f0",
+            background: waStatus.wallet?.hasPaymentError131042 ? "#fef2f2" : "#ffffff",
+          }}
+        >
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "1.5rem" }}>
+            <div>
+              <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>
+                Meta Daily Messaging Limit
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.2rem" }}>
+                <span style={{ fontSize: "1.05rem", fontWeight: 800, color: "#0f172a" }}>
+                  {waStatus.metaStatus?.connected
+                    ? waStatus.metaStatus.messagingLimitLabel || "Connected"
+                    : "Not Connected"}
+                </span>
+                {waStatus.metaStatus?.qualityRating && (
+                  <span
+                    style={{
+                      fontSize: "0.7rem",
+                      fontWeight: 700,
+                      padding: "0.12rem 0.45rem",
+                      borderRadius: "999px",
+                      background:
+                        waStatus.metaStatus.qualityRating === "GREEN"
+                          ? "#dcfce7"
+                          : waStatus.metaStatus.qualityRating === "YELLOW"
+                          ? "#fef3c7"
+                          : "#fee2e2",
+                      color:
+                        waStatus.metaStatus.qualityRating === "GREEN"
+                          ? "#15803d"
+                          : waStatus.metaStatus.qualityRating === "YELLOW"
+                          ? "#b45309"
+                          : "#b91c1c",
+                    }}
+                  >
+                    Quality: {waStatus.metaStatus.qualityRating}
+                  </span>
+                )}
+              </div>
+              {waStatus.metaStatus?.displayPhoneNumber && (
+                <div style={{ fontSize: "0.74rem", color: "#64748b", marginTop: "0.15rem" }}>
+                  {waStatus.metaStatus.verifiedName ? `${waStatus.metaStatus.verifiedName} · ` : ""}
+                  {waStatus.metaStatus.displayPhoneNumber}
+                </div>
+              )}
+            </div>
+
+            <div style={{ borderLeft: "1px solid #e2e8f0", paddingLeft: "1.25rem" }}>
+              <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>
+                Est. Meta Prepaid Wallet
+              </div>
+              <div style={{ display: "flex", alignItems: "baseline", gap: "0.5rem", marginTop: "0.2rem" }}>
+                <span style={{ fontSize: "1.05rem", fontWeight: 800, color: "#0f172a" }}>
+                  {waStatus.wallet?.estimatedRemaining !== null &&
+                  waStatus.wallet?.estimatedRemaining !== undefined
+                    ? formatCurrency(waStatus.wallet.estimatedRemaining)
+                    : "Not set"}
+                </span>
+                {waStatus.wallet?.baselineAmount !== null && waStatus.wallet?.baselineAmount !== undefined && (
+                  <span style={{ fontSize: "0.74rem", color: "#64748b" }}>
+                    (Spent {formatCurrency(waStatus.wallet.spendSinceBaseline)} since update)
+                  </span>
+                )}
+              </div>
+              <div style={{ fontSize: "0.72rem", color: "#64748b", marginTop: "0.15rem" }}>
+                Auto-deducts est. ₹0.86/msg after you enter your Meta top-up
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+            {waStatus.wallet?.hasPaymentError131042 && (
+              <span
+                style={{
+                  fontSize: "0.76rem",
+                  fontWeight: 700,
+                  color: "#b91c1c",
+                  background: "#fee2e2",
+                  padding: "0.35rem 0.65rem",
+                  borderRadius: "6px",
+                }}
+              >
+                Low/Empty Meta Balance (Error #131042)
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setWalletAction(waStatus.wallet?.baselineAmount !== null ? "TOP_UP" : "SET_BALANCE");
+                setWalletError(null);
+                setWalletModalOpen((v) => !v);
+              }}
+              style={{
+                padding: "0.45rem 0.85rem",
+                fontSize: "0.8rem",
+                fontWeight: 600,
+                background: "#f8fafc",
+                color: "#0f172a",
+                border: "1px solid #cbd5e1",
+                borderRadius: "6px",
+                cursor: "pointer",
+              }}
+            >
+              {waStatus.wallet?.baselineAmount !== null ? "+ Top-Up / Set Balance" : "Set Wallet Balance"}
+            </button>
+            <a
+              href={waStatus.billingUrl || "https://business.facebook.com/billing_hub/accounts"}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                padding: "0.45rem 0.85rem",
+                fontSize: "0.8rem",
+                fontWeight: 600,
+                background: "#16a34a",
+                color: "#ffffff",
+                borderRadius: "6px",
+                textDecoration: "none",
+              }}
+            >
+              Open Meta Billing ↗
+            </a>
+          </div>
+
+          {walletModalOpen && (
+            <form
+              onSubmit={handleSaveWallet}
+              style={{
+                width: "100%",
+                paddingTop: "0.75rem",
+                borderTop: "1px solid #e2e8f0",
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: "0.6rem",
+              }}
+            >
+              <select
+                value={walletAction}
+                onChange={(e) => setWalletAction(e.target.value as "TOP_UP" | "SET_BALANCE")}
+                className="kalki-form-select"
+                style={{ width: "210px" }}
+              >
+                <option value="TOP_UP">Add Recharge / Top-Up (+₹)</option>
+                <option value="SET_BALANCE">Set Exact Meta Balance (=₹)</option>
+              </select>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                required
+                value={walletAmountInput}
+                onChange={(e) => setWalletAmountInput(e.target.value)}
+                placeholder="Enter amount in ₹ (e.g. 1000)"
+                className="kalki-form-input"
+                style={{ width: "220px" }}
+              />
+              <button
+                type="submit"
+                disabled={savingWallet}
+                style={{
+                  padding: "0.48rem 0.95rem",
+                  background: "#0f172a",
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: "6px",
+                  fontSize: "0.8rem",
+                  fontWeight: 600,
+                  cursor: savingWallet ? "not-allowed" : "pointer",
+                }}
+              >
+                {savingWallet ? "Saving..." : "Save"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setWalletModalOpen(false)}
+                style={{
+                  padding: "0.48rem 0.75rem",
+                  background: "transparent",
+                  color: "#64748b",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: "6px",
+                  fontSize: "0.8rem",
+                  cursor: "pointer",
+                }}
+              >
+                Cancel
+              </button>
+              {walletError && (
+                <span style={{ fontSize: "0.78rem", color: "#dc2626", fontWeight: 600 }}>
+                  {walletError}
+                </span>
+              )}
+            </form>
+          )}
+        </div>
+      )}
 
       {/* 3. Campaign Attribution Ledger (Data Table & Mobile Cards) */}
       <div className="marketing-ledger-card">

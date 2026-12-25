@@ -116,6 +116,23 @@ export default function CampaignDetailDrawer({
     fetchDetails();
   }, [campaignId]);
 
+  // Auto-refresh live batch progress while campaign is RUNNING
+  useEffect(() => {
+    if (!campaignId || data?.campaign?.status !== "RUNNING") return;
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/marketing/campaigns/${campaignId}`);
+        const json = await res.json();
+        if (json.success) {
+          setData(json.data);
+        }
+      } catch {
+        // silent poll
+      }
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [campaignId, data?.campaign?.status]);
+
   // Handle ESC key press
   useEscapeKey(onClose, !!campaignId);
 
@@ -125,6 +142,15 @@ export default function CampaignDetailDrawer({
   const audiences = data?.audiences || [];
 
   const convertedAudiences = audiences.filter((a) => a.isConverted);
+  const pendingCount = audiences.filter(
+    (a) => a.deliveryStatus === "PENDING" || a.deliveryStatus === "PROCESSING"
+  ).length;
+  const batchSize = 50;
+  const totalBatches = campaign ? Math.max(1, Math.ceil(campaign.totalRecipients / batchSize)) : 1;
+  const processedCount = campaign ? campaign.sentCount + campaign.failedCount : 0;
+  const completedBatches = campaign
+    ? Math.min(totalBatches, Math.ceil(processedCount / batchSize))
+    : 0;
 
   // Filtered audience records
   const filteredAudiences = audiences.filter((a) => {
@@ -343,6 +369,48 @@ export default function CampaignDetailDrawer({
                       <AlertCircle size={12} /> {campaign.failedCount} Failed
                     </span>
                   )}
+                </div>
+
+                {/* Batch & Dispatch Details */}
+                <div
+                  style={{
+                    marginTop: "0.9rem",
+                    paddingTop: "0.75rem",
+                    borderTop: "1px dashed #e2e8f0",
+                    display: "grid",
+                    gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+                    gap: "0.65rem",
+                    fontSize: "0.76rem",
+                  }}
+                >
+                  <div>
+                    <div style={{ color: "#64748b", fontWeight: 600 }}>Batch Progress</div>
+                    <div style={{ color: "#0f172a", fontWeight: 700, marginTop: "0.15rem" }}>
+                      {completedBatches} / {totalBatches} ({batchSize}/batch)
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ color: "#64748b", fontWeight: 600 }}>Queued / Pending</div>
+                    <div style={{ color: "#0f172a", fontWeight: 700, marginTop: "0.15rem" }}>
+                      {pendingCount} of {campaign.totalRecipients}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ color: "#64748b", fontWeight: 600 }}>Est. API Cost</div>
+                    <div style={{ color: "#0f172a", fontWeight: 700, marginTop: "0.15rem" }}>
+                      {formatCurrency(campaign.estimatedApiCost)}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ color: "#64748b", fontWeight: 600 }}>Completed</div>
+                    <div style={{ color: "#0f172a", fontWeight: 700, marginTop: "0.15rem" }}>
+                      {campaign.completedAt
+                        ? new Date(campaign.completedAt).toLocaleTimeString()
+                        : campaign.status === "RUNNING"
+                        ? "In Progress"
+                        : "—"}
+                    </div>
+                  </div>
                 </div>
               </div>
 

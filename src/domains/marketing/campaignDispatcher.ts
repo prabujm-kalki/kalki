@@ -251,9 +251,9 @@ export async function processCampaignBatch(
     await db.execute(sql`
       UPDATE marketing_campaigns
       SET
-        sent_count = sent_count + ${sent},
-        failed_count = failed_count + ${failed},
-        estimated_api_cost = ROUND(((sent_count + ${sent}) * ${ESTIMATED_COST_PER_MSG})::numeric, 2),
+        sent_count = sent_count + ${sent}::integer,
+        failed_count = failed_count + ${failed}::integer,
+        estimated_api_cost = ROUND(((sent_count + ${sent}::integer) * ${ESTIMATED_COST_PER_MSG}::numeric), 2),
         updated_at = NOW()
       WHERE id = ${campaignId}
     `);
