@@ -1797,9 +1797,10 @@ export default function PurchaseDashboardPage() {
                       </span>
                       <span style={{ display: "inline-flex", alignItems: "center", gap: "8px", flexShrink: 0, whiteSpace: "nowrap" }}>
                         <span style={{ color: "#94a3b8", width: "26px", textAlign: "right" }}>{cat.percentage}%</span>
-                        <span style={{ fontWeight: 600, color: "#1e293b", minWidth: "55px", textAlign: "right" }}>
+                        <span className="category-breakdown-amount" style={{ fontWeight: 600, color: "#1e293b", minWidth: "55px", textAlign: "right" }}>
                           {formatCurrency(cat.value)}
                         </span>
+                        <span className="category-breakdown-arrow" aria-hidden="true">›</span>
                       </span>
                     </Link>
                   ))
