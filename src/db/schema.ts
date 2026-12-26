@@ -4001,6 +4001,31 @@ export const marketingTemplateAudiences = pgTable('marketing_template_audiences'
   polymorphicTargetIdx: index('idx_polymorphic_target').on(t.targetEntityType, t.targetEntityId)
 }));
 
+export interface MarketingSegmentRules {
+  minSpend?: number | null;
+  maxSpend?: number | null;
+  minOrders?: number | null;
+  maxOrders?: number | null;
+  recencyDaysMax?: number | null;
+  recencyDaysMin?: number | null;
+  rfmSegments?: string[];
+  customerTypes?: string[];
+}
+
+export const marketingSegments = pgTable("marketing_segments", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  organizationId: uuid("organization_id")
+    .notNull()
+    .references(() => organizations.id, { onDelete: "cascade" }),
+  locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
+  name: varchar("name", { length: 120 }).notNull(),
+  description: text("description"),
+  rules: jsonb("rules").$type<MarketingSegmentRules>().default({}).notNull(),
+  isActive: boolean("is_active").default(true).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 // 1. Marketing Campaigns Master Ledger
 export const marketingCampaigns = pgTable("marketing_campaigns", {
   id: uuid("id").primaryKey().defaultRandom(),

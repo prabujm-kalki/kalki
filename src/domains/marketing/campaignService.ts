@@ -12,10 +12,15 @@ import {
   type TemplateParamBinding,
 } from "./templateParams";
 import {
+  extractCustomSegmentId,
   getRfmSegmentForAudience,
   normalizeAudienceType,
   type CampaignAudienceType,
 } from "./audienceTypes";
+import {
+  buildSegmentProfileConditions,
+  getMarketingSegmentById,
+} from "./segmentService";
 
 export interface LaunchCampaignParams {
   organizationId: string;
@@ -102,13 +107,27 @@ async function resolveCampaignAudience(
     }));
   }
 
-  const rfmSegment = getRfmSegmentForAudience(normalizedType);
   const conditions = [eq(customers.organizationId, organizationId)];
-  if (locationId && locationId !== "ALL") {
-    conditions.push(eq(crmCustomerProfiles.preferredLocationId, locationId));
-  }
-  if (rfmSegment) {
-    conditions.push(eq(crmCustomerProfiles.rfmSegment, rfmSegment));
+  const customSegmentId = extractCustomSegmentId(normalizedType);
+
+  if (customSegmentId) {
+    const segment = await getMarketingSegmentById(customSegmentId, organizationId);
+    if (!segment) return [];
+
+    const effectiveLocationId =
+      locationId && locationId !== "ALL" ? locationId : segment.locationId;
+    if (effectiveLocationId && effectiveLocationId !== "ALL") {
+      conditions.push(eq(crmCustomerProfiles.preferredLocationId, effectiveLocationId));
+    }
+    conditions.push(...buildSegmentProfileConditions(segment.rules));
+  } else {
+    const rfmSegment = getRfmSegmentForAudience(normalizedType);
+    if (locationId && locationId !== "ALL") {
+      conditions.push(eq(crmCustomerProfiles.preferredLocationId, locationId));
+    }
+    if (rfmSegment) {
+      conditions.push(eq(crmCustomerProfiles.rfmSegment, rfmSegment));
+    }
   }
 
   const custs = await db

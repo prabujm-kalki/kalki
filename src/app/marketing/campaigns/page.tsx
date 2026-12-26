@@ -9,9 +9,14 @@ import {
 } from "@/domains/marketing/campaignService";
 import {
   CAMPAIGN_AUDIENCE_OPTIONS,
+  CUSTOM_SEGMENT_PREFIX,
   normalizeAudienceType,
   type CampaignAudienceType,
 } from "@/domains/marketing/audienceTypes";
+import {
+  formatSegmentRuleSummary,
+  type MarketingSegmentDTO,
+} from "@/domains/marketing/segmentTypes";
 import {
   buildDefaultBindings,
   extractTemplateSchema,
@@ -131,6 +136,7 @@ export default function MarketingCampaignsPage() {
   const [savingWallet, setSavingWallet] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
   const [audienceType, setAudienceType] = useState<CampaignAudienceType>("ALL_CUSTOMERS");
+  const [customSegments, setCustomSegments] = useState<MarketingSegmentDTO[]>([]);
   const [customPhones, setCustomPhones] = useState("");
   const [excludeRecentlyMessaged, setExcludeRecentlyMessaged] = useState(false);
   const [audiencePreviewCount, setAudiencePreviewCount] = useState<number | null>(null);
@@ -320,10 +326,27 @@ export default function MarketingCampaignsPage() {
     }
   };
 
+  const fetchCustomSegments = async () => {
+    if (!selected?.organizationId) return;
+    try {
+      const locParam = selected.locationId ? `&locationId=${selected.locationId}` : "";
+      const res = await fetch(
+        `/api/marketing/segments?organizationId=${selected.organizationId}${locParam}`
+      );
+      const json = await res.json();
+      if (json.success && Array.isArray(json.data)) {
+        setCustomSegments(json.data);
+      }
+    } catch (e) {
+      console.error("[Fetch Custom Segments Error]:", e);
+    }
+  };
+
   useEffect(() => {
     fetchCampaigns();
     fetchAvailableTemplates();
     fetchWaStatus();
+    fetchCustomSegments();
   }, [selected?.organizationId, selected?.locationId]);
 
   // Honor ?segment= and ?exclude7Days= when arriving from Audience Builder
@@ -1932,11 +1955,25 @@ export default function MarketingCampaignsPage() {
                     onChange={(e) => setAudienceType(e.target.value as CampaignAudienceType)}
                     className="kalki-form-select"
                   >
-                    {CAMPAIGN_AUDIENCE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
+                    <optgroup label="Built-in Audiences">
+                      {CAMPAIGN_AUDIENCE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                    {customSegments.length > 0 && (
+                      <optgroup label="Custom Saved Segments">
+                        {customSegments.map((seg) => (
+                          <option
+                            key={seg.id}
+                            value={`${CUSTOM_SEGMENT_PREFIX}${seg.id}`}
+                          >
+                            {seg.name} ({formatSegmentRuleSummary(seg.rules)})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                   {audienceType !== "CUSTOM_LIST" && (
                     <label

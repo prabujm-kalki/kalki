@@ -1,4 +1,4 @@
-export type CampaignAudienceType =
+export type BuiltInAudienceType =
   | "ALL_CUSTOMERS"
   | "SEGMENT_CHAMPIONS"
   | "SEGMENT_LOYAL"
@@ -6,6 +6,22 @@ export type CampaignAudienceType =
   | "SEGMENT_DORMANT"
   | "SEGMENT_NEW"
   | "CUSTOM_LIST";
+
+export type CustomSegmentAudienceType = `CUSTOM_SEGMENT:${string}`;
+
+export type CampaignAudienceType = BuiltInAudienceType | CustomSegmentAudienceType;
+
+export const CUSTOM_SEGMENT_PREFIX = "CUSTOM_SEGMENT:";
+
+export function isCustomSegmentAudience(input?: string | null): input is CustomSegmentAudienceType {
+  return Boolean(input && input.trim().toUpperCase().startsWith(CUSTOM_SEGMENT_PREFIX));
+}
+
+export function extractCustomSegmentId(input?: string | null): string | null {
+  if (!isCustomSegmentAudience(input)) return null;
+  const id = input!.trim().slice(CUSTOM_SEGMENT_PREFIX.length).trim();
+  return id || null;
+}
 
 export interface AudienceOption {
   value: CampaignAudienceType;
@@ -68,7 +84,12 @@ const SEGMENT_TO_AUDIENCE_MAP: Record<string, CampaignAudienceType> = {
 
 export function normalizeAudienceType(input?: string | null): CampaignAudienceType {
   if (!input) return "ALL_CUSTOMERS";
-  const key = input.trim().toUpperCase();
+  const trimmed = input.trim();
+  if (isCustomSegmentAudience(trimmed)) {
+    const id = trimmed.slice(CUSTOM_SEGMENT_PREFIX.length).trim();
+    return id ? `${CUSTOM_SEGMENT_PREFIX}${id}` : "ALL_CUSTOMERS";
+  }
+  const key = trimmed.toUpperCase();
   return SEGMENT_TO_AUDIENCE_MAP[key] || "ALL_CUSTOMERS";
 }
 
