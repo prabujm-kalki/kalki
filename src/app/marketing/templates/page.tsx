@@ -19,6 +19,8 @@ import {
   HelpCircle,
   Save,
   Trash2,
+  Upload,
+  FileVideo,
 } from "lucide-react";
 import Link from "next/link";
 import { useSessionView } from "@/components/AppShell";
@@ -75,6 +77,10 @@ export default function MarketingTemplateStudioPage() {
   const [newLanguage, setNewLanguage] = useState("en");
   const [newHeaderType, setNewHeaderType] = useState<"NONE" | "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT">("NONE");
   const [newHeaderText, setNewHeaderText] = useState("");
+  const [newHeaderHandle, setNewHeaderHandle] = useState("");
+  const [sampleFileName, setSampleFileName] = useState<string | null>(null);
+  const [uploadingSample, setUploadingSample] = useState(false);
+  const [sampleUploadError, setSampleUploadError] = useState<string | null>(null);
   const [newBodyText, setNewBodyText] = useState("");
   const [newFooterText, setNewFooterText] = useState("");
   const [newExamples, setNewExamples] = useState("");
@@ -158,6 +164,40 @@ export default function MarketingTemplateStudioPage() {
     }
   };
 
+  // Handle Sample Media Upload for Meta Template Approval
+  const handleSampleMediaUpload = async (file: File | null) => {
+    if (!file || !selected?.organizationId) return;
+    setUploadingSample(true);
+    setSampleUploadError(null);
+    setCreateError(null);
+    try {
+      const formData = new FormData();
+      formData.append("organizationId", selected.organizationId);
+      formData.append("headerType", newHeaderType);
+      formData.append("file", file);
+
+      const res = await fetch("/api/marketing/templates/upload-sample", {
+        method: "POST",
+        body: formData,
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setSampleUploadError(json.error || "Failed to upload sample media to Meta.");
+        setNewHeaderHandle("");
+        setSampleFileName(null);
+      } else {
+        setNewHeaderHandle(json.headerHandle);
+        setSampleFileName(json.filename || file.name);
+      }
+    } catch (err: any) {
+      setSampleUploadError(err?.message || "Network error uploading sample media.");
+      setNewHeaderHandle("");
+      setSampleFileName(null);
+    } finally {
+      setUploadingSample(false);
+    }
+  };
+
   // Handle Submit Template for Meta Approval
   const handleCreateTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -185,6 +225,10 @@ export default function MarketingTemplateStudioPage() {
           language: newLanguage,
           headerType: newHeaderType,
           headerText: newHeaderType === "TEXT" ? newHeaderText.trim() || undefined : undefined,
+          headerHandle:
+            newHeaderType === "IMAGE" || newHeaderType === "VIDEO" || newHeaderType === "DOCUMENT"
+              ? newHeaderHandle || undefined
+              : undefined,
           bodyText: newBodyText.trim(),
           footerText: newFooterText.trim() || undefined,
           exampleVariables: examplesArray,
@@ -199,6 +243,9 @@ export default function MarketingTemplateStudioPage() {
           setNewName("");
           setNewDisplayName("");
           setNewHeaderText("");
+          setNewHeaderHandle("");
+          setSampleFileName(null);
+          setSampleUploadError(null);
           setNewBodyText("");
           setNewFooterText("");
           setNewExamples("");
@@ -241,6 +288,10 @@ export default function MarketingTemplateStudioPage() {
           language: newLanguage,
           headerType: newHeaderType,
           headerText: newHeaderType === "TEXT" ? newHeaderText.trim() || undefined : undefined,
+          headerHandle:
+            newHeaderType === "IMAGE" || newHeaderType === "VIDEO" || newHeaderType === "DOCUMENT"
+              ? newHeaderHandle || undefined
+              : undefined,
           bodyText: newBodyText.trim(),
           footerText: newFooterText.trim() || undefined,
           status: "APPROVED",
@@ -255,6 +306,9 @@ export default function MarketingTemplateStudioPage() {
           setNewName("");
           setNewDisplayName("");
           setNewHeaderText("");
+          setNewHeaderHandle("");
+          setSampleFileName(null);
+          setSampleUploadError(null);
           setNewBodyText("");
           setNewFooterText("");
           setNewExamples("");
@@ -737,7 +791,12 @@ export default function MarketingTemplateStudioPage() {
                   <label className="kalki-form-label">Header Type</label>
                   <select
                     value={newHeaderType}
-                    onChange={(e) => setNewHeaderType(e.target.value as any)}
+                    onChange={(e) => {
+                      setNewHeaderType(e.target.value as any);
+                      setNewHeaderHandle("");
+                      setSampleFileName(null);
+                      setSampleUploadError(null);
+                    }}
                     className="kalki-form-select"
                   >
                     <option value="NONE">None</option>
@@ -747,9 +806,107 @@ export default function MarketingTemplateStudioPage() {
                     <option value="DOCUMENT">PDF Document Header</option>
                   </select>
                   {(newHeaderType === "IMAGE" || newHeaderType === "VIDEO" || newHeaderType === "DOCUMENT") && (
-                    <span className="kalki-form-hint">
-                      Note: For Meta approval of media templates, create the template in Meta Business Manager with a sample {newHeaderType.toLowerCase()} and click &quot;Sync from Meta&quot;, or use &quot;Save to Local Catalog&quot; if already approved in Meta.
-                    </span>
+                    <div
+                      style={{
+                        marginTop: "0.55rem",
+                        padding: "0.75rem",
+                        borderRadius: "0.5rem",
+                        border: "1px dashed #cbd5e1",
+                        backgroundColor: "#f8fafc",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "0.5rem",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+                          <FileVideo size={16} color="#0284c7" />
+                          <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "#1e293b" }}>
+                            Sample {newHeaderType === "IMAGE" ? "Image (JPG/PNG)" : newHeaderType === "VIDEO" ? "Video (MP4/3GP)" : "PDF Document"} for Meta Approval
+                          </span>
+                        </div>
+                        <label
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "0.35rem",
+                            padding: "0.38rem 0.7rem",
+                            borderRadius: "0.4rem",
+                            backgroundColor: uploadingSample ? "#e2e8f0" : "#0284c7",
+                            color: uploadingSample ? "#64748b" : "#ffffff",
+                            fontSize: "0.78rem",
+                            fontWeight: 600,
+                            cursor: uploadingSample ? "not-allowed" : "pointer",
+                          }}
+                        >
+                          <Upload size={14} />
+                          {uploadingSample
+                            ? "Uploading to Meta..."
+                            : sampleFileName
+                            ? "Replace File"
+                            : `Upload ${newHeaderType.toLowerCase()}`}
+                          <input
+                            type="file"
+                            accept={
+                              newHeaderType === "IMAGE"
+                                ? "image/jpeg,image/png,image/webp"
+                                : newHeaderType === "VIDEO"
+                                ? "video/mp4,video/3gpp"
+                                : "application/pdf"
+                            }
+                            disabled={uploadingSample}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0] || null;
+                              void handleSampleMediaUpload(file);
+                              e.target.value = "";
+                            }}
+                            style={{ display: "none" }}
+                          />
+                        </label>
+                      </div>
+
+                      {sampleFileName && newHeaderHandle && (
+                        <div
+                          style={{
+                            marginTop: "0.45rem",
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "0.4rem",
+                            fontSize: "0.78rem",
+                            color: "#15803d",
+                            fontWeight: 600,
+                          }}
+                        >
+                          <CheckCircle size={14} />
+                          <span>Uploaded: {sampleFileName} (ready for Meta approval)</span>
+                        </div>
+                      )}
+
+                      {sampleUploadError && (
+                        <div
+                          style={{
+                            marginTop: "0.45rem",
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "0.4rem",
+                            fontSize: "0.78rem",
+                            color: "#b91c1c",
+                          }}
+                        >
+                          <AlertCircle size={14} />
+                          <span>{sampleUploadError}</span>
+                        </div>
+                      )}
+
+                      <span className="kalki-form-hint" style={{ display: "block", marginTop: "0.35rem" }}>
+                        Meta requires a sample {newHeaderType.toLowerCase()} (max {newHeaderType === "IMAGE" ? "5 MB" : newHeaderType === "VIDEO" ? "16 MB" : "100 MB"}) for template review. If already approved in Meta, you can skip uploading and click &quot;Save to Catalog&quot;.
+                      </span>
+                    </div>
                   )}
                 </div>
 

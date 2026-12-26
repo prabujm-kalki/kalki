@@ -471,6 +471,110 @@ export async function uploadWhatsAppMediaForOrg(
 }
 
 /**
+ * Resolves the Meta App ID for Resumable Upload API (required to obtain template header_handle).
+ * Checks org whatsappConfig.appId, env vars, and falls back to Graph API /app lookup.
+ */
+async function resolveMetaAppId(apiToken: string, organizationId?: string): Promise<string | null> {
+  if (organizationId) {
+    try {
+      const orgs = await db
+        .select({ whatsappConfig: organizations.whatsappConfig })
+        .from(organizations)
+        .where(eq(organizations.id, organizationId))
+        .limit(1);
+      const cfg: any = orgs[0]?.whatsappConfig;
+      const configured = (cfg?.appId || cfg?.metaAppId || "").trim();
+      if (configured) return configured;
+    } catch {}
+  }
+
+  const envAppId = (process.env.META_APP_ID || process.env.FACEBOOK_APP_ID || "").trim();
+  if (envAppId) return envAppId;
+
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/v19.0/app?access_token=${encodeURIComponent(apiToken)}`
+    );
+    const data = await res.json();
+    if (res.ok && data?.id) {
+      return String(data.id);
+    }
+  } catch {}
+
+  return null;
+}
+
+/**
+ * Uploads a sample media file via Meta's Resumable Upload API and returns a `header_handle` (`h`)
+ * suitable for `POST /{waba_id}/message_templates` (IMAGE, VIDEO, or DOCUMENT header examples).
+ */
+export async function uploadWhatsAppTemplateMediaHandleForOrg(
+  fileBuffer: Buffer,
+  filename: string,
+  mimeType: string,
+  organizationId?: string
+): Promise<{ success: true; headerHandle: string } | { success: false; error: string; status?: number }> {
+  const { apiToken } = await getWhatsAppCredentials(organizationId);
+
+  if (!apiToken) {
+    return {
+      success: false,
+      error: "WhatsApp API credentials are not configured in Settings > General Settings.",
+      status: 400,
+    };
+  }
+
+  const appId = await resolveMetaAppId(apiToken, organizationId);
+  if (!appId) {
+    return {
+      success: false,
+      error:
+        "Could not determine Meta App ID from your access token. Please set META_APP_ID or create the template in Meta Business Manager and click Sync from Meta.",
+      status: 400,
+    };
+  }
+
+  const startUrl =
+    `https://graph.facebook.com/v19.0/${encodeURIComponent(appId)}/uploads` +
+    `?file_name=${encodeURIComponent(filename)}` +
+    `&file_length=${fileBuffer.length}` +
+    `&file_type=${encodeURIComponent(mimeType)}`;
+
+  const startRes = await fetch(startUrl, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiToken}`,
+    },
+  });
+  const startData = await startRes.json();
+
+  if (!startRes.ok || !startData?.id) {
+    const errMsg =
+      startData?.error?.message || `Failed to start Meta upload session (HTTP ${startRes.status})`;
+    return { success: false, error: errMsg, status: startRes.status || 400 };
+  }
+
+  const uploadRes = await fetch(`https://graph.facebook.com/v19.0/${startData.id}`, {
+    method: "POST",
+    headers: {
+      Authorization: `OAuth ${apiToken}`,
+      file_offset: "0",
+      "Content-Type": "application/octet-stream",
+    },
+    body: new Uint8Array(fileBuffer),
+  });
+  const uploadData = await uploadRes.json();
+
+  if (!uploadRes.ok || !uploadData?.h) {
+    const errMsg =
+      uploadData?.error?.message || `Failed to upload sample media bytes to Meta (HTTP ${uploadRes.status})`;
+    return { success: false, error: errMsg, status: uploadRes.status || 400 };
+  }
+
+  return { success: true, headerHandle: String(uploadData.h) };
+}
+
+/**
  * Records an outbound WhatsApp message in whatsappCommunications.
  */
 async function logOutboundWhatsAppMessage(params: {

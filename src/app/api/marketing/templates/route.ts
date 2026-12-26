@@ -180,6 +180,7 @@ export async function POST(req: NextRequest) {
         bodyText,
         headerType = "NONE",
         headerText,
+        headerHandle,
         footerText,
         exampleVariables = [],
       } = body;
@@ -210,10 +211,24 @@ export async function POST(req: NextRequest) {
           text: headerText,
         });
       } else if (headerType === "IMAGE" || headerType === "VIDEO" || headerType === "DOCUMENT") {
-        components.push({
+        if (wabaId && apiToken && !headerHandle) {
+          return NextResponse.json(
+            {
+              error: `Please upload a sample ${headerType.toLowerCase()} before submitting to Meta for approval.`,
+            },
+            { status: 400 }
+          );
+        }
+        const headerObj: any = {
           type: "HEADER",
           format: headerType,
-        });
+        };
+        if (headerHandle) {
+          headerObj.example = {
+            header_handle: [headerHandle],
+          };
+        }
+        components.push(headerObj);
       }
 
       // Body component with variable examples
