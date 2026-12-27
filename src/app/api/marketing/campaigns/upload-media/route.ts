@@ -31,13 +31,13 @@ async function normalizeWhatsAppVideo(
         "-i",
         inPath,
         "-vf",
-        "scale='min(720,iw)':-2",
+        "scale='min(540,iw)':-2",
         "-r",
-        "30",
+        "24",
         "-c:v",
         "libx264",
         "-preset",
-        "veryfast",
+        "ultrafast",
         "-crf",
         "24",
         "-profile:v",
@@ -56,7 +56,7 @@ async function normalizeWhatsAppVideo(
         String(15 * 1024 * 1024),
         outPath,
       ],
-      { timeout: 90000 }
+      { timeout: 240000 }
     );
     const outBuffer = await fs.readFile(outPath);
     if (outBuffer.length > 0 && outBuffer.length <= 16 * 1024 * 1024) {
