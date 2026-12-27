@@ -141,11 +141,33 @@ export async function POST(request: NextRequest) {
                     "Delivery failed";
                   const errorCode = typeof errorData?.code === "number" ? errorData.code : Number(errorData?.code || 0);
                   const isRateLimitFailure = statusVal === "FAILED" && (errorCode === 130429 || errorCode === 131056);
+                  const isPaymentBlockFailure = statusVal === "FAILED" && (errorCode === 131042 || errorCode === 131041);
                   const MAX_RATE_LIMIT_RETRIES = 3;
                   const prevRetryMatch = String(aud.errorMessage || "").match(/^\[Retry (\d+)\/(\d+)\]/);
                   const nextRetry = prevRetryMatch ? Number(prevRetryMatch[1]) + 1 : 1;
 
-                  if (isRateLimitFailure && nextRetry <= MAX_RATE_LIMIT_RETRIES) {
+                  if (isPaymentBlockFailure) {
+                    // Account-level Meta billing/payment block: preserve recipient as PENDING and auto-pause campaign
+                    await db
+                      .update(campaignAudiences)
+                      .set({
+                        deliveryStatus: "PENDING",
+                        metaMessageId: null,
+                        sentAt: null,
+                        errorMessage: `[Paused - Billing ${errorCode}] ${fullErrMsg}`,
+                      })
+                      .where(eq(campaignAudiences.id, aud.id));
+
+                    await db
+                      .update(marketingCampaigns)
+                      .set({
+                        status: "PAUSED",
+                        sentCount: sql`GREATEST(sent_count - 1, 0)`,
+                        estimatedApiCost: sql`ROUND((GREATEST(GREATEST(sent_count - 1, 0) - failed_count, 0) * 0.86::numeric), 2)`,
+                        updatedAt: new Date(),
+                      })
+                      .where(eq(marketingCampaigns.id, aud.campaignId));
+                  } else if (isRateLimitFailure && nextRetry <= MAX_RATE_LIMIT_RETRIES) {
                     const cooldownUntil = new Date(Date.now() + 45 * 1000);
                     await db
                       .update(campaignAudiences)

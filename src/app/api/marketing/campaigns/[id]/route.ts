@@ -81,9 +81,9 @@ export async function PATCH(
     const body = await req.json();
     const action = String(body?.action || "").toUpperCase();
 
-    if (!campaignId || !["PAUSE", "RESUME", "CANCEL", "RETRY_RATE_LIMITED"].includes(action)) {
+    if (!campaignId || !["PAUSE", "RESUME", "CANCEL", "RETRY_RATE_LIMITED", "RETRY_RECOVERABLE"].includes(action)) {
       return NextResponse.json(
-        { error: "Valid campaignId and action (PAUSE | RESUME | CANCEL | RETRY_RATE_LIMITED) are required." },
+        { error: "Valid campaignId and action (PAUSE | RESUME | CANCEL | RETRY_RATE_LIMITED | RETRY_RECOVERABLE) are required." },
         { status: 400 }
       );
     }
@@ -97,7 +97,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Campaign not found" }, { status: 404 });
     }
 
-    if (action === "RETRY_RATE_LIMITED") {
+    if (action === "RETRY_RATE_LIMITED" || action === "RETRY_RECOVERABLE") {
       const requeuedRes = await db.execute(sql`
         UPDATE campaign_audiences
         SET
@@ -112,6 +112,8 @@ export async function PATCH(
             OR error_message ILIKE '%rate limit%'
             OR error_message ILIKE '%130429%'
             OR error_message ILIKE '%131056%'
+            OR error_message ILIKE '%payment method%'
+            OR error_message ILIKE '%131042%'
           )
         RETURNING id
       `);
@@ -119,7 +121,7 @@ export async function PATCH(
 
       if (requeuedCount === 0) {
         return NextResponse.json(
-          { error: "No rate-limited failed recipients found to retry." },
+          { error: "No recoverable failed recipients found to retry." },
           { status: 400 }
         );
       }

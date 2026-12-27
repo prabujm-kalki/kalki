@@ -149,7 +149,7 @@ export default function CampaignDetailDrawer({
   const rateLimitedFailedCount = audiences.filter(
     (a) =>
       a.deliveryStatus === "FAILED" &&
-      /too many messages|rate limit|130429|131056/i.test(a.errorMessage || "")
+      /too many messages|rate limit|130429|131056|payment method|131042/i.test(a.errorMessage || "")
   ).length;
   const batchSize = 25;
   const totalBatches = campaign ? Math.max(1, Math.ceil(campaign.totalRecipients / batchSize)) : 1;
@@ -419,10 +419,10 @@ export default function CampaignDetailDrawer({
                         alignItems: "center",
                         gap: "0.3rem",
                       }}
-                      title="Re-queue recipients rejected by Meta 130429 rate limits with paced delivery"
+                      title="Re-queue recipients rejected by Meta rate limits (130429) or billing holds (131042)"
                     >
                       <RefreshCw size={12} className={retrying ? "animate-spin" : ""} />
-                      {retrying ? "Re-queuing..." : `Retry Rate-Limited (${rateLimitedFailedCount})`}
+                      {retrying ? "Re-queuing..." : `Retry Recoverable (${rateLimitedFailedCount})`}
                     </button>
                   )}
                 </div>
