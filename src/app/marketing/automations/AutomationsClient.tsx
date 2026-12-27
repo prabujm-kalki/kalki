@@ -38,6 +38,7 @@ import {
   deleteLifecycleAutomationWorkflow,
 } from "@/domains/marketing/marketingAutomationService";
 import type { AutoReplyMediaItem } from "@/domains/marketing/inboundAutoReply";
+import JourneyLeadsModal from "./JourneyLeadsModal";
 
 interface MetaTemplateItem {
   id: string;
@@ -163,6 +164,7 @@ export default function AutomationsClient({
   const [autoReplyMedia, setAutoReplyMedia] = useState<AutoReplyMediaItem[]>([]);
   const [autoReplyButtons, setAutoReplyButtons] = useState<string[]>([]);
   const [catchingUpId, setCatchingUpId] = useState<string | null>(null);
+  const [inspectingJourney, setInspectingJourney] = useState<{ id: string; name: string } | null>(null);
   const [uploadingPoster, setUploadingPoster] = useState(false);
   const [posterUploadError, setPosterUploadError] = useState<string | null>(null);
 
@@ -851,7 +853,25 @@ export default function AutomationsClient({
                     boxShadow: "0 1px 3px rgba(0,0,0,0.03)",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: "1rem" }}>
+                  <div
+                    onClick={() => {
+                      if (auto.triggerType === "INBOUND_KEYWORD") {
+                        setInspectingJourney({ id: auto.id, name: auto.name });
+                      }
+                    }}
+                    title={
+                      auto.triggerType === "INBOUND_KEYWORD"
+                        ? "Click to filter triggered leads, resend, or send free 24h follow-ups"
+                        : undefined
+                    }
+                    style={{
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: "1rem",
+                      flex: 1,
+                      cursor: auto.triggerType === "INBOUND_KEYWORD" ? "pointer" : "default",
+                    }}
+                  >
                     <div
                       style={{
                         width: "44px",
@@ -918,9 +938,30 @@ export default function AutomationsClient({
                               </>
                             )}
                             <span>•</span>
-                            <span>
-                              Executions: <strong style={{ color: "#16a34a" }}>{auto.executionCount} triggered</strong>
-                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setInspectingJourney({ id: auto.id, name: auto.name });
+                              }}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "0.3rem",
+                                padding: "0.15rem 0.55rem",
+                                borderRadius: "1rem",
+                                border: "1px solid #86efac",
+                                backgroundColor: "#f0fdf4",
+                                color: "#15803d",
+                                fontSize: "0.74rem",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                              title="Click to view only the leads that triggered this journey and send 24h free follow-ups"
+                            >
+                              <span>Executions: {auto.executionCount} triggered</span>
+                              <ArrowRight size={12} />
+                            </button>
                             <span>•</span>
                             <span>Webhook: <strong style={{ color: "#0284c7" }}>INSTANT (24h Window)</strong></span>
                           </div>
@@ -938,9 +979,30 @@ export default function AutomationsClient({
                               Template: <code style={{ backgroundColor: "#f1f5f9", padding: "0.1rem 0.35rem", borderRadius: "0.2rem" }}>{auto.templateName || "None"}</code>
                             </span>
                             <span>•</span>
-                            <span>
-                              Executions: <strong style={{ color: "#16a34a" }}>{auto.executionCount} triggered</strong>
-                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setInspectingJourney({ id: auto.id, name: auto.name });
+                              }}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "0.3rem",
+                                padding: "0.15rem 0.55rem",
+                                borderRadius: "1rem",
+                                border: "1px solid #86efac",
+                                backgroundColor: "#f0fdf4",
+                                color: "#15803d",
+                                fontSize: "0.74rem",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                              title="Click to view only the leads that triggered this journey and send 24h free follow-ups"
+                            >
+                              <span>Executions: {auto.executionCount} triggered</span>
+                              <ArrowRight size={12} />
+                            </button>
                             <span>•</span>
                             <span>KUAB Scheduler: <strong style={{ color: "#0284c7" }}>ACTIVE</strong></span>
                           </div>
@@ -1795,6 +1857,16 @@ export default function AutomationsClient({
             </form>
           </div>
         </div>
+      )}
+
+      {/* Journey Leads & 24h Free Follow-Up Modal */}
+      {inspectingJourney && (
+        <JourneyLeadsModal
+          automationId={inspectingJourney.id}
+          automationName={inspectingJourney.name}
+          onClose={() => setInspectingJourney(null)}
+          onActionComplete={() => router.refresh()}
+        />
       )}
     </div>
   );

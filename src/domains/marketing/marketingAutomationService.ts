@@ -4,7 +4,12 @@ import { db } from "@/db";
 import { marketingCampaigns, marketingAutomations, kuabTasks, marketingTemplates, marketingTemplateAudiences } from "@/db/schema";
 import { eq, desc, and } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { catchUpInboundAutoReply, type InboundAutoReplyConfig } from "./inboundAutoReply";
+import {
+  catchUpInboundAutoReply,
+  getJourneyTriggeredLeads,
+  sendJourneyBulkFollowUp,
+  type InboundAutoReplyConfig,
+} from "./inboundAutoReply";
 
 /**
  * Kill switch: pause or resume active marketing campaign workers
@@ -65,6 +70,50 @@ export async function runInboundAutoReplyCatchUp(automationId: string) {
       matchedSenders: 0,
       sentToCount: 0,
       skippedAlreadyReplied: 0,
+    };
+  }
+}
+
+export async function fetchJourneyTriggeredLeads(automationId: string, days: number = 180) {
+  try {
+    return await getJourneyTriggeredLeads(automationId, { days });
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || "Failed to load triggered leads",
+      summary: {
+        totalLeads: 0,
+        totalTriggers: 0,
+        open24hCount: 0,
+        expiredCount: 0,
+        unrepliedCount: 0,
+        optedOutCount: 0,
+      },
+      leads: [],
+    };
+  }
+}
+
+export async function executeJourneyBulkFollowUp(params: {
+  automationId: string;
+  recipientPhones: string[];
+  mode: "RESEND_JOURNEY" | "CUSTOM_FOLLOWUP";
+  customText?: string;
+  customButtons?: string[];
+  includeJourneyMedia?: boolean;
+}) {
+  try {
+    const res = await sendJourneyBulkFollowUp(params);
+    revalidatePath("/marketing/automations");
+    return res;
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || "Failed to send follow-up",
+      sentCount: 0,
+      skippedExpired: 0,
+      skippedOptedOut: 0,
+      failedCount: 0,
     };
   }
 }

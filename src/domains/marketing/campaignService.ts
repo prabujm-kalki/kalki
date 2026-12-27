@@ -88,24 +88,36 @@ async function resolveCampaignAudience(
 
     const uniquePhones = Array.from(new Set(sanitized));
     const customerPhoneMap = new Map<string, string>();
+    const optedOutPhones = new Set<string>();
     if (uniquePhones.length > 0) {
       const matchedCusts = await db
-        .select({ id: customers.id, phone: customers.phone })
+        .select({
+          id: customers.id,
+          phone: customers.phone,
+          whatsappConsent: crmCustomerProfiles.whatsappConsent,
+        })
         .from(customers)
+        .leftJoin(crmCustomerProfiles, eq(customers.id, crmCustomerProfiles.customerId))
         .where(eq(customers.organizationId, organizationId));
 
       for (const c of matchedCusts) {
         if (c.phone) {
           const clean = c.phone.replace(/\D/g, "").slice(-10);
-          customerPhoneMap.set(clean, c.id);
+          if (c.whatsappConsent === false) {
+            optedOutPhones.add(clean);
+          } else {
+            customerPhoneMap.set(clean, c.id);
+          }
         }
       }
     }
 
-    return uniquePhones.map((p) => ({
-      customerId: customerPhoneMap.get(p.slice(-10)) || null,
-      phone: p,
-    }));
+    return uniquePhones
+      .filter((p) => !optedOutPhones.has(p.slice(-10)))
+      .map((p) => ({
+        customerId: customerPhoneMap.get(p.slice(-10)) || null,
+        phone: p,
+      }));
   }
 
   const conditions = [eq(customers.organizationId, organizationId)];

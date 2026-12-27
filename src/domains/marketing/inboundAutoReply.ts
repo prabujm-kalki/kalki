@@ -1,11 +1,44 @@
 import { db } from "@/db";
-import { marketingAutomations, whatsappCommunications } from "@/db/schema";
+import {
+  crmCustomerProfiles,
+  customers,
+  marketingAutomations,
+  vendors,
+  whatsappCommunications,
+} from "@/db/schema";
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import {
   sendWhatsAppInteractiveButtons,
   sendWhatsAppMediaByReference,
   sendWhatsAppTextMessage,
 } from "@/lib/whatsapp";
+
+export const WINDOW_24H_MS = 24 * 60 * 60 * 1000;
+
+export function normalizePhoneKey(phone: string | null | undefined): string {
+  if (!phone) return "";
+  return phone.replace(/\D/g, "").slice(-10);
+}
+
+export function compute24hWindowState(
+  lastInboundAt: Date | string | null | undefined,
+  nowMs: number = Date.now()
+): { windowOpen: boolean; remainingMs: number; expiresAt: string | null } {
+  if (!lastInboundAt) {
+    return { windowOpen: false, remainingMs: 0, expiresAt: null };
+  }
+  const inboundMs = new Date(lastInboundAt).getTime();
+  if (!Number.isFinite(inboundMs)) {
+    return { windowOpen: false, remainingMs: 0, expiresAt: null };
+  }
+  const expiresMs = inboundMs + WINDOW_24H_MS;
+  const remainingMs = Math.max(0, expiresMs - nowMs);
+  return {
+    windowOpen: remainingMs > 0,
+    remainingMs,
+    expiresAt: new Date(expiresMs).toISOString(),
+  };
+}
 
 export interface AutoReplyMediaItem {
   type: "image" | "video" | "document";
@@ -250,5 +283,523 @@ export async function catchUpInboundAutoReply(automationId: string): Promise<{
     matchedSenders: pendingSenders.size + skippedAlreadyReplied,
     sentToCount,
     skippedAlreadyReplied,
+  };
+}
+
+export interface JourneyTriggeredLead {
+  contactKey: string;
+  phone: string;
+  displayName: string;
+  customerId: string | null;
+  latestMatchAt: string;
+  latestMatchedText: string;
+  triggerCount: number;
+  lastInboundAt: string;
+  lastOutboundAt: string | null;
+  windowOpen: boolean;
+  remainingMs: number;
+  expiresAt: string | null;
+  repliedAfterTrigger: boolean;
+  customerRepliedAfterTrigger: boolean;
+  optedOut: boolean;
+}
+
+export interface JourneyLeadsSummary {
+  totalLeads: number;
+  totalTriggers: number;
+  open24hCount: number;
+  expiredCount: number;
+  unrepliedCount: number;
+  optedOutCount: number;
+}
+
+export interface JourneyLeadsResult {
+  success: boolean;
+  error?: string;
+  automation?: {
+    id: string;
+    name: string;
+    status: string;
+    executionCount: number;
+    keywords: string[];
+    matchMode: "EXACT" | "CONTAINS";
+    replyText: string;
+    mediaCount: number;
+    replyButtons: string[];
+  };
+  summary: JourneyLeadsSummary;
+  leads: JourneyTriggeredLead[];
+}
+
+export interface RawJourneyMessageRow {
+  direction: string;
+  senderNumber: string;
+  recipientNumber: string;
+  content: string | null;
+  createdAt: Date | string;
+  customerId?: string | null;
+  customerName?: string | null;
+  vendorName?: string | null;
+  senderName?: string | null;
+  whatsappConsent?: boolean | null;
+}
+
+/**
+ * Pure aggregator that filters inbound messages matching an `INBOUND_KEYWORD` config,
+ * groups them by normalized 10-digit phone number, and computes each lead's live 24h
+ * customer service window, outbound follow-up status, and DND opt-out flag.
+ */
+export function buildJourneyLeadsFromMessages(
+  rows: RawJourneyMessageRow[],
+  config: InboundAutoReplyConfig,
+  nowMs: number = Date.now()
+): { leads: JourneyTriggeredLead[]; summary: JourneyLeadsSummary } {
+  type ContactBucket = {
+    contactKey: string;
+    phone: string;
+    displayName: string;
+    customerId: string | null;
+    lastInboundMs: number;
+    lastOutboundMs: number;
+    latestMatchMs: number;
+    latestMatchedText: string;
+    triggerCount: number;
+    optedOut: boolean;
+  };
+
+  const buckets = new Map<string, ContactBucket>();
+
+  const getOrCreate = (key: string, rawPhone: string): ContactBucket => {
+    let b = buckets.get(key);
+    if (!b) {
+      b = {
+        contactKey: key,
+        phone: rawPhone,
+        displayName: rawPhone,
+        customerId: null,
+        lastInboundMs: 0,
+        lastOutboundMs: 0,
+        latestMatchMs: 0,
+        latestMatchedText: "",
+        triggerCount: 0,
+        optedOut: false,
+      };
+      buckets.set(key, b);
+    }
+    return b;
+  };
+
+  for (const row of rows) {
+    const isInbound = row.direction === "INBOUND";
+    const rawPhone = isInbound ? row.senderNumber : row.recipientNumber;
+    const key = normalizePhoneKey(rawPhone);
+    if (!key) continue;
+
+    const ts = new Date(row.createdAt).getTime();
+    if (!Number.isFinite(ts)) continue;
+
+    const bucket = getOrCreate(key, rawPhone);
+
+    // Prefer longer/full E.164 phone representation if available
+    if (rawPhone && rawPhone.length > bucket.phone.length) {
+      bucket.phone = rawPhone;
+    }
+
+    const resolvedName =
+      row.customerName?.trim() ||
+      row.vendorName?.trim() ||
+      row.senderName?.trim() ||
+      "";
+    if (resolvedName && bucket.displayName === bucket.phone) {
+      bucket.displayName = resolvedName;
+    }
+    if (row.customerId && !bucket.customerId) {
+      bucket.customerId = row.customerId;
+    }
+    if (row.whatsappConsent === false) {
+      bucket.optedOut = true;
+    }
+
+    if (isInbound) {
+      if (ts > bucket.lastInboundMs) {
+        bucket.lastInboundMs = ts;
+      }
+      if (matchesAutoReplyKeywords(row.content, config)) {
+        bucket.triggerCount += 1;
+        if (ts >= bucket.latestMatchMs) {
+          bucket.latestMatchMs = ts;
+          bucket.latestMatchedText = (row.content || "").trim();
+        }
+      }
+    } else {
+      if (ts > bucket.lastOutboundMs) {
+        bucket.lastOutboundMs = ts;
+      }
+    }
+  }
+
+  const leads: JourneyTriggeredLead[] = [];
+  let totalTriggers = 0;
+  let open24hCount = 0;
+  let expiredCount = 0;
+  let unrepliedCount = 0;
+  let optedOutCount = 0;
+
+  for (const b of buckets.values()) {
+    if (b.triggerCount === 0 || b.latestMatchMs === 0) continue;
+
+    const lastInboundIso = new Date(b.lastInboundMs).toISOString();
+    const win = compute24hWindowState(lastInboundIso, nowMs);
+    const repliedAfterTrigger = b.lastOutboundMs > b.latestMatchMs;
+    const customerRepliedAfterTrigger = b.lastInboundMs > b.latestMatchMs;
+
+    totalTriggers += b.triggerCount;
+    if (win.windowOpen) open24hCount++;
+    else expiredCount++;
+    if (!repliedAfterTrigger) unrepliedCount++;
+    if (b.optedOut) optedOutCount++;
+
+    leads.push({
+      contactKey: b.contactKey,
+      phone: b.phone,
+      displayName: b.displayName,
+      customerId: b.customerId,
+      latestMatchAt: new Date(b.latestMatchMs).toISOString(),
+      latestMatchedText: b.latestMatchedText,
+      triggerCount: b.triggerCount,
+      lastInboundAt: lastInboundIso,
+      lastOutboundAt: b.lastOutboundMs > 0 ? new Date(b.lastOutboundMs).toISOString() : null,
+      windowOpen: win.windowOpen,
+      remainingMs: win.remainingMs,
+      expiresAt: win.expiresAt,
+      repliedAfterTrigger,
+      customerRepliedAfterTrigger,
+      optedOut: b.optedOut,
+    });
+  }
+
+  leads.sort((a, b) => new Date(b.latestMatchAt).getTime() - new Date(a.latestMatchAt).getTime());
+
+  return {
+    leads,
+    summary: {
+      totalLeads: leads.length,
+      totalTriggers,
+      open24hCount,
+      expiredCount,
+      unrepliedCount,
+      optedOutCount,
+    },
+  };
+}
+
+/**
+ * Queries `whatsapp_communications` for all leads that triggered a specific `INBOUND_KEYWORD`
+ * journey and computes their live 24-hour customer service window status.
+ */
+export async function getJourneyTriggeredLeads(
+  automationId: string,
+  options?: { days?: number }
+): Promise<JourneyLeadsResult> {
+  const emptySummary: JourneyLeadsSummary = {
+    totalLeads: 0,
+    totalTriggers: 0,
+    open24hCount: 0,
+    expiredCount: 0,
+    unrepliedCount: 0,
+    optedOutCount: 0,
+  };
+
+  const [rule] = await db
+    .select()
+    .from(marketingAutomations)
+    .where(eq(marketingAutomations.id, automationId))
+    .limit(1);
+
+  if (!rule) {
+    return { success: false, error: "Automation journey not found", summary: emptySummary, leads: [] };
+  }
+
+  const rulesObj: any = rule.exclusionRules || {};
+  const config: InboundAutoReplyConfig | undefined = rulesObj.autoReplyConfig;
+
+  if (rule.triggerType !== "INBOUND_KEYWORD" || !config || !Array.isArray(config.keywords)) {
+    return {
+      success: false,
+      error: "Lead filtering is only available for Inbound Keyword / Button journeys.",
+      summary: emptySummary,
+      leads: [],
+    };
+  }
+
+  const lookbackDays = options?.days ?? 180;
+  const conditions = [eq(whatsappCommunications.organizationId, rule.organizationId)];
+  if (lookbackDays > 0) {
+    const since = new Date(Date.now() - lookbackDays * 24 * 60 * 60 * 1000);
+    conditions.push(gte(whatsappCommunications.createdAt, since));
+  }
+
+  const rows = await db
+    .select({
+      direction: whatsappCommunications.direction,
+      senderNumber: whatsappCommunications.senderNumber,
+      recipientNumber: whatsappCommunications.recipientNumber,
+      content: whatsappCommunications.content,
+      createdAt: whatsappCommunications.createdAt,
+      customerId: whatsappCommunications.customerId,
+      customerName: customers.name,
+      vendorName: vendors.name,
+      metadata: whatsappCommunications.metadata,
+      whatsappConsent: crmCustomerProfiles.whatsappConsent,
+    })
+    .from(whatsappCommunications)
+    .leftJoin(customers, eq(customers.id, whatsappCommunications.customerId))
+    .leftJoin(vendors, eq(vendors.id, whatsappCommunications.vendorId))
+    .leftJoin(crmCustomerProfiles, eq(crmCustomerProfiles.customerId, whatsappCommunications.customerId))
+    .where(and(...conditions))
+    .orderBy(desc(whatsappCommunications.createdAt));
+
+  const normalizedRows: RawJourneyMessageRow[] = rows.map((r) => ({
+    direction: r.direction,
+    senderNumber: r.senderNumber,
+    recipientNumber: r.recipientNumber,
+    content: r.content,
+    createdAt: r.createdAt,
+    customerId: r.customerId,
+    customerName: r.customerName,
+    vendorName: r.vendorName,
+    senderName: (r.metadata as any)?.senderName || null,
+    whatsappConsent: r.whatsappConsent,
+  }));
+
+  const { leads, summary } = buildJourneyLeadsFromMessages(normalizedRows, config);
+
+  return {
+    success: true,
+    automation: {
+      id: rule.id,
+      name: rule.name,
+      status: rule.status,
+      executionCount: rule.executionCount,
+      keywords: config.keywords || [],
+      matchMode: config.matchMode || "EXACT",
+      replyText: config.replyText || "",
+      mediaCount: Array.isArray(config.mediaItems) ? config.mediaItems.length : 0,
+      replyButtons: Array.isArray(config.replyButtons) ? config.replyButtons : [],
+    },
+    summary,
+    leads,
+  };
+}
+
+export interface JourneyBulkFollowUpResult {
+  success: boolean;
+  error?: string;
+  sentCount: number;
+  skippedExpired: number;
+  skippedOptedOut: number;
+  failedCount: number;
+}
+
+/**
+ * Resends the journey's configured auto-reply OR sends a free-form 24h-window follow-up
+ * message to a selected list of leads, enforcing live 24h window and DND consent checks.
+ */
+export async function sendJourneyBulkFollowUp(params: {
+  automationId: string;
+  recipientPhones: string[];
+  mode: "RESEND_JOURNEY" | "CUSTOM_FOLLOWUP";
+  customText?: string;
+  customButtons?: string[];
+  includeJourneyMedia?: boolean;
+  skipOptedOut?: boolean;
+}): Promise<JourneyBulkFollowUpResult> {
+  const {
+    automationId,
+    recipientPhones,
+    mode,
+    customText,
+    customButtons,
+    includeJourneyMedia = false,
+    skipOptedOut = true,
+  } = params;
+
+  if (!Array.isArray(recipientPhones) || recipientPhones.length === 0) {
+    return {
+      success: false,
+      error: "Please select at least one lead.",
+      sentCount: 0,
+      skippedExpired: 0,
+      skippedOptedOut: 0,
+      failedCount: 0,
+    };
+  }
+
+  const [rule] = await db
+    .select()
+    .from(marketingAutomations)
+    .where(eq(marketingAutomations.id, automationId))
+    .limit(1);
+
+  if (!rule) {
+    return {
+      success: false,
+      error: "Automation journey not found.",
+      sentCount: 0,
+      skippedExpired: 0,
+      skippedOptedOut: 0,
+      failedCount: 0,
+    };
+  }
+
+  const rulesObj: any = rule.exclusionRules || {};
+  const config: InboundAutoReplyConfig | undefined = rulesObj.autoReplyConfig;
+  if (!config) {
+    return {
+      success: false,
+      error: "This journey does not have an auto-reply configuration.",
+      sentCount: 0,
+      skippedExpired: 0,
+      skippedOptedOut: 0,
+      failedCount: 0,
+    };
+  }
+
+  const trimmedCustom = (customText || "").trim();
+  const cleanButtons = Array.isArray(customButtons)
+    ? customButtons.map((b) => String(b || "").trim().slice(0, 20)).filter(Boolean).slice(0, 3)
+    : [];
+
+  if (mode === "CUSTOM_FOLLOWUP" && !trimmedCustom && !includeJourneyMedia) {
+    return {
+      success: false,
+      error: "Please enter a follow-up message.",
+      sentCount: 0,
+      skippedExpired: 0,
+      skippedOptedOut: 0,
+      failedCount: 0,
+    };
+  }
+
+  // Verify live 24h window & opt-out status across the organization's recent inbound logs
+  const since24h = new Date(Date.now() - WINDOW_24H_MS);
+  const recentInbound = await db
+    .select({
+      senderNumber: whatsappCommunications.senderNumber,
+      whatsappConsent: crmCustomerProfiles.whatsappConsent,
+    })
+    .from(whatsappCommunications)
+    .leftJoin(crmCustomerProfiles, eq(crmCustomerProfiles.customerId, whatsappCommunications.customerId))
+    .where(
+      and(
+        eq(whatsappCommunications.organizationId, rule.organizationId),
+        eq(whatsappCommunications.direction, "INBOUND"),
+        gte(whatsappCommunications.createdAt, since24h)
+      )
+    );
+
+  const openWindowKeys = new Set<string>();
+  const optedOutKeys = new Set<string>();
+  for (const r of recentInbound) {
+    const k = normalizePhoneKey(r.senderNumber);
+    if (!k) continue;
+    openWindowKeys.add(k);
+    if (r.whatsappConsent === false) {
+      optedOutKeys.add(k);
+    }
+  }
+
+  const seenKeys = new Set<string>();
+  let sentCount = 0;
+  let skippedExpired = 0;
+  let skippedOptedOut = 0;
+  let failedCount = 0;
+
+  for (const rawPhone of recipientPhones) {
+    const key = normalizePhoneKey(rawPhone);
+    if (!key || seenKeys.has(key)) continue;
+    seenKeys.add(key);
+
+    if (!openWindowKeys.has(key)) {
+      skippedExpired++;
+      continue;
+    }
+    if (skipOptedOut && optedOutKeys.has(key)) {
+      skippedOptedOut++;
+      continue;
+    }
+
+    try {
+      if (mode === "RESEND_JOURNEY") {
+        const delivered = await deliverAutoReplyRule({
+          organizationId: rule.organizationId,
+          senderNumber: rawPhone,
+          config,
+        });
+        if (delivered > 0) sentCount++;
+        else failedCount++;
+      } else {
+        let anyDelivered = false;
+        if (includeJourneyMedia && Array.isArray(config.mediaItems)) {
+          for (const item of config.mediaItems) {
+            if (!item?.mediaId && !item?.link) continue;
+            const mediaRes = await sendWhatsAppMediaByReference({
+              mobileNumber: rawPhone,
+              mediaType: item.type || "image",
+              mediaId: item.mediaId,
+              link: item.link,
+              caption: item.caption,
+              filename: item.filename,
+              organizationId: rule.organizationId,
+            });
+            if (mediaRes.success) anyDelivered = true;
+          }
+        }
+
+        if (cleanButtons.length > 0) {
+          const btnRes = await sendWhatsAppInteractiveButtons({
+            mobileNumber: rawPhone,
+            bodyText: trimmedCustom || "Please choose an option below:",
+            buttons: cleanButtons,
+            organizationId: rule.organizationId,
+          });
+          if (btnRes.success) anyDelivered = true;
+        } else if (trimmedCustom) {
+          const textRes = await sendWhatsAppTextMessage(
+            rawPhone,
+            trimmedCustom,
+            rule.organizationId
+          );
+          if (textRes.success) anyDelivered = true;
+        }
+
+        if (anyDelivered) sentCount++;
+        else failedCount++;
+      }
+
+      // Gentle pacing to respect Meta Cloud API throughput limits
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } catch {
+      failedCount++;
+    }
+  }
+
+  if (sentCount > 0 && mode === "RESEND_JOURNEY") {
+    await db
+      .update(marketingAutomations)
+      .set({
+        executionCount: sql`${marketingAutomations.executionCount} + ${sentCount}`,
+        lastTriggeredAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(marketingAutomations.id, rule.id));
+  }
+
+  return {
+    success: true,
+    sentCount,
+    skippedExpired,
+    skippedOptedOut,
+    failedCount,
   };
 }

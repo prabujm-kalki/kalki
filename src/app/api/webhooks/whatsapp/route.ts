@@ -15,6 +15,7 @@ import {
 } from "@/db/schema";
 import { eq, or, ilike, sql } from "drizzle-orm";
 import { processInboundWhatsAppAutoReply } from "@/domains/marketing/inboundAutoReply";
+import { processInboundWhatsAppConsent } from "@/domains/marketing/whatsappConsent";
 
 /**
  * Production-Grade Meta WhatsApp Cloud API Webhook Handler
@@ -196,8 +197,8 @@ export async function POST(request: NextRequest) {
                       .update(campaignAudiences)
                       .set({
                         deliveryStatus: statusVal,
-                        ...(statusVal === "DELIVERED" ? { deliveredAt: timestamp } : {}),
-                        ...(statusVal === "READ" ? { readAt: timestamp } : {}),
+                        ...(statusVal === "DELIVERED" ? { deliveredAt: timestamp, errorMessage: null } : {}),
+                        ...(statusVal === "READ" ? { readAt: timestamp, errorMessage: null } : {}),
                         ...(statusVal === "FAILED" ? { errorMessage: fullErrMsg } : {}),
                       })
                       .where(eq(campaignAudiences.id, aud.id));
@@ -412,21 +413,41 @@ export async function POST(request: NextRequest) {
                   `[WhatsApp Webhook] Inbound message recorded: ${metaMessageId} from ${senderNumber} (Customer: ${matchedCustomerId || "none"}, Vendor: ${matchedVendorId || "none"})`
                 );
 
-                // Trigger real-time keyword / Quick Reply button auto-reply if newly received
+                // Handle STOP / START DND consent keywords before marketing auto-replies
                 if (inserted.length > 0 && content) {
+                  let consentAction: "OPT_OUT" | "OPT_IN" | null = null;
                   try {
-                    const autoRes = await processInboundWhatsAppAutoReply({
+                    const consentRes = await processInboundWhatsAppConsent({
                       organizationId: matchedOrgId,
                       senderNumber,
                       messageText: content,
                     });
-                    if (autoRes.matched) {
+                    consentAction = consentRes.action;
+                    if (consentRes.action) {
                       console.log(
-                        `[WhatsApp Webhook] Auto-reply matched rule ${autoRes.ruleId}, sent ${autoRes.sentCount} message(s) to ${senderNumber}`
+                        `[WhatsApp Webhook] Consent ${consentRes.action} processed for ${senderNumber} (${consentRes.matchedCustomers} customer(s) updated)`
                       );
                     }
-                  } catch (autoErr) {
-                    console.error(`[WhatsApp Webhook] Auto-reply error for ${senderNumber}:`, autoErr);
+                  } catch (consentErr) {
+                    console.error(`[WhatsApp Webhook] Consent error for ${senderNumber}:`, consentErr);
+                  }
+
+                  // Trigger real-time keyword / Quick Reply button auto-reply if newly received (skip on OPT_OUT)
+                  if (consentAction !== "OPT_OUT") {
+                    try {
+                      const autoRes = await processInboundWhatsAppAutoReply({
+                        organizationId: matchedOrgId,
+                        senderNumber,
+                        messageText: content,
+                      });
+                      if (autoRes.matched) {
+                        console.log(
+                          `[WhatsApp Webhook] Auto-reply matched rule ${autoRes.ruleId}, sent ${autoRes.sentCount} message(s) to ${senderNumber}`
+                        );
+                      }
+                    } catch (autoErr) {
+                      console.error(`[WhatsApp Webhook] Auto-reply error for ${senderNumber}:`, autoErr);
+                    }
                   }
                 }
               } catch (insertErr) {

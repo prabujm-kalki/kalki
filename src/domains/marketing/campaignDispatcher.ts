@@ -150,13 +150,14 @@ export async function processCampaignBatch(
     SET delivery_status = 'PROCESSING', sent_at = NOW()
     FROM claimed
     WHERE ca.id = claimed.id
-    RETURNING ca.id, ca.customer_id AS "customerId", ca.recipient_phone AS "recipientPhone"
+    RETURNING ca.id, ca.customer_id AS "customerId", ca.recipient_phone AS "recipientPhone", ca.error_message AS "errorMessage"
   `);
 
   const claimedRows = (claimedResult.rows || []) as Array<{
     id: string;
     customerId: string | null;
     recipientPhone: string;
+    errorMessage: string | null;
   }>;
 
   if (claimedRows.length === 0) {
@@ -270,7 +271,10 @@ export async function processCampaignBatch(
               .set({
                 deliveryStatus: "SENT",
                 metaMessageId: res.messageId,
-                errorMessage: null,
+                errorMessage:
+                  recipient.errorMessage && recipient.errorMessage.startsWith("[Retry ")
+                    ? recipient.errorMessage
+                    : null,
                 sentAt: now,
               })
               .where(eq(campaignAudiences.id, recipient.id));
