@@ -30,6 +30,7 @@ import {
   toggleAutomationStatus,
   createMarketingAutomation,
   deleteMarketingAutomation,
+  runInboundAutoReplyCatchUp,
   createLifecycleAutomationWorkflow,
   toggleLifecycleAutomationWorkflow,
   deleteLifecycleAutomationWorkflow,
@@ -157,6 +158,8 @@ export default function AutomationsClient({
   const [autoReplyMatchMode, setAutoReplyMatchMode] = useState<"EXACT" | "CONTAINS">("EXACT");
   const [autoReplyText, setAutoReplyText] = useState("");
   const [autoReplyMedia, setAutoReplyMedia] = useState<AutoReplyMediaItem[]>([]);
+  const [autoReplyButtons, setAutoReplyButtons] = useState<string[]>([]);
+  const [catchingUpId, setCatchingUpId] = useState<string | null>(null);
   const [uploadingPoster, setUploadingPoster] = useState(false);
   const [posterUploadError, setPosterUploadError] = useState<string | null>(null);
 
@@ -272,6 +275,26 @@ export default function AutomationsClient({
     }
   };
 
+  const handleCatchUp24h = async (id: string, name: string) => {
+    setCatchingUpId(id);
+    try {
+      const res = await runInboundAutoReplyCatchUp(id);
+      if (!res.success) {
+        alert(res.error || "Failed to run 24h catch-up");
+      } else {
+        alert(
+          `24h Catch-Up complete for "${name}":\n` +
+            `• Matched in last 24h: ${res.matchedSenders}\n` +
+            `• Sent now: ${res.sentToCount}\n` +
+            `• Skipped (already replied): ${res.skippedAlreadyReplied}`
+        );
+        router.refresh();
+      }
+    } finally {
+      setCatchingUpId(null);
+    }
+  };
+
   const handleDeleteEvent = async (id: string, name: string) => {
     if (!confirm(`Delete automation "${name}"?`)) return;
     const res = await deleteMarketingAutomation(id);
@@ -291,12 +314,17 @@ export default function AutomationsClient({
       .map((k) => k.trim())
       .filter(Boolean);
 
+    const cleanedButtons = autoReplyButtons
+      .map((b) => b.trim().slice(0, 20))
+      .filter(Boolean)
+      .slice(0, 3);
+
     if (eventTriggerType === "INBOUND_KEYWORD") {
       if (parsedKeywords.length === 0) {
         return alert("Please enter at least one trigger keyword or button label (e.g. C55).");
       }
-      if (!autoReplyText.trim() && autoReplyMedia.length === 0) {
-        return alert("Please enter a reply message or upload at least one poster.");
+      if (!autoReplyText.trim() && autoReplyMedia.length === 0 && cleanedButtons.length === 0) {
+        return alert("Please enter a reply message, upload a poster, or add reply buttons.");
       }
     }
 
@@ -319,6 +347,7 @@ export default function AutomationsClient({
                 matchMode: autoReplyMatchMode,
                 replyText: autoReplyText.trim() || undefined,
                 mediaItems: autoReplyMedia,
+                replyButtons: cleanedButtons,
               },
             }
           : {}),
@@ -332,6 +361,7 @@ export default function AutomationsClient({
         setAutoReplyKeywords("");
         setAutoReplyText("");
         setAutoReplyMedia([]);
+        setAutoReplyButtons([]);
         setPosterUploadError(null);
         router.refresh();
       }
@@ -824,6 +854,17 @@ export default function AutomationsClient({
                                 {(auto.exclusionRules?.autoReplyConfig?.mediaItems || []).length} attached
                               </strong>
                             </span>
+                            {(auto.exclusionRules?.autoReplyConfig?.replyButtons || []).length > 0 && (
+                              <>
+                                <span>•</span>
+                                <span>
+                                  Buttons:{" "}
+                                  <strong style={{ color: "#7c3aed" }}>
+                                    {(auto.exclusionRules?.autoReplyConfig?.replyButtons || []).join(" | ")}
+                                  </strong>
+                                </span>
+                              </>
+                            )}
                             <span>•</span>
                             <span>
                               Executions: <strong style={{ color: "#16a34a" }}>{auto.executionCount} triggered</strong>
@@ -857,6 +898,26 @@ export default function AutomationsClient({
                   </div>
 
                   <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                    {auto.triggerType === "INBOUND_KEYWORD" && (
+                      <button
+                        type="button"
+                        disabled={catchingUpId === auto.id}
+                        onClick={() => handleCatchUp24h(auto.id, auto.name)}
+                        style={{
+                          padding: "0.35rem 0.65rem",
+                          borderRadius: "0.375rem",
+                          border: "1px solid #cbd5e1",
+                          backgroundColor: "#f8fafc",
+                          color: "#0284c7",
+                          fontSize: "0.76rem",
+                          fontWeight: 600,
+                          cursor: catchingUpId === auto.id ? "not-allowed" : "pointer",
+                        }}
+                        title="Send this auto-reply to customers from the last 24h who already sent the keyword before this rule was created"
+                      >
+                        {catchingUpId === auto.id ? "Catching up..." : "Catch Up (Last 24h)"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={isToggling}
@@ -1440,6 +1501,108 @@ export default function AutomationsClient({
                         {posterUploadError}
                       </p>
                     )}
+                  </div>
+
+                  {/* Interactive Reply Buttons (24h Window, max 3, 20 chars each) */}
+                  <div>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        marginBottom: "0.35rem",
+                      }}
+                    >
+                      <label style={{ fontSize: "0.8rem", fontWeight: 600, color: "#334155" }}>
+                        Interactive Reply Buttons (Optional, max 3)
+                      </label>
+                      <button
+                        type="button"
+                        disabled={autoReplyButtons.length >= 3}
+                        onClick={() => setAutoReplyButtons((prev) => [...prev, ""])}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "0.25rem",
+                          padding: "0.25rem 0.55rem",
+                          borderRadius: "0.375rem",
+                          border: "1px solid #cbd5e1",
+                          backgroundColor: autoReplyButtons.length >= 3 ? "#f1f5f9" : "#ffffff",
+                          color: autoReplyButtons.length >= 3 ? "#94a3b8" : "#0284c7",
+                          fontSize: "0.74rem",
+                          fontWeight: 600,
+                          cursor: autoReplyButtons.length >= 3 ? "not-allowed" : "pointer",
+                        }}
+                      >
+                        <Plus size={12} />
+                        Add Button
+                      </button>
+                    </div>
+
+                    {autoReplyButtons.length > 0 && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+                        {autoReplyButtons.map((btn, idx) => (
+                          <div key={idx} style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                            <input
+                              type="text"
+                              maxLength={20}
+                              value={btn}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setAutoReplyButtons((prev) =>
+                                  prev.map((item, i) => (i === idx ? val : item))
+                                );
+                              }}
+                              placeholder={
+                                idx === 0
+                                  ? "e.g. Interested"
+                                  : idx === 1
+                                  ? "e.g. How to book"
+                                  : "e.g. Not Interested"
+                              }
+                              style={{
+                                flex: 1,
+                                padding: "0.45rem 0.65rem",
+                                borderRadius: "0.375rem",
+                                border: "1px solid #cbd5e1",
+                                fontSize: "0.82rem",
+                              }}
+                            />
+                            <span
+                              style={{
+                                fontSize: "0.7rem",
+                                color: btn.length >= 20 ? "#b45309" : "#64748b",
+                                minWidth: "32px",
+                                textAlign: "right",
+                              }}
+                            >
+                              {btn.length}/20
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAutoReplyButtons((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              style={{
+                                padding: "0.35rem",
+                                borderRadius: "0.375rem",
+                                border: "1px solid #fecaca",
+                                backgroundColor: "#fef2f2",
+                                color: "#dc2626",
+                                cursor: "pointer",
+                                display: "inline-flex",
+                              }}
+                              title="Remove button"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <span style={{ fontSize: "0.72rem", color: "#64748b", display: "block", marginTop: "0.25rem" }}>
+                      Buttons appear right below your menu posters. Create another rule for &quot;Interested&quot; or &quot;How to book&quot; to continue the flow!
+                    </span>
                   </div>
                 </>
               ) : (

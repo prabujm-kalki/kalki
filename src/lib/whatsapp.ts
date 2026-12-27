@@ -615,6 +615,94 @@ async function logOutboundWhatsAppMessage(params: {
 export type WhatsAppMediaType = "image" | "document" | "audio" | "video";
 
 /**
+ * Sends a WhatsApp Interactive Reply Buttons message (up to 3 buttons, max 20 chars each)
+ * inside the 24-hour customer service window.
+ */
+export async function sendWhatsAppInteractiveButtons(params: {
+  mobileNumber: string;
+  bodyText: string;
+  buttons: string[];
+  footerText?: string;
+  organizationId?: string;
+}): Promise<SendWhatsAppTemplateResponse> {
+  const { phoneNumberId, apiToken: token } = await getWhatsAppCredentials(params.organizationId);
+
+  if (!token || !phoneNumberId) {
+    return {
+      success: false,
+      error: "WhatsApp API credentials are not configured in Settings > General Settings.",
+    };
+  }
+
+  const recipient = formatWhatsAppMobile(params.mobileNumber);
+  if (!recipient || recipient.length < 10) {
+    return { success: false, error: `Invalid phone number format: ${params.mobileNumber}` };
+  }
+
+  const cleanedButtons = params.buttons
+    .map((b) => String(b || "").trim().slice(0, 20))
+    .filter(Boolean)
+    .slice(0, 3);
+
+  if (cleanedButtons.length === 0) {
+    return sendWhatsAppTextMessage(params.mobileNumber, params.bodyText, params.organizationId);
+  }
+
+  try {
+    const endpoint = `https://graph.facebook.com/v19.0/${phoneNumberId}/messages`;
+    const payload = {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: recipient,
+      type: "interactive",
+      interactive: {
+        type: "button",
+        body: { text: params.bodyText },
+        ...(params.footerText ? { footer: { text: params.footerText } } : {}),
+        action: {
+          buttons: cleanedButtons.map((title, idx) => ({
+            type: "reply",
+            reply: {
+              id: `btn_${idx + 1}_${title.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 25)}`,
+              title,
+            },
+          })),
+        },
+      },
+    };
+
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const errMsg = data?.error?.message || `HTTP ${response.status} ${response.statusText}`;
+      return { success: false, error: errMsg, status: response.status };
+    }
+
+    const messageId = data?.messages?.[0]?.id;
+    await logOutboundWhatsAppMessage({
+      organizationId: params.organizationId,
+      metaMessageId: messageId,
+      messageType: "interactive",
+      content: `${params.bodyText}\n[Buttons: ${cleanedButtons.join(" | ")}]`,
+      senderNumber: phoneNumberId,
+      recipientNumber: recipient,
+    });
+
+    return { success: true, messageId, status: response.status };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Network error" };
+  }
+}
+
+/**
  * Sends a WhatsApp media message (image, document, audio, or video) inside the 24h window
  * using an already-uploaded Meta mediaId or public HTTPS link.
  */

@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { marketingCampaigns, marketingAutomations, kuabTasks, marketingTemplates, marketingTemplateAudiences } from "@/db/schema";
 import { eq, desc, and } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import type { InboundAutoReplyConfig } from "./inboundAutoReply";
+import { catchUpInboundAutoReply, type InboundAutoReplyConfig } from "./inboundAutoReply";
 
 /**
  * Kill switch: pause or resume active marketing campaign workers
@@ -50,6 +50,22 @@ export async function toggleAutomationStatus(
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err.message || "Failed to toggle automation status" };
+  }
+}
+
+export async function runInboundAutoReplyCatchUp(automationId: string) {
+  try {
+    const res = await catchUpInboundAutoReply(automationId);
+    revalidatePath("/marketing/automations");
+    return res;
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || "Failed to run 24h catch-up",
+      matchedSenders: 0,
+      sentToCount: 0,
+      skippedAlreadyReplied: 0,
+    };
   }
 }
 

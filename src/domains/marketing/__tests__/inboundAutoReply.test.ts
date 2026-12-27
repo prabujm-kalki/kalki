@@ -24,4 +24,16 @@ describe("matchesAutoReplyKeywords", () => {
     expect(matchesAutoReplyKeywords("Hi, please send C55 details", config)).toBe(true);
     expect(matchesAutoReplyKeywords("Hello there", config)).toBe(false);
   });
+
+  it("matches chained interactive button labels like Interested and How to book", () => {
+    const config = {
+      keywords: ["Interested", "How to book"],
+      matchMode: "EXACT" as const,
+      replyButtons: ["Call Now", "Book Table"],
+    };
+
+    expect(matchesAutoReplyKeywords("Interested", config)).toBe(true);
+    expect(matchesAutoReplyKeywords("how to book", config)).toBe(true);
+    expect(matchesAutoReplyKeywords("Not Interested", config)).toBe(false);
+  });
 });
