@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { marketingCampaigns, campaignAudiences, customers, crmCustomerProfiles, whatsappTemplates } from "@/db/schema";
 import { eq, and, ilike, gte, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { formatWhatsAppMobile } from "@/lib/whatsapp";
 import { runCampaignQueueInBackground } from "./campaignDispatcher";
 import {
   extractTemplateSchema,
@@ -82,7 +83,7 @@ async function resolveCampaignAudience(
   if (normalizedType === "CUSTOM_LIST") {
     if (!customNumbers || !Array.isArray(customNumbers)) return [];
     const sanitized = customNumbers
-      .map((p) => p.trim().replace(/\D/g, ""))
+      .map((p) => formatWhatsAppMobile(p.trim()))
       .filter((p) => p.length >= 10);
 
     const uniquePhones = Array.from(new Set(sanitized));
@@ -164,14 +165,36 @@ async function resolveCampaignAudience(
     }
   }
 
+  // Suppress numbers that previously failed permanently with Meta 131026 ("Message Undeliverable.")
+  const undeliverablePhones = new Set<string>();
+  const undeliverableRows = await db
+    .select({ recipientPhone: campaignAudiences.recipientPhone })
+    .from(campaignAudiences)
+    .innerJoin(marketingCampaigns, eq(campaignAudiences.campaignId, marketingCampaigns.id))
+    .where(
+      and(
+        eq(marketingCampaigns.organizationId, organizationId),
+        eq(campaignAudiences.deliveryStatus, "FAILED"),
+        ilike(campaignAudiences.errorMessage, "Message Undeliverable%")
+      )
+    );
+
+  for (const row of undeliverableRows) {
+    const clean = row.recipientPhone.replace(/\D/g, "").slice(-10);
+    if (clean.length >= 10) {
+      undeliverablePhones.add(clean);
+    }
+  }
+
   const seenPhones = new Set<string>();
   for (const c of custs) {
     if (c.whatsappConsent === false) continue;
     if (!c.phone) continue;
-    const digits = c.phone.trim().replace(/\D/g, "");
-    if (digits.length < 10) continue;
+    const formatted = formatWhatsAppMobile(c.phone.trim());
+    if (formatted.length < 10) continue;
 
-    const clean = digits.slice(-10);
+    const clean = formatted.slice(-10);
+    if (undeliverablePhones.has(clean)) continue;
     if (recentlyMessagedPhones.has(clean)) continue;
     if (seenPhones.has(clean)) continue;
 

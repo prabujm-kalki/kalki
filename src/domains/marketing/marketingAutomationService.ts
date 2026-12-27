@@ -69,6 +69,51 @@ export async function runInboundAutoReplyCatchUp(automationId: string) {
   }
 }
 
+export async function updateMarketingAutomation(params: {
+  id: string;
+  name: string;
+  triggerType: string;
+  templateName?: string;
+  dripDelayMinutes?: number;
+  targetSegment?: string;
+  excludeIfMessagedInDays?: number;
+  autoReplyConfig?: InboundAutoReplyConfig;
+}) {
+  try {
+    const {
+      id,
+      name,
+      triggerType,
+      templateName,
+      dripDelayMinutes = 0,
+      targetSegment = "ALL",
+      excludeIfMessagedInDays = 7,
+      autoReplyConfig,
+    } = params;
+
+    await db
+      .update(marketingAutomations)
+      .set({
+        name,
+        triggerType,
+        templateName: templateName || null,
+        dripDelayMinutes,
+        targetSegment,
+        exclusionRules: {
+          excludeIfMessagedInDays,
+          ...(autoReplyConfig ? { autoReplyConfig } : {}),
+        },
+        updatedAt: new Date(),
+      })
+      .where(eq(marketingAutomations.id, id));
+
+    revalidatePath("/marketing/automations");
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err.message || "Failed to update automation" };
+  }
+}
+
 export async function deleteMarketingAutomation(automationId: string) {
   try {
     await db

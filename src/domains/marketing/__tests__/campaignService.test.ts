@@ -113,20 +113,30 @@ describe("audienceTypes & previewCampaignAudienceCount", () => {
     expect(getRfmSegmentForAudience("ALL_CUSTOMERS")).toBeNull();
   });
 
-  it("excludes opted-out and invalid phones and deduplicates in previewCampaignAudienceCount", async () => {
-    selectMock.mockImplementation(() => ({
-      from: () => ({
-        leftJoin: () => ({
-          where: async () => [
-            { id: "c1", phone: "+91 9840433215", name: "Alice", whatsappConsent: true },
-            { id: "c2", phone: "9840433215", name: "Alice Dup", whatsappConsent: true },
-            { id: "c3", phone: "9999988888", name: "Opted Out", whatsappConsent: false },
-            { id: "c4", phone: "12345", name: "Short Phone", whatsappConsent: true },
-            { id: "c5", phone: "9876543210", name: "Bob", whatsappConsent: null },
-          ],
+  it("excludes opted-out, invalid/leading-zero, and previously undeliverable phones and deduplicates in previewCampaignAudienceCount", async () => {
+    selectMock
+      .mockImplementationOnce(() => ({
+        from: () => ({
+          leftJoin: () => ({
+            where: async () => [
+              { id: "c1", phone: "+91 9840433215", name: "Alice", whatsappConsent: true },
+              { id: "c2", phone: "9840433215", name: "Alice Dup", whatsappConsent: true },
+              { id: "c3", phone: "9999988888", name: "Opted Out", whatsappConsent: false },
+              { id: "c4", phone: "12345", name: "Short Phone", whatsappConsent: true },
+              { id: "c5", phone: "0894790568", name: "Leading Zero 9-digit", whatsappConsent: true },
+              { id: "c6", phone: "9111122222", name: "Undeliverable", whatsappConsent: true },
+              { id: "c7", phone: "9876543210", name: "Bob", whatsappConsent: null },
+            ],
+          }),
         }),
-      }),
-    }));
+      }))
+      .mockImplementationOnce(() => ({
+        from: () => ({
+          innerJoin: () => ({
+            where: async () => [{ recipientPhone: "919111122222" }],
+          }),
+        }),
+      }));
 
     const res = await previewCampaignAudienceCount({
       organizationId: "org-1",

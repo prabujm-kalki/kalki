@@ -25,10 +25,12 @@ import {
   ExternalLink,
   Upload,
   Image as ImageIcon,
+  Pencil,
 } from "lucide-react";
 import {
   toggleAutomationStatus,
   createMarketingAutomation,
+  updateMarketingAutomation,
   deleteMarketingAutomation,
   runInboundAutoReplyCatchUp,
   createLifecycleAutomationWorkflow,
@@ -143,6 +145,7 @@ export default function AutomationsClient({
 
   // Existing event-triggered modal state
   const [showEventModal, setShowEventModal] = useState(false);
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [eventName, setEventName] = useState("");
   const [eventTriggerType, setEventTriggerType] = useState("POS_BILL_CREATED");
   const [eventChannel, setEventChannel] = useState("WHATSAPP");
@@ -275,6 +278,42 @@ export default function AutomationsClient({
     }
   };
 
+  const openNewEventModal = () => {
+    setEditingEventId(null);
+    setEventName("");
+    setEventTriggerType("INBOUND_KEYWORD");
+    setEventTemplateName("order_receipt_v1");
+    setEventDripDelay(15);
+    setEventTargetSegment("ALL");
+    setEventFatigueDays(7);
+    setAutoReplyKeywords("");
+    setAutoReplyMatchMode("EXACT");
+    setAutoReplyText("");
+    setAutoReplyMedia([]);
+    setAutoReplyButtons([]);
+    setPosterUploadError(null);
+    setShowEventModal(true);
+  };
+
+  const openEditEventModal = (auto: any) => {
+    setEditingEventId(auto.id);
+    setEventName(auto.name || "");
+    setEventTriggerType(auto.triggerType || "POS_BILL_CREATED");
+    setEventTemplateName(auto.templateName || "order_receipt_v1");
+    setEventDripDelay(Number(auto.dripDelayMinutes ?? 15));
+    setEventTargetSegment(auto.targetSegment || "ALL");
+    setEventFatigueDays(Number(auto.exclusionRules?.excludeIfMessagedInDays ?? 7));
+
+    const cfg = auto.exclusionRules?.autoReplyConfig;
+    setAutoReplyKeywords(Array.isArray(cfg?.keywords) ? cfg.keywords.join(", ") : "");
+    setAutoReplyMatchMode(cfg?.matchMode === "CONTAINS" ? "CONTAINS" : "EXACT");
+    setAutoReplyText(cfg?.replyText || "");
+    setAutoReplyMedia(Array.isArray(cfg?.mediaItems) ? cfg.mediaItems : []);
+    setAutoReplyButtons(Array.isArray(cfg?.replyButtons) ? cfg.replyButtons : []);
+    setPosterUploadError(null);
+    setShowEventModal(true);
+  };
+
   const handleCatchUp24h = async (id: string, name: string) => {
     setCatchingUpId(id);
     try {
@@ -330,33 +369,46 @@ export default function AutomationsClient({
 
     setSubmittingEvent(true);
     try {
-      const res = await createMarketingAutomation({
-        organizationId,
-        locationId: locationId || undefined,
-        name: eventName,
-        triggerType: eventTriggerType,
-        channel: eventChannel,
-        templateName: eventTriggerType === "INBOUND_KEYWORD" ? undefined : eventTemplateName,
-        dripDelayMinutes: eventTriggerType === "INBOUND_KEYWORD" ? 0 : Number(eventDripDelay),
-        targetSegment: eventTriggerType === "INBOUND_KEYWORD" ? "ALL" : eventTargetSegment,
-        excludeIfMessagedInDays: eventTriggerType === "INBOUND_KEYWORD" ? 0 : Number(eventFatigueDays),
-        ...(eventTriggerType === "INBOUND_KEYWORD"
+      const autoReplyPayload =
+        eventTriggerType === "INBOUND_KEYWORD"
           ? {
-              autoReplyConfig: {
-                keywords: parsedKeywords,
-                matchMode: autoReplyMatchMode,
-                replyText: autoReplyText.trim() || undefined,
-                mediaItems: autoReplyMedia,
-                replyButtons: cleanedButtons,
-              },
+              keywords: parsedKeywords,
+              matchMode: autoReplyMatchMode,
+              replyText: autoReplyText.trim() || undefined,
+              mediaItems: autoReplyMedia,
+              replyButtons: cleanedButtons,
             }
-          : {}),
-      });
+          : undefined;
+
+      const res = editingEventId
+        ? await updateMarketingAutomation({
+            id: editingEventId,
+            name: eventName,
+            triggerType: eventTriggerType,
+            templateName: eventTriggerType === "INBOUND_KEYWORD" ? undefined : eventTemplateName,
+            dripDelayMinutes: eventTriggerType === "INBOUND_KEYWORD" ? 0 : Number(eventDripDelay),
+            targetSegment: eventTriggerType === "INBOUND_KEYWORD" ? "ALL" : eventTargetSegment,
+            excludeIfMessagedInDays: eventTriggerType === "INBOUND_KEYWORD" ? 0 : Number(eventFatigueDays),
+            autoReplyConfig: autoReplyPayload,
+          })
+        : await createMarketingAutomation({
+            organizationId,
+            locationId: locationId || undefined,
+            name: eventName,
+            triggerType: eventTriggerType,
+            channel: eventChannel,
+            templateName: eventTriggerType === "INBOUND_KEYWORD" ? undefined : eventTemplateName,
+            dripDelayMinutes: eventTriggerType === "INBOUND_KEYWORD" ? 0 : Number(eventDripDelay),
+            targetSegment: eventTriggerType === "INBOUND_KEYWORD" ? "ALL" : eventTargetSegment,
+            excludeIfMessagedInDays: eventTriggerType === "INBOUND_KEYWORD" ? 0 : Number(eventFatigueDays),
+            autoReplyConfig: autoReplyPayload,
+          });
 
       if (!res.success) {
-        alert(res.error || "Failed to create event automation");
+        alert(res.error || (editingEventId ? "Failed to update automation" : "Failed to create event automation"));
       } else {
         setShowEventModal(false);
+        setEditingEventId(null);
         setEventName("");
         setAutoReplyKeywords("");
         setAutoReplyText("");
@@ -447,7 +499,7 @@ export default function AutomationsClient({
           </button>
           <button
             type="button"
-            onClick={() => setShowEventModal(true)}
+            onClick={openNewEventModal}
             style={{
               padding: "0.55rem 1rem",
               borderRadius: "0.5rem",
@@ -765,7 +817,7 @@ export default function AutomationsClient({
               </p>
               <button
                 type="button"
-                onClick={() => setShowEventModal(true)}
+                onClick={openNewEventModal}
                 style={{
                   padding: "0.45rem 1rem",
                   borderRadius: "0.375rem",
@@ -945,6 +997,28 @@ export default function AutomationsClient({
                           <span>Paused</span>
                         </>
                       )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openEditEventModal(auto)}
+                      style={{
+                        background: "none",
+                        border: "1px solid #e2e8f0",
+                        cursor: "pointer",
+                        color: "#334155",
+                        padding: "0.35rem 0.6rem",
+                        borderRadius: "0.375rem",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.3rem",
+                        fontSize: "0.76rem",
+                        fontWeight: 600,
+                      }}
+                      title="Edit Automation"
+                    >
+                      <Pencil size={13} />
+                      Edit
                     </button>
 
                     <button
@@ -1274,7 +1348,7 @@ export default function AutomationsClient({
               <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                 <Zap size={20} color="#16a34a" />
                 <h3 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 700, color: "#0f172a" }}>
-                  Configure Automated Drip Journey
+                  {editingEventId ? "Edit Automated Drip Journey" : "Configure Automated Drip Journey"}
                 </h3>
               </div>
               <button
@@ -1709,7 +1783,13 @@ export default function AutomationsClient({
                     gap: "0.4rem",
                   }}
                 >
-                  {submittingEvent ? "Deploying..." : "Sync & Deploy to KUAB"}
+                  {submittingEvent
+                    ? editingEventId
+                      ? "Saving..."
+                      : "Deploying..."
+                    : editingEventId
+                    ? "Save Changes"
+                    : "Sync & Deploy to KUAB"}
                 </button>
               </div>
             </form>

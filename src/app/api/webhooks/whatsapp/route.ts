@@ -140,7 +140,9 @@ export async function POST(request: NextRequest) {
                     errorData?.title ||
                     "Delivery failed";
                   const errorCode = typeof errorData?.code === "number" ? errorData.code : Number(errorData?.code || 0);
-                  const isRateLimitFailure = statusVal === "FAILED" && (errorCode === 130429 || errorCode === 131056);
+                  // Retry transient Meta errors: rate limits (130429, 131056) and internal transient failures (131000)
+                  const isRateLimitFailure =
+                    statusVal === "FAILED" && (errorCode === 130429 || errorCode === 131056 || errorCode === 131000);
                   const isPaymentBlockFailure = statusVal === "FAILED" && (errorCode === 131042 || errorCode === 131041);
                   const MAX_RATE_LIMIT_RETRIES = 3;
                   const prevRetryMatch = String(aud.errorMessage || "").match(/^\[Retry (\d+)\/(\d+)\]/);
