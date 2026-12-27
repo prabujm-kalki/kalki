@@ -219,11 +219,25 @@ export function legacyParamsToBindings(params: string[] = []): TemplateParamBind
   });
 }
 
+function sanitizeCustomerName(raw?: string | null): string {
+  const trimmed = raw?.trim() || "";
+  if (!trimmed) return "";
+  const lower = trimmed.toLowerCase();
+  if (lower === "unknown" || lower === "customer" || lower === "walk-in" || lower === "guest" || lower === "n/a") {
+    return "";
+  }
+  // Treat phone-like strings or strings with no letters as missing names so fallback is used
+  if (/^\+?[\d\s\-().]{5,}$/.test(trimmed) || !/\p{L}/u.test(trimmed)) {
+    return "";
+  }
+  return trimmed;
+}
+
 function resolveSingleBinding(
   binding: TemplateParamBinding,
   ctx: TemplateResolutionContext
 ): string {
-  const fullName = ctx.customerName?.trim() || "";
+  const fullName = sanitizeCustomerName(ctx.customerName);
   const firstName = fullName ? fullName.split(/\s+/)[0] : "";
   const phone = ctx.customerPhone?.trim() || "";
   const locationName = ctx.locationName?.trim() || "";

@@ -431,6 +431,7 @@ async function uploadWhatsAppMedia(
 ): Promise<{ success: true; mediaId: string } | { success: false; error: string; status?: number }> {
   const formData = new FormData();
   formData.append("messaging_product", "whatsapp");
+  formData.append("type", mimeType);
   const blob = new Blob([new Uint8Array(fileBuffer)], { type: mimeType });
   formData.append("file", blob, filename);
 

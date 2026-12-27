@@ -88,4 +88,18 @@ describe("templateParams domain module", () => {
     });
     expect(valid.valid).toBe(true);
   });
+
+  it("falls back when customerName is a phone number or placeholder", () => {
+    const resolved = resolveParamBindings(
+      [{ slot: 1, component: "BODY", source: "customer.firstName", fallback: "Valued Customer" }],
+      { customerName: "9788202073", customerPhone: "9788202073" }
+    );
+    expect(resolved.bodyParams).toEqual(["Valued Customer"]);
+
+    const resolvedReal = resolveParamBindings(
+      [{ slot: 1, component: "BODY", source: "customer.firstName", fallback: "Valued Customer" }],
+      { customerName: "Prabhu Murugan", customerPhone: "9788202073" }
+    );
+    expect(resolvedReal.bodyParams).toEqual(["Prabhu"]);
+  });
 });
