@@ -615,6 +615,99 @@ async function logOutboundWhatsAppMessage(params: {
 export type WhatsAppMediaType = "image" | "document" | "audio" | "video";
 
 /**
+ * Sends a WhatsApp media message (image, document, audio, or video) inside the 24h window
+ * using an already-uploaded Meta mediaId or public HTTPS link.
+ */
+export async function sendWhatsAppMediaByReference(params: {
+  mobileNumber: string;
+  mediaType: WhatsAppMediaType;
+  mediaId?: string;
+  link?: string;
+  caption?: string;
+  filename?: string;
+  organizationId?: string;
+}): Promise<SendWhatsAppTemplateResponse> {
+  const { phoneNumberId, apiToken: token } = await getWhatsAppCredentials(params.organizationId);
+
+  if (!token || !phoneNumberId) {
+    return {
+      success: false,
+      error: "WhatsApp API credentials are not configured in Settings > General Settings.",
+    };
+  }
+
+  const recipient = formatWhatsAppMobile(params.mobileNumber);
+  if (!recipient || recipient.length < 10) {
+    return { success: false, error: `Invalid phone number format: ${params.mobileNumber}` };
+  }
+
+  if (!params.mediaId && !params.link) {
+    return { success: false, error: "Either mediaId or link is required." };
+  }
+
+  try {
+    const mediaPayload: Record<string, any> = params.mediaId
+      ? { id: params.mediaId }
+      : { link: params.link };
+
+    if (params.mediaType === "document" && params.filename) {
+      mediaPayload.filename = params.filename;
+    }
+    if (params.caption && params.mediaType !== "audio") {
+      mediaPayload.caption = params.caption;
+    }
+
+    const endpoint = `https://graph.facebook.com/v19.0/${phoneNumberId}/messages`;
+    const payload = {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: recipient,
+      type: params.mediaType,
+      [params.mediaType]: mediaPayload,
+    };
+
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const errMsg = data?.error?.message || `HTTP ${response.status} ${response.statusText}`;
+      return { success: false, error: errMsg, status: response.status };
+    }
+
+    const messageId = data?.messages?.[0]?.id;
+    const defaultLabel =
+      params.mediaType === "image"
+        ? "[Image]"
+        : params.mediaType === "audio"
+        ? "[Audio]"
+        : params.mediaType === "video"
+        ? "[Video]"
+        : `[Document: ${params.filename || "file"}]`;
+
+    await logOutboundWhatsAppMessage({
+      organizationId: params.organizationId,
+      metaMessageId: messageId,
+      messageType: params.mediaType,
+      content: params.caption ? `${defaultLabel} ${params.caption}` : defaultLabel,
+      mediaUrl: params.mediaId || params.link || null,
+      senderNumber: phoneNumberId,
+      recipientNumber: recipient,
+    });
+
+    return { success: true, messageId, status: response.status };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Network error" };
+  }
+}
+
+/**
  * Uploads a media buffer (image, document, audio, or video) to Meta WhatsApp Cloud API and sends it.
  */
 export async function sendWhatsAppMediaMessage(

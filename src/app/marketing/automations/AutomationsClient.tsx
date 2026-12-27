@@ -23,14 +23,18 @@ import {
   Layers,
   ArrowRight,
   ExternalLink,
+  Upload,
+  Image as ImageIcon,
 } from "lucide-react";
 import {
   toggleAutomationStatus,
   createMarketingAutomation,
+  deleteMarketingAutomation,
   createLifecycleAutomationWorkflow,
   toggleLifecycleAutomationWorkflow,
   deleteLifecycleAutomationWorkflow,
 } from "@/domains/marketing/marketingAutomationService";
+import type { AutoReplyMediaItem } from "@/domains/marketing/inboundAutoReply";
 
 interface MetaTemplateItem {
   id: string;
@@ -148,6 +152,14 @@ export default function AutomationsClient({
   const [submittingEvent, setSubmittingEvent] = useState(false);
   const [togglingEventId, setTogglingEventId] = useState<string | null>(null);
 
+  // Inbound Keyword / Poster Auto-Reply state
+  const [autoReplyKeywords, setAutoReplyKeywords] = useState("");
+  const [autoReplyMatchMode, setAutoReplyMatchMode] = useState<"EXACT" | "CONTAINS">("EXACT");
+  const [autoReplyText, setAutoReplyText] = useState("");
+  const [autoReplyMedia, setAutoReplyMedia] = useState<AutoReplyMediaItem[]>([]);
+  const [uploadingPoster, setUploadingPoster] = useState(false);
+  const [posterUploadError, setPosterUploadError] = useState<string | null>(null);
+
   // Auto-fill template name based on rule if not yet customized
   useEffect(() => {
     if (metaTemplates.length > 0 && !selectedMetaTemplate) {
@@ -222,9 +234,71 @@ export default function AutomationsClient({
     }
   };
 
+  const handleUploadAutoReplyPoster = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploadingPoster(true);
+    setPosterUploadError(null);
+    try {
+      for (const file of Array.from(files)) {
+        const formData = new FormData();
+        formData.append("organizationId", organizationId);
+        formData.append("file", file);
+
+        const res = await fetch("/api/marketing/campaigns/upload-media", {
+          method: "POST",
+          body: formData,
+        });
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          setPosterUploadError(json.error || `Failed to upload ${file.name}`);
+          continue;
+        }
+        const rawType = String(json.headerMediaType || "IMAGE").toLowerCase();
+        const mediaType: "image" | "video" | "document" =
+          rawType === "video" ? "video" : rawType === "document" ? "document" : "image";
+        setAutoReplyMedia((prev) => [
+          ...prev,
+          {
+            type: mediaType,
+            mediaId: json.mediaId,
+            filename: json.filename || file.name,
+          },
+        ]);
+      }
+    } catch (err: any) {
+      setPosterUploadError(err?.message || "Network error uploading poster.");
+    } finally {
+      setUploadingPoster(false);
+    }
+  };
+
+  const handleDeleteEvent = async (id: string, name: string) => {
+    if (!confirm(`Delete automation "${name}"?`)) return;
+    const res = await deleteMarketingAutomation(id);
+    if (!res.success) {
+      alert(res.error || "Failed to delete automation");
+    } else {
+      router.refresh();
+    }
+  };
+
   const handleCreateEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!eventName.trim()) return alert("Please specify an automation journey name");
+
+    const parsedKeywords = autoReplyKeywords
+      .split(",")
+      .map((k) => k.trim())
+      .filter(Boolean);
+
+    if (eventTriggerType === "INBOUND_KEYWORD") {
+      if (parsedKeywords.length === 0) {
+        return alert("Please enter at least one trigger keyword or button label (e.g. C55).");
+      }
+      if (!autoReplyText.trim() && autoReplyMedia.length === 0) {
+        return alert("Please enter a reply message or upload at least one poster.");
+      }
+    }
 
     setSubmittingEvent(true);
     try {
@@ -234,10 +308,20 @@ export default function AutomationsClient({
         name: eventName,
         triggerType: eventTriggerType,
         channel: eventChannel,
-        templateName: eventTemplateName,
-        dripDelayMinutes: Number(eventDripDelay),
-        targetSegment: eventTargetSegment,
-        excludeIfMessagedInDays: Number(eventFatigueDays),
+        templateName: eventTriggerType === "INBOUND_KEYWORD" ? undefined : eventTemplateName,
+        dripDelayMinutes: eventTriggerType === "INBOUND_KEYWORD" ? 0 : Number(eventDripDelay),
+        targetSegment: eventTriggerType === "INBOUND_KEYWORD" ? "ALL" : eventTargetSegment,
+        excludeIfMessagedInDays: eventTriggerType === "INBOUND_KEYWORD" ? 0 : Number(eventFatigueDays),
+        ...(eventTriggerType === "INBOUND_KEYWORD"
+          ? {
+              autoReplyConfig: {
+                keywords: parsedKeywords,
+                matchMode: autoReplyMatchMode,
+                replyText: autoReplyText.trim() || undefined,
+                mediaItems: autoReplyMedia,
+              },
+            }
+          : {}),
       });
 
       if (!res.success) {
@@ -245,6 +329,10 @@ export default function AutomationsClient({
       } else {
         setShowEventModal(false);
         setEventName("");
+        setAutoReplyKeywords("");
+        setAutoReplyText("");
+        setAutoReplyMedia([]);
+        setPosterUploadError(null);
         router.refresh();
       }
     } finally {
@@ -717,27 +805,58 @@ export default function AutomationsClient({
                         </span>
                       </div>
 
-                      <p style={{ margin: "0.3rem 0 0.5rem 0", fontSize: "0.825rem", color: "#64748b" }}>
-                        Trigger: <strong style={{ color: "#0f172a" }}>{auto.triggerType}</strong> • Drip Delay:{" "}
-                        <strong style={{ color: "#0f172a" }}>{auto.dripDelayMinutes} mins</strong> • Target:{" "}
-                        <strong style={{ color: "#0f172a" }}>{auto.targetSegment}</strong>
-                      </p>
+                      {auto.triggerType === "INBOUND_KEYWORD" ? (
+                        <>
+                          <p style={{ margin: "0.3rem 0 0.5rem 0", fontSize: "0.825rem", color: "#64748b" }}>
+                            Keywords / Buttons:{" "}
+                            <strong style={{ color: "#0f172a" }}>
+                              {(auto.exclusionRules?.autoReplyConfig?.keywords || []).join(", ") || "None"}
+                            </strong>{" "}
+                            • Match:{" "}
+                            <strong style={{ color: "#0f172a" }}>
+                              {auto.exclusionRules?.autoReplyConfig?.matchMode || "EXACT"}
+                            </strong>
+                          </p>
+                          <div style={{ display: "flex", alignItems: "center", gap: "1rem", fontSize: "0.75rem", color: "#64748b" }}>
+                            <span>
+                              Posters:{" "}
+                              <strong style={{ color: "#0284c7" }}>
+                                {(auto.exclusionRules?.autoReplyConfig?.mediaItems || []).length} attached
+                              </strong>
+                            </span>
+                            <span>•</span>
+                            <span>
+                              Executions: <strong style={{ color: "#16a34a" }}>{auto.executionCount} triggered</strong>
+                            </span>
+                            <span>•</span>
+                            <span>Webhook: <strong style={{ color: "#0284c7" }}>INSTANT (24h Window)</strong></span>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <p style={{ margin: "0.3rem 0 0.5rem 0", fontSize: "0.825rem", color: "#64748b" }}>
+                            Trigger: <strong style={{ color: "#0f172a" }}>{auto.triggerType}</strong> • Drip Delay:{" "}
+                            <strong style={{ color: "#0f172a" }}>{auto.dripDelayMinutes} mins</strong> • Target:{" "}
+                            <strong style={{ color: "#0f172a" }}>{auto.targetSegment}</strong>
+                          </p>
 
-                      <div style={{ display: "flex", alignItems: "center", gap: "1rem", fontSize: "0.75rem", color: "#64748b" }}>
-                        <span>
-                          Template: <code style={{ backgroundColor: "#f1f5f9", padding: "0.1rem 0.35rem", borderRadius: "0.2rem" }}>{auto.templateName || "None"}</code>
-                        </span>
-                        <span>•</span>
-                        <span>
-                          Executions: <strong style={{ color: "#16a34a" }}>{auto.executionCount} triggered</strong>
-                        </span>
-                        <span>•</span>
-                        <span>KUAB Scheduler: <strong style={{ color: "#0284c7" }}>ACTIVE</strong></span>
-                      </div>
+                          <div style={{ display: "flex", alignItems: "center", gap: "1rem", fontSize: "0.75rem", color: "#64748b" }}>
+                            <span>
+                              Template: <code style={{ backgroundColor: "#f1f5f9", padding: "0.1rem 0.35rem", borderRadius: "0.2rem" }}>{auto.templateName || "None"}</code>
+                            </span>
+                            <span>•</span>
+                            <span>
+                              Executions: <strong style={{ color: "#16a34a" }}>{auto.executionCount} triggered</strong>
+                            </span>
+                            <span>•</span>
+                            <span>KUAB Scheduler: <strong style={{ color: "#0284c7" }}>ACTIVE</strong></span>
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
 
-                  <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
                     <button
                       type="button"
                       disabled={isToggling}
@@ -765,6 +884,22 @@ export default function AutomationsClient({
                           <span>Paused</span>
                         </>
                       )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteEvent(auto.id, auto.name)}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        cursor: "pointer",
+                        color: "#94a3b8",
+                        padding: "0.4rem",
+                        borderRadius: "0.375rem",
+                      }}
+                      title="Delete Automation"
+                    >
+                      <Trash2 size={16} />
                     </button>
                   </div>
                 </div>
@@ -1112,7 +1247,7 @@ export default function AutomationsClient({
                 />
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+              <div style={{ display: "grid", gridTemplateColumns: eventTriggerType === "INBOUND_KEYWORD" ? "1fr" : "1fr 1fr", gap: "0.75rem" }}>
                 <div>
                   <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "#334155", marginBottom: "0.3rem" }}>
                     Trigger Event *
@@ -1129,6 +1264,7 @@ export default function AutomationsClient({
                       backgroundColor: "#ffffff",
                     }}
                   >
+                    <option value="INBOUND_KEYWORD">Inbound Keyword / Quick Reply Button (24h Window)</option>
                     <option value="POS_BILL_CREATED">POS Bill Settlement</option>
                     <option value="INVOICE_OVERDUE">Receivables Overdue (15d)</option>
                     <option value="DORMANT_30_DAYS">Dormant Customer (30d No Visit)</option>
@@ -1137,91 +1273,244 @@ export default function AutomationsClient({
                   </select>
                 </div>
 
-                <div>
-                  <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "#334155", marginBottom: "0.3rem" }}>
-                    Drip Delay (Minutes)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={eventDripDelay}
-                    onChange={(e) => setEventDripDelay(Number(e.target.value))}
-                    style={{
-                      width: "100%",
-                      padding: "0.5rem 0.75rem",
-                      borderRadius: "0.375rem",
-                      border: "1px solid #cbd5e1",
-                      fontSize: "0.85rem",
-                    }}
-                  />
-                </div>
+                {eventTriggerType !== "INBOUND_KEYWORD" && (
+                  <div>
+                    <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "#334155", marginBottom: "0.3rem" }}>
+                      Drip Delay (Minutes)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={eventDripDelay}
+                      onChange={(e) => setEventDripDelay(Number(e.target.value))}
+                      style={{
+                        width: "100%",
+                        padding: "0.5rem 0.75rem",
+                        borderRadius: "0.375rem",
+                        border: "1px solid #cbd5e1",
+                        fontSize: "0.85rem",
+                      }}
+                    />
+                  </div>
+                )}
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
-                <div>
-                  <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "#334155", marginBottom: "0.3rem" }}>
-                    WhatsApp Template *
-                  </label>
-                  <input
-                    type="text"
-                    value={eventTemplateName}
-                    onChange={(e) => setEventTemplateName(e.target.value)}
-                    placeholder="e.g. order_receipt_v1"
-                    style={{
-                      width: "100%",
-                      padding: "0.5rem 0.75rem",
-                      borderRadius: "0.375rem",
-                      border: "1px solid #cbd5e1",
-                      fontSize: "0.85rem",
-                    }}
-                  />
-                </div>
+              {eventTriggerType === "INBOUND_KEYWORD" ? (
+                <>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 140px", gap: "0.75rem" }}>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "#334155", marginBottom: "0.3rem" }}>
+                        Trigger Keywords / Button Labels *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. C55, See 55+ Dishes Menu"
+                        value={autoReplyKeywords}
+                        onChange={(e) => setAutoReplyKeywords(e.target.value)}
+                        style={{
+                          width: "100%",
+                          padding: "0.5rem 0.75rem",
+                          borderRadius: "0.375rem",
+                          border: "1px solid #cbd5e1",
+                          fontSize: "0.85rem",
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "#334155", marginBottom: "0.3rem" }}>
+                        Match Mode
+                      </label>
+                      <select
+                        value={autoReplyMatchMode}
+                        onChange={(e) => setAutoReplyMatchMode(e.target.value as "EXACT" | "CONTAINS")}
+                        style={{
+                          width: "100%",
+                          padding: "0.5rem 0.75rem",
+                          borderRadius: "0.375rem",
+                          border: "1px solid #cbd5e1",
+                          fontSize: "0.85rem",
+                          backgroundColor: "#ffffff",
+                        }}
+                      >
+                        <option value="EXACT">Exact</option>
+                        <option value="CONTAINS">Contains</option>
+                      </select>
+                    </div>
+                  </div>
 
-                <div>
-                  <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "#334155", marginBottom: "0.3rem" }}>
-                    Target Audience Segment
-                  </label>
-                  <select
-                    value={eventTargetSegment}
-                    onChange={(e) => setEventTargetSegment(e.target.value)}
+                  <div>
+                    <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "#334155", marginBottom: "0.3rem" }}>
+                      Auto-Reply Text Message (Optional)
+                    </label>
+                    <textarea
+                      rows={3}
+                      placeholder="e.g. Here is our New Year's Eve 55+ Grand Buffet menu! Reply with number of Adults & Kids to book your table."
+                      value={autoReplyText}
+                      onChange={(e) => setAutoReplyText(e.target.value)}
+                      style={{
+                        width: "100%",
+                        padding: "0.5rem 0.75rem",
+                        borderRadius: "0.375rem",
+                        border: "1px solid #cbd5e1",
+                        fontSize: "0.85rem",
+                        resize: "vertical",
+                      }}
+                    />
+                  </div>
+
+                  <div
                     style={{
-                      width: "100%",
-                      padding: "0.5rem 0.75rem",
-                      borderRadius: "0.375rem",
-                      border: "1px solid #cbd5e1",
-                      fontSize: "0.85rem",
-                      backgroundColor: "#ffffff",
+                      padding: "0.75rem",
+                      borderRadius: "0.5rem",
+                      border: "1px dashed #cbd5e1",
+                      backgroundColor: "#f8fafc",
                     }}
                   >
-                    <option value="ALL">All Eligible Customers</option>
-                    <option value="CHAMPIONS">Champions Only</option>
-                    <option value="LOYAL">Loyal Customers</option>
-                    <option value="AT_RISK">At Risk Only</option>
-                  </select>
-                </div>
-              </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                        <ImageIcon size={16} color="#0284c7" />
+                        <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "#1e293b" }}>
+                          Reply Posters / Media (JPG/PNG/PDF)
+                        </span>
+                      </div>
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "0.35rem",
+                          padding: "0.35rem 0.7rem",
+                          borderRadius: "0.4rem",
+                          backgroundColor: uploadingPoster ? "#e2e8f0" : "#0284c7",
+                          color: uploadingPoster ? "#64748b" : "#ffffff",
+                          fontSize: "0.76rem",
+                          fontWeight: 600,
+                          cursor: uploadingPoster ? "not-allowed" : "pointer",
+                        }}
+                      >
+                        <Upload size={13} />
+                        {uploadingPoster ? "Uploading..." : "Upload Poster(s)"}
+                        <input
+                          type="file"
+                          multiple
+                          accept="image/jpeg,image/png,image/webp,application/pdf,video/mp4"
+                          disabled={uploadingPoster}
+                          onChange={(e) => {
+                            void handleUploadAutoReplyPoster(e.target.files);
+                            e.target.value = "";
+                          }}
+                          style={{ display: "none" }}
+                        />
+                      </label>
+                    </div>
 
-              <div>
-                <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "#334155", marginBottom: "0.3rem" }}>
-                  Fatigue Exclusion Days
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={eventFatigueDays}
-                  onChange={(e) => setEventFatigueDays(Number(e.target.value))}
-                  style={{
-                    width: "100%",
-                    padding: "0.5rem 0.75rem",
-                    borderRadius: "0.375rem",
-                    border: "1px solid #cbd5e1",
-                    fontSize: "0.85rem",
-                  }}
-                />
-                <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                  Will skip contacts if they were already broadcasted to within this timeframe.
-                </span>
-              </div>
+                    {autoReplyMedia.length > 0 && (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginTop: "0.55rem" }}>
+                        {autoReplyMedia.map((m, idx) => (
+                          <span
+                            key={idx}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "0.35rem",
+                              padding: "0.25rem 0.55rem",
+                              borderRadius: "999px",
+                              backgroundColor: "#dcfce7",
+                              color: "#166534",
+                              fontSize: "0.74rem",
+                              fontWeight: 600,
+                            }}
+                          >
+                            ✓ {m.filename || `Poster ${idx + 1}`}
+                            <button
+                              type="button"
+                              onClick={() => setAutoReplyMedia((prev) => prev.filter((_, i) => i !== idx))}
+                              style={{ background: "none", border: "none", cursor: "pointer", color: "#dc2626", padding: 0, display: "inline-flex" }}
+                              title="Remove"
+                            >
+                              <X size={12} />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {posterUploadError && (
+                      <p style={{ margin: "0.4rem 0 0", fontSize: "0.76rem", color: "#dc2626" }}>
+                        {posterUploadError}
+                      </p>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "#334155", marginBottom: "0.3rem" }}>
+                        WhatsApp Template *
+                      </label>
+                      <input
+                        type="text"
+                        value={eventTemplateName}
+                        onChange={(e) => setEventTemplateName(e.target.value)}
+                        placeholder="e.g. order_receipt_v1"
+                        style={{
+                          width: "100%",
+                          padding: "0.5rem 0.75rem",
+                          borderRadius: "0.375rem",
+                          border: "1px solid #cbd5e1",
+                          fontSize: "0.85rem",
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "#334155", marginBottom: "0.3rem" }}>
+                        Target Audience Segment
+                      </label>
+                      <select
+                        value={eventTargetSegment}
+                        onChange={(e) => setEventTargetSegment(e.target.value)}
+                        style={{
+                          width: "100%",
+                          padding: "0.5rem 0.75rem",
+                          borderRadius: "0.375rem",
+                          border: "1px solid #cbd5e1",
+                          fontSize: "0.85rem",
+                          backgroundColor: "#ffffff",
+                        }}
+                      >
+                        <option value="ALL">All Eligible Customers</option>
+                        <option value="CHAMPIONS">Champions Only</option>
+                        <option value="LOYAL">Loyal Customers</option>
+                        <option value="AT_RISK">At Risk Only</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "#334155", marginBottom: "0.3rem" }}>
+                      Fatigue Exclusion Days
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={eventFatigueDays}
+                      onChange={(e) => setEventFatigueDays(Number(e.target.value))}
+                      style={{
+                        width: "100%",
+                        padding: "0.5rem 0.75rem",
+                        borderRadius: "0.375rem",
+                        border: "1px solid #cbd5e1",
+                        fontSize: "0.85rem",
+                      }}
+                    />
+                    <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
+                      Will skip contacts if they were already broadcasted to within this timeframe.
+                    </span>
+                  </div>
+                </>
+              )}
 
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "1rem" }}>
                 <button

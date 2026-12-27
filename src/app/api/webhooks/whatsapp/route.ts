@@ -14,6 +14,7 @@ import {
   campaignAudiences,
 } from "@/db/schema";
 import { eq, or, ilike, sql } from "drizzle-orm";
+import { processInboundWhatsAppAutoReply } from "@/domains/marketing/inboundAutoReply";
 
 /**
  * Production-Grade Meta WhatsApp Cloud API Webhook Handler
@@ -125,6 +126,7 @@ export async function POST(request: NextRequest) {
                     id: campaignAudiences.id,
                     campaignId: campaignAudiences.campaignId,
                     deliveryStatus: campaignAudiences.deliveryStatus,
+                    errorMessage: campaignAudiences.errorMessage,
                   })
                   .from(campaignAudiences)
                   .where(eq(campaignAudiences.metaMessageId, metaMsgId))
@@ -137,36 +139,69 @@ export async function POST(request: NextRequest) {
                     errorData?.message ||
                     errorData?.title ||
                     "Delivery failed";
+                  const errorCode = typeof errorData?.code === "number" ? errorData.code : Number(errorData?.code || 0);
+                  const isRateLimitFailure = statusVal === "FAILED" && (errorCode === 130429 || errorCode === 131056);
+                  const MAX_RATE_LIMIT_RETRIES = 3;
+                  const prevRetryMatch = String(aud.errorMessage || "").match(/^\[Retry (\d+)\/(\d+)\]/);
+                  const nextRetry = prevRetryMatch ? Number(prevRetryMatch[1]) + 1 : 1;
 
-                  await db
-                    .update(campaignAudiences)
-                    .set({
-                      deliveryStatus: statusVal,
-                      ...(statusVal === "DELIVERED" ? { deliveredAt: timestamp } : {}),
-                      ...(statusVal === "READ" ? { readAt: timestamp } : {}),
-                      ...(statusVal === "FAILED" ? { errorMessage: fullErrMsg } : {}),
-                    })
-                    .where(eq(campaignAudiences.id, aud.id));
+                  if (isRateLimitFailure && nextRetry <= MAX_RATE_LIMIT_RETRIES) {
+                    const cooldownUntil = new Date(Date.now() + 45 * 1000);
+                    await db
+                      .update(campaignAudiences)
+                      .set({
+                        deliveryStatus: "PENDING",
+                        metaMessageId: null,
+                        sentAt: cooldownUntil,
+                        errorMessage: `[Retry ${nextRetry}/${MAX_RATE_LIMIT_RETRIES}] ${fullErrMsg}`,
+                      })
+                      .where(eq(campaignAudiences.id, aud.id));
 
-                  // Atomically increment campaign aggregate counters only on state transition
-                  if (statusVal === "DELIVERED" && aud.deliveryStatus !== "DELIVERED" && aud.deliveryStatus !== "READ") {
-                    await db.update(marketingCampaigns)
-                      .set({ deliveredCount: sql`delivered_count + 1`, updatedAt: new Date() })
-                      .where(eq(marketingCampaigns.id, aud.campaignId));
-                  } else if (statusVal === "READ" && aud.deliveryStatus !== "READ") {
-                    // If moving from SENT/PENDING straight to READ without DELIVERED receipt
-                    const incDelivered = (aud.deliveryStatus !== "DELIVERED");
-                    await db.update(marketingCampaigns)
-                      .set({ 
-                        readCount: sql`read_count + 1`,
-                        ...(incDelivered ? { deliveredCount: sql`delivered_count + 1` } : {}),
+                    await db
+                      .update(marketingCampaigns)
+                      .set({
+                        status: "RUNNING",
+                        completedAt: null,
+                        sentCount: sql`GREATEST(sent_count - 1, 0)`,
+                        estimatedApiCost: sql`ROUND((GREATEST(GREATEST(sent_count - 1, 0) - failed_count, 0) * 0.86::numeric), 2)`,
                         updatedAt: new Date(),
                       })
                       .where(eq(marketingCampaigns.id, aud.campaignId));
-                  } else if (statusVal === "FAILED" && aud.deliveryStatus !== "FAILED") {
-                    await db.update(marketingCampaigns)
-                      .set({ failedCount: sql`failed_count + 1`, updatedAt: new Date() })
-                      .where(eq(marketingCampaigns.id, aud.campaignId));
+                  } else {
+                    await db
+                      .update(campaignAudiences)
+                      .set({
+                        deliveryStatus: statusVal,
+                        ...(statusVal === "DELIVERED" ? { deliveredAt: timestamp } : {}),
+                        ...(statusVal === "READ" ? { readAt: timestamp } : {}),
+                        ...(statusVal === "FAILED" ? { errorMessage: fullErrMsg } : {}),
+                      })
+                      .where(eq(campaignAudiences.id, aud.id));
+
+                    // Atomically increment campaign aggregate counters only on state transition
+                    if (statusVal === "DELIVERED" && aud.deliveryStatus !== "DELIVERED" && aud.deliveryStatus !== "READ") {
+                      await db.update(marketingCampaigns)
+                        .set({ deliveredCount: sql`delivered_count + 1`, updatedAt: new Date() })
+                        .where(eq(marketingCampaigns.id, aud.campaignId));
+                    } else if (statusVal === "READ" && aud.deliveryStatus !== "READ") {
+                      // If moving from SENT/PENDING straight to READ without DELIVERED receipt
+                      const incDelivered = (aud.deliveryStatus !== "DELIVERED");
+                      await db.update(marketingCampaigns)
+                        .set({ 
+                          readCount: sql`read_count + 1`,
+                          ...(incDelivered ? { deliveredCount: sql`delivered_count + 1` } : {}),
+                          updatedAt: new Date(),
+                        })
+                        .where(eq(marketingCampaigns.id, aud.campaignId));
+                    } else if (statusVal === "FAILED" && aud.deliveryStatus !== "FAILED") {
+                      await db.update(marketingCampaigns)
+                        .set({
+                          failedCount: sql`failed_count + 1`,
+                          estimatedApiCost: sql`ROUND((GREATEST(sent_count - (failed_count + 1), 0) * 0.86::numeric), 2)`,
+                          updatedAt: new Date(),
+                        })
+                        .where(eq(marketingCampaigns.id, aud.campaignId));
+                    }
                   }
                 }
               } catch (statusDbErr) {
@@ -200,6 +235,10 @@ export async function POST(request: NextRequest) {
 
             if (messageType === "text") {
               content = msg.text?.body || "";
+            } else if (messageType === "button") {
+              // Meta Template Quick Reply button click
+              content = msg.button?.text || msg.button?.payload || "[Button]";
+              extraMetadata.buttonPayload = msg.button?.payload;
             } else if (messageType === "interactive") {
               // Interactive button reply or list selection
               if (msg.interactive?.type === "button_reply") {
@@ -325,7 +364,7 @@ export async function POST(request: NextRequest) {
             // D. Persist Inbound Communication into Database Ledger
             if (matchedOrgId) {
               try {
-                await db
+                const inserted = await db
                   .insert(whatsappCommunications)
                   .values({
                     organizationId: matchedOrgId,
@@ -342,11 +381,30 @@ export async function POST(request: NextRequest) {
                     senderNumber,
                     recipientNumber: recipientPhone,
                   })
-                  .onConflictDoNothing({ target: whatsappCommunications.metaMessageId });
+                  .onConflictDoNothing({ target: whatsappCommunications.metaMessageId })
+                  .returning({ id: whatsappCommunications.id });
 
                 console.log(
                   `[WhatsApp Webhook] Inbound message recorded: ${metaMessageId} from ${senderNumber} (Customer: ${matchedCustomerId || "none"}, Vendor: ${matchedVendorId || "none"})`
                 );
+
+                // Trigger real-time keyword / Quick Reply button auto-reply if newly received
+                if (inserted.length > 0 && content) {
+                  try {
+                    const autoRes = await processInboundWhatsAppAutoReply({
+                      organizationId: matchedOrgId,
+                      senderNumber,
+                      messageText: content,
+                    });
+                    if (autoRes.matched) {
+                      console.log(
+                        `[WhatsApp Webhook] Auto-reply matched rule ${autoRes.ruleId}, sent ${autoRes.sentCount} message(s) to ${senderNumber}`
+                      );
+                    }
+                  } catch (autoErr) {
+                    console.error(`[WhatsApp Webhook] Auto-reply error for ${senderNumber}:`, autoErr);
+                  }
+                }
               } catch (insertErr) {
                 console.error(`[WhatsApp Webhook DB Error] Failed to insert inbound message ${metaMessageId}:`, insertErr);
               }

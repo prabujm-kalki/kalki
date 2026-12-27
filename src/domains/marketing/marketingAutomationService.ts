@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { marketingCampaigns, marketingAutomations, kuabTasks, marketingTemplates, marketingTemplateAudiences } from "@/db/schema";
 import { eq, desc, and } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import type { InboundAutoReplyConfig } from "./inboundAutoReply";
 
 /**
  * Kill switch: pause or resume active marketing campaign workers
@@ -52,6 +53,19 @@ export async function toggleAutomationStatus(
   }
 }
 
+export async function deleteMarketingAutomation(automationId: string) {
+  try {
+    await db
+      .delete(marketingAutomations)
+      .where(eq(marketingAutomations.id, automationId));
+
+    revalidatePath("/marketing/automations");
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err.message || "Failed to delete automation" };
+  }
+}
+
 export async function createMarketingAutomation(params: {
   organizationId: string;
   locationId?: string;
@@ -62,6 +76,7 @@ export async function createMarketingAutomation(params: {
   dripDelayMinutes?: number;
   targetSegment?: string;
   excludeIfMessagedInDays?: number;
+  autoReplyConfig?: InboundAutoReplyConfig;
 }) {
   try {
     const {
@@ -74,6 +89,7 @@ export async function createMarketingAutomation(params: {
       dripDelayMinutes = 0,
       targetSegment = "ALL",
       excludeIfMessagedInDays = 7,
+      autoReplyConfig,
     } = params;
 
     const [created] = await db
@@ -88,25 +104,30 @@ export async function createMarketingAutomation(params: {
         dripDelayMinutes,
         status: "ACTIVE",
         targetSegment,
-        exclusionRules: { excludeIfMessagedInDays },
+        exclusionRules: {
+          excludeIfMessagedInDays,
+          ...(autoReplyConfig ? { autoReplyConfig } : {}),
+        },
       })
       .returning();
 
-    // Register into KUAB task scheduler for autonomous periodic execution
-    await db.insert(kuabTasks).values({
-      organizationId,
-      title: `Marketing Drip Worker: ${name}`,
-      description: `Trigger: ${triggerType} - Delay: ${dripDelayMinutes}m - Segment: ${targetSegment}`,
-      status: "PENDING",
-      dueDate: new Date(Date.now() + dripDelayMinutes * 60 * 1000),
-      metadata: {
-        automationId: created.id,
-        triggerType,
-        targetSegment,
-        dripDelayMinutes,
-        excludeIfMessagedInDays,
-      },
-    });
+    // Register into KUAB task scheduler for periodic triggers (webhook triggers run in real time)
+    if (triggerType !== "INBOUND_KEYWORD") {
+      await db.insert(kuabTasks).values({
+        organizationId,
+        title: `Marketing Drip Worker: ${name}`,
+        description: `Trigger: ${triggerType} - Delay: ${dripDelayMinutes}m - Segment: ${targetSegment}`,
+        status: "PENDING",
+        dueDate: new Date(Date.now() + dripDelayMinutes * 60 * 1000),
+        metadata: {
+          automationId: created.id,
+          triggerType,
+          targetSegment,
+          dripDelayMinutes,
+          excludeIfMessagedInDays,
+        },
+      });
+    }
 
     revalidatePath("/marketing/automations");
     return { success: true, automation: created };
