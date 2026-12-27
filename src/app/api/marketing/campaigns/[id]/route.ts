@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import { marketingCampaigns, campaignAudiences, customers, salesInvoices } from "@/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, sql } from "drizzle-orm";
 import { runCampaignQueueInBackground } from "@/domains/marketing/campaignDispatcher";
 
 export async function GET(
@@ -81,9 +81,9 @@ export async function PATCH(
     const body = await req.json();
     const action = String(body?.action || "").toUpperCase();
 
-    if (!campaignId || !["PAUSE", "RESUME", "CANCEL"].includes(action)) {
+    if (!campaignId || !["PAUSE", "RESUME", "CANCEL", "RETRY_RATE_LIMITED"].includes(action)) {
       return NextResponse.json(
-        { error: "Valid campaignId and action (PAUSE | RESUME | CANCEL) are required." },
+        { error: "Valid campaignId and action (PAUSE | RESUME | CANCEL | RETRY_RATE_LIMITED) are required." },
         { status: 400 }
       );
     }
@@ -95,6 +95,55 @@ export async function PATCH(
 
     if (!existing) {
       return NextResponse.json({ error: "Campaign not found" }, { status: 404 });
+    }
+
+    if (action === "RETRY_RATE_LIMITED") {
+      const requeuedRes = await db.execute(sql`
+        UPDATE campaign_audiences
+        SET
+          delivery_status = 'PENDING',
+          meta_message_id = NULL,
+          sent_at = NULL,
+          error_message = NULL
+        WHERE campaign_id = ${campaignId}
+          AND delivery_status = 'FAILED'
+          AND (
+            error_message ILIKE '%too many messages%'
+            OR error_message ILIKE '%rate limit%'
+            OR error_message ILIKE '%130429%'
+            OR error_message ILIKE '%131056%'
+          )
+        RETURNING id
+      `);
+      const requeuedCount = requeuedRes.rows?.length ?? 0;
+
+      if (requeuedCount === 0) {
+        return NextResponse.json(
+          { error: "No rate-limited failed recipients found to retry." },
+          { status: 400 }
+        );
+      }
+
+      const [updated] = await db
+        .update(marketingCampaigns)
+        .set({
+          status: "RUNNING",
+          completedAt: null,
+          sentCount: sql`GREATEST(sent_count - ${requeuedCount}::integer, 0)`,
+          failedCount: sql`GREATEST(failed_count - ${requeuedCount}::integer, 0)`,
+          estimatedApiCost: sql`ROUND((GREATEST(GREATEST(sent_count - ${requeuedCount}::integer, 0) - GREATEST(failed_count - ${requeuedCount}::integer, 0), 0) * 0.86::numeric), 2)`,
+          updatedAt: new Date(),
+        })
+        .where(eq(marketingCampaigns.id, campaignId))
+        .returning();
+
+      void runCampaignQueueInBackground(campaignId);
+
+      return NextResponse.json({
+        success: true,
+        requeuedCount,
+        data: updated,
+      });
     }
 
     const nextStatus =

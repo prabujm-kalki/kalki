@@ -1,5 +1,6 @@
-import { db } from "@/db";
-import { marketingCampaigns, campaignAudiences, customers, locations } from "@/db/schema";
+import { db, pool } from "@/db";
+import type { PoolClient } from "pg";
+import { marketingCampaigns, campaignAudiences, customers, locations, organizations } from "@/db/schema";
 import { eq, sql, inArray, and } from "drizzle-orm";
 import { sendWhatsAppTemplate, type TemplateHeaderMedia } from "@/lib/whatsapp";
 import {
@@ -11,13 +12,56 @@ import {
 // Meta WhatsApp standard marketing conversation cost in INR
 const ESTIMATED_COST_PER_MSG = 0.86;
 
+// Safe default pacing (~4 msgs/sec) to avoid Meta Cloud API 130429 burst rate limits
+const DEFAULT_BATCH_SIZE = Number(process.env.WHATSAPP_CAMPAIGN_BATCH_SIZE) || 25;
+const DEFAULT_CONCURRENCY = Number(process.env.WHATSAPP_CAMPAIGN_CONCURRENCY) || 2;
+const DEFAULT_CHUNK_DELAY_MS = Number(process.env.WHATSAPP_CAMPAIGN_CHUNK_DELAY_MS) || 500;
+const DEFAULT_BATCH_DELAY_MS = Number(process.env.WHATSAPP_CAMPAIGN_BATCH_DELAY_MS) || 1000;
+const DEFAULT_COOLDOWN_MS = Number(process.env.WHATSAPP_CAMPAIGN_COOLDOWN_MS) || 45000;
+
 // Track in-process background loops to avoid duplicate runners for the same campaign
 const activeCampaignLoops = new Set<string>();
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const isRateLimitError = (status?: number, errorCode?: number) =>
-  status === 429 || errorCode === 130429 || errorCode === 80007;
+  status === 429 || errorCode === 130429 || errorCode === 131056 || errorCode === 80007;
+
+export interface CampaignPacingConfig {
+  batchSize: number;
+  concurrency: number;
+  chunkDelayMs: number;
+  batchDelayMs: number;
+  cooldownMs: number;
+}
+
+async function resolveCampaignPacing(
+  organizationId: string,
+  overrides: { batchSize?: number; concurrency?: number; chunkDelayMs?: number; batchDelayMs?: number } = {}
+): Promise<CampaignPacingConfig> {
+  let orgPacing: Partial<CampaignPacingConfig> = {};
+  try {
+    const [org] = await db
+      .select({ whatsappConfig: organizations.whatsappConfig })
+      .from(organizations)
+      .where(eq(organizations.id, organizationId))
+      .limit(1);
+    const cfg = (org?.whatsappConfig as any)?.campaignPacing;
+    if (cfg && typeof cfg === "object") {
+      orgPacing = cfg;
+    }
+  } catch {
+    // Fallback to safe defaults if org config cannot be read
+  }
+
+  return {
+    batchSize: Math.max(1, Math.min(100, Number(overrides.batchSize ?? orgPacing.batchSize ?? DEFAULT_BATCH_SIZE))),
+    concurrency: Math.max(1, Math.min(10, Number(overrides.concurrency ?? orgPacing.concurrency ?? DEFAULT_CONCURRENCY))),
+    chunkDelayMs: Math.max(100, Number(overrides.chunkDelayMs ?? orgPacing.chunkDelayMs ?? DEFAULT_CHUNK_DELAY_MS)),
+    batchDelayMs: Math.max(250, Number(overrides.batchDelayMs ?? orgPacing.batchDelayMs ?? DEFAULT_BATCH_DELAY_MS)),
+    cooldownMs: Math.max(5000, Number(orgPacing.cooldownMs ?? DEFAULT_COOLDOWN_MS)),
+  };
+}
 
 export interface BatchProcessResult {
   campaignId: string;
@@ -27,19 +71,18 @@ export interface BatchProcessResult {
   failed: number;
   requeued: number;
   remaining: number;
+  cooldownActive?: boolean;
+  batchDelayMs?: number;
 }
 
 /**
  * Atomically claims up to `batchSize` PENDING recipients for a RUNNING campaign
- * and dispatches WhatsApp template messages with controlled concurrency.
+ * and dispatches WhatsApp template messages with controlled pacing.
  */
 export async function processCampaignBatch(
   campaignId: string,
-  options: { batchSize?: number; concurrency?: number } = {}
+  options: { batchSize?: number; concurrency?: number; chunkDelayMs?: number; batchDelayMs?: number } = {}
 ): Promise<BatchProcessResult> {
-  const batchSize = options.batchSize ?? 50;
-  const concurrency = options.concurrency ?? 5;
-
   const [campaign] = await db
     .select()
     .from(marketingCampaigns)
@@ -54,6 +97,9 @@ export async function processCampaignBatch(
     return { campaignId, status: campaign.status, processed: 0, sent: 0, failed: 0, requeued: 0, remaining: 0 };
   }
 
+  const pacing = await resolveCampaignPacing(campaign.organizationId, options);
+  const { batchSize, concurrency, chunkDelayMs, batchDelayMs, cooldownMs } = pacing;
+
   // Recover any stale PROCESSING rows left behind by a crashed worker (>5 min old)
   await db.execute(sql`
     UPDATE campaign_audiences
@@ -63,13 +109,39 @@ export async function processCampaignBatch(
       AND sent_at < NOW() - INTERVAL '5 minutes'
   `);
 
-  // Atomically claim next batch using SKIP LOCKED so concurrent workers never double-send
+  // Respect webhook-triggered rate-limit cooldown: if any PENDING rows have sent_at > NOW(),
+  // pause claiming new rows until the cooldown window clears.
+  const cooldownCheck = await db.execute(sql`
+    SELECT COUNT(*)::int AS cnt
+    FROM campaign_audiences
+    WHERE campaign_id = ${campaignId}
+      AND delivery_status = 'PENDING'
+      AND sent_at > NOW()
+  `);
+  const coolingDownCount = Number((cooldownCheck.rows?.[0] as any)?.cnt ?? 0);
+  if (coolingDownCount > 0) {
+    const remaining = await getRemainingCount(campaignId);
+    return {
+      campaignId,
+      status: "RUNNING",
+      processed: 0,
+      sent: 0,
+      failed: 0,
+      requeued: 0,
+      remaining,
+      cooldownActive: true,
+      batchDelayMs,
+    };
+  }
+
+  // Atomically claim next eligible batch using SKIP LOCKED so concurrent workers never double-send
   const claimedResult = await db.execute(sql`
     WITH claimed AS (
       SELECT id
       FROM campaign_audiences
       WHERE campaign_id = ${campaignId}
         AND delivery_status = 'PENDING'
+        AND (sent_at IS NULL OR sent_at <= NOW())
       ORDER BY created_at ASC
       LIMIT ${batchSize}
       FOR UPDATE SKIP LOCKED
@@ -205,11 +277,12 @@ export async function processCampaignBatch(
           } else if (isRateLimitError(res.status, res.errorCode)) {
             hitRateLimit = true;
             requeued++;
+            const retryAt = new Date(Date.now() + cooldownMs);
             await db
               .update(campaignAudiences)
               .set({
                 deliveryStatus: "PENDING",
-                sentAt: null,
+                sentAt: retryAt,
                 errorMessage: res.error || "Rate limited; queued for retry",
               })
               .where(eq(campaignAudiences.id, recipient.id));
@@ -239,21 +312,21 @@ export async function processCampaignBatch(
     );
 
     if (hitRateLimit) {
-      await sleep(2500);
+      await sleep(Math.min(cooldownMs, 10000));
       hitRateLimit = false;
     } else if (i + concurrency < claimedRows.length) {
-      await sleep(80);
+      await sleep(chunkDelayMs);
     }
   }
 
-  // Atomically update campaign counters
+  // Atomically update campaign counters (billable estimate excludes known failures)
   if (sent > 0 || failed > 0) {
     await db.execute(sql`
       UPDATE marketing_campaigns
       SET
         sent_count = sent_count + ${sent}::integer,
         failed_count = failed_count + ${failed}::integer,
-        estimated_api_cost = ROUND(((sent_count + ${sent}::integer) * ${ESTIMATED_COST_PER_MSG}::numeric), 2),
+        estimated_api_cost = ROUND((GREATEST((sent_count + ${sent}::integer) - (failed_count + ${failed}::integer), 0) * ${ESTIMATED_COST_PER_MSG}::numeric), 2),
         updated_at = NOW()
       WHERE id = ${campaignId}
     `);
@@ -274,6 +347,7 @@ export async function processCampaignBatch(
     failed,
     requeued,
     remaining,
+    batchDelayMs,
   };
 }
 
@@ -300,23 +374,54 @@ async function markCampaignCompleted(campaignId: string): Promise<void> {
 
 /**
  * Runs batched dispatch in the background until the campaign completes or is paused.
- * Safe to invoke multiple times; deduplicated by `activeCampaignLoops`.
+ * Deduplicated both in-process (`activeCampaignLoops`) and across PM2 workers (`pg_try_advisory_lock`).
  */
 export async function runCampaignQueueInBackground(campaignId: string): Promise<void> {
   if (activeCampaignLoops.has(campaignId)) return;
   activeCampaignLoops.add(campaignId);
 
+  const lockKey = `campaign_dispatch_${campaignId}`;
+  let lockClient: PoolClient | null = null;
+  let lockAcquired = false;
+
   try {
+    if (typeof pool?.connect === "function") {
+      lockClient = await pool.connect();
+      const lockRes = await lockClient.query<{ acquired: boolean }>(
+        "SELECT pg_try_advisory_lock(hashtext($1)) AS acquired",
+        [lockKey]
+      );
+      lockAcquired = Boolean(lockRes.rows?.[0]?.acquired);
+      if (!lockAcquired) {
+        return;
+      }
+    }
+
     while (true) {
-      const result = await processCampaignBatch(campaignId, { batchSize: 50, concurrency: 5 });
+      const result = await processCampaignBatch(campaignId);
       if (result.status !== "RUNNING" || result.remaining === 0) {
         break;
       }
-      await sleep(250);
+      if (result.cooldownActive) {
+        await sleep(15000);
+      } else {
+        await sleep(result.batchDelayMs ?? DEFAULT_BATCH_DELAY_MS);
+      }
     }
   } catch (err) {
     console.error(`[Campaign Background Runner Error] (${campaignId}):`, err);
   } finally {
+    if (lockClient) {
+      try {
+        if (lockAcquired) {
+          await lockClient.query("SELECT pg_advisory_unlock(hashtext($1))", [lockKey]);
+        }
+      } catch {
+        // Ignore unlock errors on closed connection
+      } finally {
+        lockClient.release();
+      }
+    }
     activeCampaignLoops.delete(campaignId);
   }
 }

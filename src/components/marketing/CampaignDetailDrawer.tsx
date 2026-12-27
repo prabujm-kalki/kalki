@@ -91,6 +91,7 @@ export default function CampaignDetailDrawer({
   const [activeTab, setActiveTab] = useState<"audiences" | "conversions">("audiences");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [searchTerm, setSearchTerm] = useState("");
+  const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
     if (!campaignId) {
@@ -145,12 +146,44 @@ export default function CampaignDetailDrawer({
   const pendingCount = audiences.filter(
     (a) => a.deliveryStatus === "PENDING" || a.deliveryStatus === "PROCESSING"
   ).length;
-  const batchSize = 50;
+  const rateLimitedFailedCount = audiences.filter(
+    (a) =>
+      a.deliveryStatus === "FAILED" &&
+      /too many messages|rate limit|130429|131056/i.test(a.errorMessage || "")
+  ).length;
+  const batchSize = 25;
   const totalBatches = campaign ? Math.max(1, Math.ceil(campaign.totalRecipients / batchSize)) : 1;
-  const processedCount = campaign ? campaign.sentCount + campaign.failedCount : 0;
+  const completedCount = campaign ? Math.max(0, campaign.totalRecipients - pendingCount) : 0;
   const completedBatches = campaign
-    ? Math.min(totalBatches, Math.ceil(processedCount / batchSize))
+    ? Math.min(totalBatches, Math.ceil(completedCount / batchSize))
     : 0;
+
+  const handleRetryRateLimited = async () => {
+    if (!campaign || retrying) return;
+    setRetrying(true);
+    try {
+      const res = await fetch(`/api/marketing/campaigns/${campaign.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "RETRY_RATE_LIMITED" }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        const refreshed = await fetch(`/api/marketing/campaigns/${campaign.id}`);
+        const refreshedJson = await refreshed.json();
+        if (refreshedJson.success) {
+          setData(refreshedJson.data);
+        }
+      } else {
+        alert(json.error || "Failed to retry rate-limited recipients");
+      }
+    } catch (err) {
+      console.error("Error retrying rate-limited recipients:", err);
+      alert("Network error while retrying recipients.");
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   // Filtered audience records
   const filteredAudiences = audiences.filter((a) => {
@@ -368,6 +401,29 @@ export default function CampaignDetailDrawer({
                     >
                       <AlertCircle size={12} /> {campaign.failedCount} Failed
                     </span>
+                  )}
+                  {rateLimitedFailedCount > 0 && (
+                    <button
+                      onClick={handleRetryRateLimited}
+                      disabled={retrying}
+                      style={{
+                        padding: "0.3rem 0.65rem",
+                        borderRadius: "0.375rem",
+                        fontSize: "0.74rem",
+                        fontWeight: 700,
+                        backgroundColor: "#fff7ed",
+                        color: "#c2410c",
+                        border: "1px solid #fdba74",
+                        cursor: retrying ? "not-allowed" : "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.3rem",
+                      }}
+                      title="Re-queue recipients rejected by Meta 130429 rate limits with paced delivery"
+                    >
+                      <RefreshCw size={12} className={retrying ? "animate-spin" : ""} />
+                      {retrying ? "Re-queuing..." : `Retry Rate-Limited (${rateLimitedFailedCount})`}
+                    </button>
                   )}
                 </div>
 

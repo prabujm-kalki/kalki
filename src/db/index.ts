@@ -15,6 +15,8 @@ const pool =
 
 if (process.env.NODE_ENV !== "production") globalForDb.pool = pool;
 
+export { pool };
+
 export const db = drizzle(pool, {
   schema,
   logger: process.env.NODE_ENV === "development",
