@@ -4130,7 +4130,9 @@ export const whatsappCommunications = pgTable('whatsapp_communications', {
   senderNumber: varchar('sender_number', { length: 50 }).notNull(),
   recipientNumber: varchar('recipient_number', { length: 50 }).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (table) => [
+  index('whatsapp_comm_org_created_idx').on(table.organizationId, table.createdAt),
+]);
 
 // 3. WhatsApp Cloud API Message Templates Master Ledger
 export const whatsappTemplates = pgTable('whatsapp_templates', {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useSessionView } from "@/components/AppShell";
 import {
   launchMarketingCampaign,
@@ -81,6 +81,8 @@ interface CampaignItem {
 
 export default function MarketingCampaignsPage() {
   const { selected } = useSessionView();
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const [campaigns, setCampaigns] = useState<CampaignItem[]>([]);
   const [availableTemplates, setAvailableTemplates] = useState<any[]>([]);
@@ -349,16 +351,39 @@ export default function MarketingCampaignsPage() {
     fetchCustomSegments();
   }, [selected?.organizationId, selected?.locationId]);
 
-  // Honor ?segment= and ?exclude7Days= when arriving from Audience Builder
+  // Consume one-shot deep-link query params (?segment, ?exclude7Days, ?template, ?viewId)
+  // and strip them from the URL so refreshing (F5) does not re-open the modal or drawer.
   useEffect(() => {
     const segmentParam = searchParams.get("segment");
     const excludeParam = searchParams.get("exclude7Days");
+    const templateParam = searchParams.get("template");
+    const viewIdParam = searchParams.get("viewId");
+
+    if (!segmentParam && !excludeParam && !templateParam && !viewIdParam) return;
+
     if (segmentParam) {
       setAudienceType(normalizeAudienceType(segmentParam));
       setExcludeRecentlyMessaged(excludeParam === "true");
       setIsModalOpen(true);
     }
-  }, [searchParams]);
+
+    if (templateParam) {
+      setTemplateName(templateParam);
+      setIsModalOpen(true);
+    }
+
+    if (viewIdParam) {
+      setSelectedCampaignId(viewIdParam);
+    }
+
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.delete("segment");
+    nextParams.delete("exclude7Days");
+    nextParams.delete("template");
+    nextParams.delete("viewId");
+    const nextQuery = nextParams.toString();
+    router.replace(`${pathname}${nextQuery ? `?${nextQuery}` : ""}`, { scroll: false });
+  }, [searchParams, pathname, router]);
 
   // Live recipient count preview whenever modal audience settings change
   useEffect(() => {
@@ -429,21 +454,6 @@ export default function MarketingCampaignsPage() {
 
     return () => clearInterval(timer);
   }, [campaigns, selected?.organizationId, selected?.locationId]);
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const tpl = params.get("template");
-      if (tpl) {
-        setTemplateName(tpl);
-        setIsModalOpen(true);
-      }
-      const viewId = params.get("viewId");
-      if (viewId) {
-        setSelectedCampaignId(viewId);
-      }
-    }
-  }, []);
 
   // Aggregate Executive ROI Header Metrics
   const totalMarketingSpend = campaigns.reduce(

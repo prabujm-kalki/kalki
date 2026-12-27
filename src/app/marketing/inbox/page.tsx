@@ -39,10 +39,14 @@ interface GroupedThread {
   contactPhone: string;
   contactName: string;
   latestMessage: ChatMessage;
-  messages: ChatMessage[];
+  messageCount: number;
   hasInbound: boolean;
   lastInboundAt?: string | null;
 }
+
+const THREADS_PAGE_SIZE = 40;
+const MESSAGES_PAGE_SIZE = 50;
+const HISTORY_WINDOW_DAYS = 180; // 6 months
 
 interface WhatsAppTemplateItem {
   id: string;
@@ -81,10 +85,20 @@ function renderTemplatePreview(tpl: WhatsAppTemplateItem | null, params: string[
 
 export default function MarketingInboxPage() {
   const { selected } = useSessionView();
-  const [conversations, setConversations] = useState<ChatMessage[]>([]);
+  const [threads, setThreads] = useState<GroupedThread[]>([]);
+  const [threadsHasMore, setThreadsHasMore] = useState(false);
+  const [loadingMoreThreads, setLoadingMoreThreads] = useState(false);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [threadFilter, setThreadFilter] = useState<"all" | "inbound">("all");
   const [selectedContactKey, setSelectedContactKey] = useState<string | null>(null);
+
+  const [activeMessages, setActiveMessages] = useState<ChatMessage[]>([]);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const [messagesHasMore, setMessagesHasMore] = useState(false);
+
   const [replyText, setReplyText] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
@@ -100,6 +114,16 @@ export default function MarketingInboxPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const shouldScrollToBottomRef = useRef<boolean>(true);
+  const activeContactPhoneRef = useRef<string | null>(null);
+
+  // Debounce search input for server-side 6-month search
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const fetchTemplates = async () => {
     if (!selected?.organizationId) return;
@@ -121,113 +145,187 @@ export default function MarketingInboxPage() {
     }
   };
 
-  const fetchConversations = async () => {
+  const buildThreadsUrl = (offset: number) => {
+    const params = new URLSearchParams({
+      organizationId: selected!.organizationId,
+      mode: "threads",
+      days: String(HISTORY_WINDOW_DAYS),
+      limit: String(THREADS_PAGE_SIZE),
+      offset: String(offset),
+      filter: threadFilter,
+    });
+    if (debouncedSearch) params.set("search", debouncedSearch);
+    return `/api/settings/whatsapp/communications?${params.toString()}`;
+  };
+
+  const fetchThreads = async (mode: "reset" | "more" | "poll" = "reset") => {
     if (!selected?.organizationId) return;
+    if (mode === "more") setLoadingMoreThreads(true);
     try {
-      const res = await fetch(`/api/settings/whatsapp/communications?organizationId=${selected.organizationId}&limit=100`);
+      const offset = mode === "more" ? threads.length : 0;
+      const res = await fetch(buildThreadsUrl(offset));
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
-        setConversations(json.data);
+        const incoming: GroupedThread[] = json.data;
         setNowMs(Date.now());
+        if (mode === "reset") {
+          setThreads(incoming);
+          setThreadsHasMore(Boolean(json.hasMore));
+        } else if (mode === "more") {
+          setThreads((prev) => {
+            const map = new Map(prev.map((t) => [t.contactKey, t]));
+            for (const item of incoming) map.set(item.contactKey, item);
+            return Array.from(map.values()).sort(
+              (a, b) =>
+                new Date(b.latestMessage.createdAt).getTime() -
+                new Date(a.latestMessage.createdAt).getTime()
+            );
+          });
+          setThreadsHasMore(Boolean(json.hasMore));
+        } else {
+          // Poll: merge updated top page without wiping scrolled pages
+          setThreads((prev) => {
+            const map = new Map(prev.map((t) => [t.contactKey, t]));
+            for (const item of incoming) map.set(item.contactKey, item);
+            return Array.from(map.values()).sort(
+              (a, b) =>
+                new Date(b.latestMessage.createdAt).getTime() -
+                new Date(a.latestMessage.createdAt).getTime()
+            );
+          });
+        }
       }
     } catch (e) {
-      console.error("[Fetch Conversations Error]:", e);
+      console.error("[Fetch Threads Error]:", e);
     } finally {
       setLoading(false);
+      setLoadingMoreThreads(false);
+    }
+  };
+
+  const fetchActiveMessages = async (
+    phone: string,
+    opts: { appendOlder?: boolean; silent?: boolean } = {}
+  ) => {
+    if (!selected?.organizationId || !phone) return;
+    const { appendOlder = false, silent = false } = opts;
+
+    if (appendOlder) {
+      setLoadingOlderMessages(true);
+      shouldScrollToBottomRef.current = false;
+    } else if (!silent) {
+      setMessagesLoading(true);
+      shouldScrollToBottomRef.current = true;
+    }
+
+    try {
+      const offset = appendOlder ? activeMessages.filter((m) => !m.id.startsWith("temp-")).length : 0;
+      const params = new URLSearchParams({
+        organizationId: selected.organizationId,
+        phone,
+        days: String(HISTORY_WINDOW_DAYS),
+        limit: String(MESSAGES_PAGE_SIZE),
+        offset: String(offset),
+      });
+      const res = await fetch(`/api/settings/whatsapp/communications?${params.toString()}`);
+      const json = await res.json();
+      if (json.success && Array.isArray(json.data)) {
+        const fetchedChrono = [...json.data].reverse();
+        if (appendOlder) {
+          setActiveMessages((prev) => {
+            const existingIds = new Set(prev.map((m) => m.id));
+            const olderUnique = fetchedChrono.filter((m) => !existingIds.has(m.id));
+            return [...olderUnique, ...prev].sort(
+              (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+            );
+          });
+          setMessagesHasMore(Boolean(json.hasMore));
+        } else if (silent) {
+          // Preserve older loaded pages while updating latest messages
+          setActiveMessages((prev) => {
+            const byId = new Map(prev.filter((m) => !m.id.startsWith("temp-")).map((m) => [m.id, m]));
+            for (const m of fetchedChrono) byId.set(m.id, m);
+            const merged = Array.from(byId.values()).sort(
+              (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+            );
+            if (merged.length > prev.length) {
+              shouldScrollToBottomRef.current = true;
+            }
+            return merged;
+          });
+        } else {
+          setActiveMessages(fetchedChrono);
+          setMessagesHasMore(Boolean(json.hasMore));
+        }
+      }
+    } catch (e) {
+      console.error("[Fetch Thread Messages Error]:", e);
+    } finally {
+      setMessagesLoading(false);
+      setLoadingOlderMessages(false);
     }
   };
 
   useEffect(() => {
-    fetchConversations();
     fetchTemplates();
-    const interval = setInterval(fetchConversations, 6000); // 6-second live polling
+  }, [selected?.organizationId]);
+
+  useEffect(() => {
+    setLoading(true);
+    fetchThreads("reset");
+  }, [selected?.organizationId, debouncedSearch, threadFilter]);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      fetchThreads("poll");
+      if (activeContactPhoneRef.current) {
+        fetchActiveMessages(activeContactPhoneRef.current, { silent: true });
+      }
+    }, 6000);
     const clockInterval = setInterval(() => setNowMs(Date.now()), 30000);
     return () => {
       clearInterval(interval);
       clearInterval(clockInterval);
     };
-  }, [selected?.organizationId]);
-
-  // Group raw messages into Contact Conversation Threads
-  const groupedThreads = useMemo<GroupedThread[]>(() => {
-    const threadMap = new Map<string, GroupedThread>();
-
-    for (const msg of conversations) {
-      const rawPhone = msg.direction === "INBOUND" ? msg.senderNumber : msg.recipientNumber;
-      if (!rawPhone) continue;
-      const cleanPhone = rawPhone.replace(/\D/g, "");
-      const key = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : cleanPhone;
-
-      const name = msg.customerName || msg.vendorName || msg.metadata?.senderName || rawPhone;
-
-      if (!threadMap.has(key)) {
-        threadMap.set(key, {
-          contactKey: key,
-          contactPhone: rawPhone,
-          contactName: name,
-          latestMessage: msg,
-          messages: [msg],
-          hasInbound: msg.direction === "INBOUND",
-          lastInboundAt: msg.direction === "INBOUND" ? msg.createdAt : null,
-        });
-      } else {
-        const th = threadMap.get(key)!;
-        th.messages.push(msg);
-        if (new Date(msg.createdAt).getTime() > new Date(th.latestMessage.createdAt).getTime()) {
-          th.latestMessage = msg;
-          if (name && name !== rawPhone) {
-            th.contactName = name;
-          }
-        }
-        if (msg.direction === "INBOUND") {
-          th.hasInbound = true;
-          if (!th.lastInboundAt || new Date(msg.createdAt).getTime() > new Date(th.lastInboundAt).getTime()) {
-            th.lastInboundAt = msg.createdAt;
-          }
-        }
-      }
-    }
-
-    // Sort messages in each thread chronologically (oldest -> newest)
-    for (const th of threadMap.values()) {
-      th.messages.sort(
-        (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-      );
-    }
-
-    // Sort threads by most recent message first
-    return Array.from(threadMap.values()).sort(
-      (a, b) =>
-        new Date(b.latestMessage.createdAt).getTime() -
-        new Date(a.latestMessage.createdAt).getTime()
-    );
-  }, [conversations]);
+  }, [selected?.organizationId, debouncedSearch, threadFilter]);
 
   // Handle URL query params or initial selection
   useEffect(() => {
-    if (groupedThreads.length === 0) return;
+    if (threads.length === 0) return;
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const targetPhone = params.get("phone");
       if (targetPhone) {
         const clean = targetPhone.replace(/\D/g, "").slice(-10);
-        const match = groupedThreads.find((t) => t.contactKey.includes(clean));
+        const match = threads.find((t) => t.contactKey.includes(clean));
         if (match) {
           setSelectedContactKey(match.contactKey);
           return;
         }
       }
     }
-    if (!selectedContactKey) {
-      setSelectedContactKey(groupedThreads[0].contactKey);
+    if (!selectedContactKey || !threads.some((t) => t.contactKey === selectedContactKey)) {
+      setSelectedContactKey(threads[0].contactKey);
     }
-  }, [groupedThreads, selectedContactKey]);
+  }, [threads, selectedContactKey]);
 
   // Active Thread
   const activeThread = useMemo(() => {
-    if (!selectedContactKey) return groupedThreads[0] || null;
-    return groupedThreads.find((t) => t.contactKey === selectedContactKey) || groupedThreads[0] || null;
-  }, [groupedThreads, selectedContactKey]);
+    if (!selectedContactKey) return threads[0] || null;
+    return threads.find((t) => t.contactKey === selectedContactKey) || threads[0] || null;
+  }, [threads, selectedContactKey]);
+
+  // Fetch full history for selected thread
+  useEffect(() => {
+    const phone = activeThread?.contactPhone || null;
+    activeContactPhoneRef.current = phone;
+    if (!phone) {
+      setActiveMessages([]);
+      setMessagesHasMore(false);
+      return;
+    }
+    fetchActiveMessages(phone, { appendOlder: false, silent: false });
+  }, [activeThread?.contactKey, selected?.organizationId]);
 
   // 24-hour WhatsApp Customer Service Window status for activeThread
   const windowInfo = useMemo(() => {
@@ -264,24 +362,12 @@ export default function MarketingInboxPage() {
     setTemplateParams((prev) => Array.from({ length: templateVarCount }, (_, i) => prev[i] || ""));
   }, [selectedTemplate?.id, templateVarCount]);
 
-  // Scroll to bottom when messages update
+  // Scroll to bottom when switching threads or new messages arrive (not when loading older messages)
   useEffect(() => {
-    if (activeThread?.messages?.length) {
+    if (activeMessages.length && shouldScrollToBottomRef.current) {
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [activeThread?.messages?.length, selectedContactKey]);
-
-  // Filtered threads list for search
-  const filteredThreads = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
-    if (!q) return groupedThreads;
-    return groupedThreads.filter(
-      (t) =>
-        t.contactName.toLowerCase().includes(q) ||
-        t.contactPhone.includes(q) ||
-        t.messages.some((m) => (m.content || "").toLowerCase().includes(q))
-    );
-  }, [groupedThreads, searchQuery]);
+  }, [activeMessages.length, selectedContactKey]);
 
   // Handle Reply Submission
   const handleSendReply = async (e: React.FormEvent) => {
@@ -315,7 +401,8 @@ export default function MarketingInboxPage() {
       recipientNumber: destinationPhone,
       createdAt: new Date().toISOString(),
     };
-    setConversations((prev) => [optimisticMsg, ...prev]);
+    shouldScrollToBottomRef.current = true;
+    setActiveMessages((prev) => [...prev, optimisticMsg]);
     setReplyText("");
     setSelectedFile(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -348,7 +435,8 @@ export default function MarketingInboxPage() {
       if (json.success) {
         setSendSuccess(attachment ? "Attachment sent!" : "Reply sent!");
         setTimeout(() => setSendSuccess(null), 3000);
-        fetchConversations();
+        fetchThreads("poll");
+        fetchActiveMessages(destinationPhone, { silent: true });
       } else {
         setSendError(json.error || "Failed to deliver WhatsApp message.");
       }
@@ -387,7 +475,8 @@ export default function MarketingInboxPage() {
       recipientNumber: destinationPhone,
       createdAt: new Date().toISOString(),
     };
-    setConversations((prev) => [optimisticMsg, ...prev]);
+    shouldScrollToBottomRef.current = true;
+    setActiveMessages((prev) => [...prev, optimisticMsg]);
 
     try {
       const res = await fetch("/api/settings/whatsapp/communications", {
@@ -408,7 +497,8 @@ export default function MarketingInboxPage() {
         setTimeout(() => setSendSuccess(null), 4000);
         setTemplateParams(Array.from({ length: templateVarCount }, () => ""));
         setForceTemplateMode(false);
-        fetchConversations();
+        fetchThreads("poll");
+        fetchActiveMessages(destinationPhone, { silent: true });
       } else {
         setSendError(json.error || "Failed to send WhatsApp template.");
       }
@@ -449,7 +539,12 @@ export default function MarketingInboxPage() {
           </p>
         </div>
         <button
-          onClick={fetchConversations}
+          onClick={() => {
+            fetchThreads("reset");
+            if (activeThread?.contactPhone) {
+              fetchActiveMessages(activeThread.contactPhone, { silent: false });
+            }
+          }}
           style={{
             padding: "0.45rem 0.85rem",
             borderRadius: "0.5rem",
@@ -497,8 +592,8 @@ export default function MarketingInboxPage() {
             height: "100%",
           }}
         >
-          {/* Search Bar */}
-          <div style={{ padding: "0.75rem 1rem", borderBottom: "1px solid #e2e8f0", flexShrink: 0 }}>
+          {/* Search Bar & Filter Tabs */}
+          <div style={{ padding: "0.75rem 1rem", borderBottom: "1px solid #e2e8f0", flexShrink: 0, display: "flex", flexDirection: "column", gap: "0.55rem" }}>
             <div style={{ position: "relative" }}>
               <Search
                 size={14}
@@ -514,7 +609,7 @@ export default function MarketingInboxPage() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search contact or message..."
+                placeholder="Search 6-month history..."
                 style={{
                   width: "100%",
                   padding: "0.45rem 0.75rem 0.45rem 2rem",
@@ -527,97 +622,155 @@ export default function MarketingInboxPage() {
                 }}
               />
             </div>
+
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.4rem" }}>
+              <div style={{ display: "flex", gap: "0.35rem" }}>
+                {(["all", "inbound"] as const).map((tab) => {
+                  const active = threadFilter === tab;
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => setThreadFilter(tab)}
+                      style={{
+                        padding: "0.24rem 0.6rem",
+                        borderRadius: "999px",
+                        border: `1px solid ${active ? "#0284c7" : "#cbd5e1"}`,
+                        backgroundColor: active ? "#e0f2fe" : "#ffffff",
+                        color: active ? "#0369a1" : "#475569",
+                        fontSize: "0.72rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {tab === "all" ? "All Chats" : "Customer Replies"}
+                    </button>
+                  );
+                })}
+              </div>
+              <span style={{ fontSize: "0.68rem", color: "#94a3b8", fontWeight: 500 }}>
+                Last 6 months
+              </span>
+            </div>
           </div>
 
           {/* Contact Threads List Items */}
           <div style={{ flex: 1, overflowY: "auto", minHeight: 0 }}>
-            {filteredThreads.length === 0 ? (
+            {loading && threads.length === 0 ? (
+              <div style={{ padding: "2.5rem 1rem", textAlign: "center", color: "#64748b", fontSize: "0.85rem" }}>
+                Loading conversations...
+              </div>
+            ) : threads.length === 0 ? (
               <div style={{ padding: "2.5rem 1rem", textAlign: "center", color: "#64748b", fontSize: "0.85rem" }}>
                 No conversations found.
               </div>
             ) : (
-              filteredThreads.map((thread) => {
-                const isSelected = activeThread?.contactKey === thread.contactKey;
-                const latest = thread.latestMessage;
-                const isLatestInbound = latest.direction === "INBOUND";
+              <>
+                {threads.map((thread) => {
+                  const isSelected = activeThread?.contactKey === thread.contactKey;
+                  const latest = thread.latestMessage;
+                  const isLatestInbound = latest.direction === "INBOUND";
 
-                return (
-                  <div
-                    key={thread.contactKey}
-                    onClick={() => {
-                      setSelectedContactKey(thread.contactKey);
-                      setSendError(null);
-                      setSendSuccess(null);
-                    }}
-                    style={{
-                      padding: "0.85rem 1rem",
-                      borderBottom: "1px solid #f1f5f9",
-                      backgroundColor: isSelected ? "#e0f2fe" : "#ffffff",
-                      borderLeft: isSelected ? "3px solid #0284c7" : "3px solid transparent",
-                      cursor: "pointer",
-                      transition: "background-color 0.12s ease",
-                    }}
-                  >
+                  return (
                     <div
+                      key={thread.contactKey}
+                      onClick={() => {
+                        setSelectedContactKey(thread.contactKey);
+                        setSendError(null);
+                        setSendSuccess(null);
+                      }}
                       style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        marginBottom: "0.25rem",
+                        padding: "0.85rem 1rem",
+                        borderBottom: "1px solid #f1f5f9",
+                        backgroundColor: isSelected ? "#e0f2fe" : "#ffffff",
+                        borderLeft: isSelected ? "3px solid #0284c7" : "3px solid transparent",
+                        cursor: "pointer",
+                        transition: "background-color 0.12s ease",
                       }}
                     >
-                      <span
+                      <div
                         style={{
-                          fontWeight: isSelected ? 700 : 600,
-                          fontSize: "0.875rem",
-                          color: "#0f172a",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                          maxWidth: "190px",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          marginBottom: "0.25rem",
                         }}
                       >
-                        {thread.contactName}
-                      </span>
-                      <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>
-                        {new Date(latest.createdAt).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
-                    </div>
+                        <span
+                          style={{
+                            fontWeight: isSelected ? 700 : 600,
+                            fontSize: "0.875rem",
+                            color: "#0f172a",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                            maxWidth: "190px",
+                          }}
+                        >
+                          {thread.contactName}
+                        </span>
+                        <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>
+                          {new Date(latest.createdAt).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      </div>
 
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
-                      <span
-                        style={{
-                          fontSize: "0.65rem",
-                          fontWeight: 700,
-                          padding: "0.1rem 0.35rem",
-                          borderRadius: "0.25rem",
-                          backgroundColor: isLatestInbound ? "#22c55e" : "#3b82f6",
-                          color: "#ffffff",
-                          flexShrink: 0,
-                        }}
-                      >
-                        {isLatestInbound ? "IN" : "OUT"}
-                      </span>
-                      <p
-                        style={{
-                          margin: 0,
-                          fontSize: "0.775rem",
-                          color: "#64748b",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                          flex: 1,
-                        }}
-                      >
-                        {latest.content || "<Empty / Media>"}
-                      </p>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+                        <span
+                          style={{
+                            fontSize: "0.65rem",
+                            fontWeight: 700,
+                            padding: "0.1rem 0.35rem",
+                            borderRadius: "0.25rem",
+                            backgroundColor: isLatestInbound ? "#22c55e" : "#3b82f6",
+                            color: "#ffffff",
+                            flexShrink: 0,
+                          }}
+                        >
+                          {isLatestInbound ? "IN" : "OUT"}
+                        </span>
+                        <p
+                          style={{
+                            margin: 0,
+                            fontSize: "0.775rem",
+                            color: "#64748b",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                            flex: 1,
+                          }}
+                        >
+                          {latest.content || "<Empty / Media>"}
+                        </p>
+                      </div>
                     </div>
+                  );
+                })}
+                {threadsHasMore && (
+                  <div style={{ padding: "0.75rem 1rem", textAlign: "center", borderTop: "1px solid #f1f5f9" }}>
+                    <button
+                      type="button"
+                      disabled={loadingMoreThreads}
+                      onClick={() => fetchThreads("more")}
+                      style={{
+                        width: "100%",
+                        padding: "0.45rem 0.75rem",
+                        borderRadius: "0.45rem",
+                        border: "1px solid #cbd5e1",
+                        backgroundColor: "#ffffff",
+                        color: "#334155",
+                        fontSize: "0.78rem",
+                        fontWeight: 600,
+                        cursor: loadingMoreThreads ? "wait" : "pointer",
+                      }}
+                    >
+                      {loadingMoreThreads ? "Loading..." : "Load more conversations"}
+                    </button>
                   </div>
-                );
-              })
+                )}
+              </>
             )}
           </div>
         </div>
@@ -672,7 +825,7 @@ export default function MarketingInboxPage() {
                   <div style={{ fontSize: "0.75rem", color: "#64748b", display: "flex", alignItems: "center", gap: "0.35rem" }}>
                     <Phone size={11} />
                     <span>+{activeThread.contactPhone.replace(/\D/g, "")}</span>
-                    <span>• {activeThread.messages.length} messages</span>
+                    <span>• {Math.max(activeThread.messageCount, activeMessages.length)} messages</span>
                   </div>
                 </div>
               </div>
@@ -713,7 +866,37 @@ export default function MarketingInboxPage() {
                 backgroundColor: "#fcfdfe",
               }}
             >
-              {activeThread.messages.map((msg, index) => {
+              {messagesHasMore && (
+                <div style={{ display: "flex", justifyContent: "center", marginBottom: "0.25rem" }}>
+                  <button
+                    type="button"
+                    disabled={loadingOlderMessages}
+                    onClick={() =>
+                      activeThread?.contactPhone &&
+                      fetchActiveMessages(activeThread.contactPhone, { appendOlder: true })
+                    }
+                    style={{
+                      padding: "0.35rem 0.85rem",
+                      borderRadius: "999px",
+                      border: "1px solid #cbd5e1",
+                      backgroundColor: "#ffffff",
+                      color: "#334155",
+                      fontSize: "0.75rem",
+                      fontWeight: 600,
+                      cursor: loadingOlderMessages ? "wait" : "pointer",
+                    }}
+                  >
+                    {loadingOlderMessages ? "Loading older messages..." : "Load older messages"}
+                  </button>
+                </div>
+              )}
+
+              {messagesLoading && activeMessages.length === 0 ? (
+                <div style={{ padding: "2rem", textAlign: "center", color: "#64748b", fontSize: "0.85rem" }}>
+                  Loading conversation history...
+                </div>
+              ) : (
+                activeMessages.map((msg, index) => {
                 const isInbound = msg.direction === "INBOUND";
                 const isFailed = !isInbound && (msg.status || "").toUpperCase() === "FAILED";
                 const deliveryErr = msg.metadata?.delivery_error;
@@ -896,7 +1079,8 @@ export default function MarketingInboxPage() {
                     )}
                   </div>
                 );
-              })}
+              })
+              )}
               <div ref={messagesEndRef} />
             </div>
 

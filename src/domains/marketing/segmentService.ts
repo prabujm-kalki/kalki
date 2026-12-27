@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { crmCustomerProfiles, customers, marketingSegments } from "@/db/schema";
-import { and, desc, eq, gte, ilike, inArray, lte, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import {
   normalizeSegmentRules,
   type MarketingSegmentDTO,
@@ -133,15 +133,22 @@ export async function listMarketingSegments(params: {
   await ensureMarketingSegmentsTable();
   const { organizationId, locationId, includeCounts = false } = params;
 
+  const conditions: SQL[] = [
+    eq(marketingSegments.organizationId, organizationId),
+    eq(marketingSegments.isActive, true),
+  ];
+
+  // Scope branch-created segments to their own branch while still allowing org-wide (locationId IS NULL) segments
+  if (locationId && locationId !== "ALL") {
+    conditions.push(
+      or(eq(marketingSegments.locationId, locationId), isNull(marketingSegments.locationId))!
+    );
+  }
+
   const rows = await db
     .select()
     .from(marketingSegments)
-    .where(
-      and(
-        eq(marketingSegments.organizationId, organizationId),
-        eq(marketingSegments.isActive, true)
-      )
-    )
+    .where(and(...conditions))
     .orderBy(desc(marketingSegments.createdAt));
 
   if (!includeCounts) {
@@ -181,6 +188,19 @@ export async function getMarketingSegmentById(
   return row ? toSegmentDTO(row) : null;
 }
 
+function segmentNameScopeConditions(
+  organizationId: string,
+  locationId: string | null,
+  name: string
+): SQL[] {
+  return [
+    eq(marketingSegments.organizationId, organizationId),
+    locationId ? eq(marketingSegments.locationId, locationId) : isNull(marketingSegments.locationId),
+    eq(marketingSegments.isActive, true),
+    ilike(marketingSegments.name, name),
+  ];
+}
+
 export async function createMarketingSegment(params: {
   organizationId: string;
   locationId?: string | null;
@@ -194,16 +214,13 @@ export async function createMarketingSegment(params: {
     return { success: false, error: "Segment name is required." };
   }
 
+  const scopedLocationId =
+    params.locationId && params.locationId !== "ALL" ? params.locationId : null;
+
   const existing = await db
     .select({ id: marketingSegments.id })
     .from(marketingSegments)
-    .where(
-      and(
-        eq(marketingSegments.organizationId, params.organizationId),
-        eq(marketingSegments.isActive, true),
-        ilike(marketingSegments.name, cleanName)
-      )
-    )
+    .where(and(...segmentNameScopeConditions(params.organizationId, scopedLocationId, cleanName)))
     .limit(1);
 
   if (existing.length > 0) {
@@ -218,7 +235,7 @@ export async function createMarketingSegment(params: {
     .insert(marketingSegments)
     .values({
       organizationId: params.organizationId,
-      locationId: params.locationId && params.locationId !== "ALL" ? params.locationId : null,
+      locationId: scopedLocationId,
       name: cleanName,
       description: params.description?.trim() || null,
       rules: normalizedRules,
@@ -269,9 +286,11 @@ export async function updateMarketingSegment(params: {
       .from(marketingSegments)
       .where(
         and(
-          eq(marketingSegments.organizationId, params.organizationId),
-          eq(marketingSegments.isActive, true),
-          ilike(marketingSegments.name, nextName)
+          ...segmentNameScopeConditions(
+            params.organizationId,
+            existing.locationId ?? null,
+            nextName
+          )
         )
       )
       .limit(1);
