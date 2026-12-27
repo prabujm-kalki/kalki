@@ -695,6 +695,36 @@ export default function MarketingTemplateStudioPage() {
                   12:00 PM ✓✓
                 </div>
               </div>
+
+              {/* Quick Reply / CTA Buttons Preview */}
+              {(() => {
+                const buttonsComp = Array.isArray(active.components)
+                  ? active.components.find((c: any) => String(c?.type || "").toUpperCase() === "BUTTONS")
+                  : null;
+                const btns = Array.isArray(buttonsComp?.buttons) ? buttonsComp.buttons : [];
+                if (btns.length === 0) return null;
+                return (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", marginTop: "0.4rem" }}>
+                    {btns.map((btn: any, idx: number) => (
+                      <div
+                        key={idx}
+                        style={{
+                          backgroundColor: "#ffffff",
+                          borderRadius: "0.45rem",
+                          padding: "0.5rem 0.75rem",
+                          textAlign: "center",
+                          fontSize: "0.8rem",
+                          fontWeight: 600,
+                          color: "#0284c7",
+                          boxShadow: "0 1px 2px rgba(0,0,0,0.08)",
+                        }}
+                      >
+                        ↩ {btn?.text || "Button"}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
