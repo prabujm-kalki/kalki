@@ -183,6 +183,7 @@ export async function POST(req: NextRequest) {
         headerHandle,
         footerText,
         exampleVariables = [],
+        quickReplyButtons = [],
       } = body;
 
       if (!name || !bodyText) {
@@ -251,6 +252,36 @@ export async function POST(req: NextRequest) {
           type: "FOOTER",
           text: footerText.trim(),
         });
+      }
+
+      // Quick Reply Buttons component (optional, max 3 buttons, max 25 chars each per Meta spec)
+      if (Array.isArray(quickReplyButtons) && quickReplyButtons.length > 0) {
+        const cleanedButtons = quickReplyButtons
+          .map((b: unknown) => (typeof b === "string" ? b.trim() : ""))
+          .filter(Boolean);
+
+        if (cleanedButtons.length > 3) {
+          return NextResponse.json(
+            { error: "Meta allows at most 3 Quick Reply buttons per template." },
+            { status: 400 }
+          );
+        }
+        const tooLong = cleanedButtons.find((b: string) => b.length > 25);
+        if (tooLong) {
+          return NextResponse.json(
+            { error: `Quick Reply button "${tooLong}" exceeds Meta's 25-character limit.` },
+            { status: 400 }
+          );
+        }
+        if (cleanedButtons.length > 0) {
+          components.push({
+            type: "BUTTONS",
+            buttons: cleanedButtons.map((text: string) => ({
+              type: "QUICK_REPLY",
+              text,
+            })),
+          });
+        }
       }
 
       let metaTemplateId: string | null = null;
@@ -339,6 +370,7 @@ export async function POST(req: NextRequest) {
         footerText = null,
         bodyText,
         variableCount = 0,
+        quickReplyButtons = [],
       } = body;
 
       const cleanName = name
@@ -346,6 +378,23 @@ export async function POST(req: NextRequest) {
         .trim()
         .replace(/\s+/g, "_")
         .replace(/[^a-z0-9_]/g, "");
+
+      const localComponents: any[] = Array.isArray(body.components) ? [...body.components] : [];
+      if (localComponents.length === 0 && Array.isArray(quickReplyButtons) && quickReplyButtons.length > 0) {
+        const cleanedButtons = quickReplyButtons
+          .map((b: unknown) => (typeof b === "string" ? b.trim() : ""))
+          .filter(Boolean)
+          .slice(0, 3);
+        if (cleanedButtons.length > 0) {
+          localComponents.push({
+            type: "BUTTONS",
+            buttons: cleanedButtons.map((text: string) => ({
+              type: "QUICK_REPLY",
+              text: text.slice(0, 25),
+            })),
+          });
+        }
+      }
 
       const [saved] = await db
         .insert(whatsappTemplates)
@@ -361,7 +410,7 @@ export async function POST(req: NextRequest) {
           footerText,
           bodyText,
           variableCount,
-          components: Array.isArray(body.components) ? body.components : [],
+          components: localComponents,
         })
         .returning();
 

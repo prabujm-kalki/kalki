@@ -84,6 +84,7 @@ export default function MarketingTemplateStudioPage() {
   const [newBodyText, setNewBodyText] = useState("");
   const [newFooterText, setNewFooterText] = useState("");
   const [newExamples, setNewExamples] = useState("");
+  const [newQuickReplyButtons, setNewQuickReplyButtons] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createSuccess, setCreateSuccess] = useState<string | null>(null);
@@ -232,6 +233,7 @@ export default function MarketingTemplateStudioPage() {
           bodyText: newBodyText.trim(),
           footerText: newFooterText.trim() || undefined,
           exampleVariables: examplesArray,
+          quickReplyButtons: newQuickReplyButtons.map((b) => b.trim()).filter(Boolean),
         }),
       });
 
@@ -249,6 +251,7 @@ export default function MarketingTemplateStudioPage() {
           setNewBodyText("");
           setNewFooterText("");
           setNewExamples("");
+          setNewQuickReplyButtons([]);
           setCreateSuccess(null);
           fetchTemplates();
         }, 1500);
@@ -294,6 +297,7 @@ export default function MarketingTemplateStudioPage() {
               : undefined,
           bodyText: newBodyText.trim(),
           footerText: newFooterText.trim() || undefined,
+          quickReplyButtons: newQuickReplyButtons.map((b) => b.trim()).filter(Boolean),
           status: "APPROVED",
         }),
       });
@@ -312,6 +316,7 @@ export default function MarketingTemplateStudioPage() {
           setNewBodyText("");
           setNewFooterText("");
           setNewExamples("");
+          setNewQuickReplyButtons([]);
           setCreateSuccess(null);
           fetchTemplates();
         }, 1200);
@@ -967,6 +972,112 @@ export default function MarketingTemplateStudioPage() {
                     placeholder="e.g. Reply STOP to unsubscribe"
                     className="kalki-form-input"
                   />
+                </div>
+
+                {/* Quick Reply Buttons */}
+                <div className="kalki-form-group">
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      marginBottom: "0.35rem",
+                    }}
+                  >
+                    <label className="kalki-form-label" style={{ marginBottom: 0 }}>
+                      Quick Reply Buttons (Optional, max 3)
+                    </label>
+                    <button
+                      type="button"
+                      disabled={newQuickReplyButtons.length >= 3}
+                      onClick={() => setNewQuickReplyButtons((prev) => [...prev, ""])}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.25rem",
+                        padding: "0.28rem 0.6rem",
+                        borderRadius: "0.4rem",
+                        border: "1px solid #cbd5e1",
+                        backgroundColor: newQuickReplyButtons.length >= 3 ? "#f1f5f9" : "#ffffff",
+                        color: newQuickReplyButtons.length >= 3 ? "#94a3b8" : "#0284c7",
+                        fontSize: "0.76rem",
+                        fontWeight: 600,
+                        cursor: newQuickReplyButtons.length >= 3 ? "not-allowed" : "pointer",
+                      }}
+                    >
+                      <Plus size={13} />
+                      Add Button
+                    </button>
+                  </div>
+
+                  {newQuickReplyButtons.length > 0 && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
+                      {newQuickReplyButtons.map((btnText, idx) => (
+                        <div
+                          key={idx}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "0.45rem",
+                          }}
+                        >
+                          <input
+                            type="text"
+                            maxLength={25}
+                            value={btnText}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setNewQuickReplyButtons((prev) =>
+                                prev.map((item, i) => (i === idx ? val : item))
+                              );
+                            }}
+                            placeholder={
+                              idx === 0
+                                ? "e.g. Tell Me More 😊"
+                                : idx === 1
+                                ? "e.g. See 55+ Dishes Menu"
+                                : "e.g. Count Me In! 🎉"
+                            }
+                            className="kalki-form-input"
+                            style={{ flex: 1 }}
+                          />
+                          <span
+                            style={{
+                              fontSize: "0.72rem",
+                              color: btnText.length >= 25 ? "#b45309" : "#64748b",
+                              minWidth: "34px",
+                              textAlign: "right",
+                            }}
+                          >
+                            {btnText.length}/25
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNewQuickReplyButtons((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            title="Remove button"
+                            style={{
+                              padding: "0.38rem",
+                              borderRadius: "0.4rem",
+                              border: "1px solid #fecaca",
+                              backgroundColor: "#fef2f2",
+                              color: "#dc2626",
+                              cursor: "pointer",
+                              display: "inline-flex",
+                              alignItems: "center",
+                            }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <span className="kalki-form-hint">
+                    Customers tapping a Quick Reply button send that text into your Inbox and open the 24-hour free chat window.
+                  </span>
                 </div>
 
                 {createError && (
