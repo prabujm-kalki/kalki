@@ -87,6 +87,7 @@ export async function fetchJourneyTriggeredLeads(automationId: string, days: num
         open24hCount: 0,
         expiredCount: 0,
         unrepliedCount: 0,
+        customerRepliedCount: 0,
         optedOutCount: 0,
       },
       leads: [],
