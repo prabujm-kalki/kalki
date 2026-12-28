@@ -19,6 +19,11 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
+import {
+  classifyFailureReason,
+  getFailureCategoryBadge,
+  type FailureCategory,
+} from "@/domains/marketing/failureClassification";
 
 interface AudienceItem {
   id: string;
@@ -90,10 +95,14 @@ export default function CampaignDetailDrawer({
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<"audiences" | "conversions">("audiences");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [failedReasonFilter, setFailedReasonFilter] = useState<"ALL" | FailureCategory>("ALL");
+  const [selectedFailedIds, setSelectedFailedIds] = useState<Set<string>>(new Set());
   const [searchTerm, setSearchTerm] = useState("");
   const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
+    setSelectedFailedIds(new Set());
+    setFailedReasonFilter("ALL");
     if (!campaignId) {
       setData(null);
       return;
@@ -146,11 +155,17 @@ export default function CampaignDetailDrawer({
   const pendingCount = audiences.filter(
     (a) => a.deliveryStatus === "PENDING" || a.deliveryStatus === "PROCESSING"
   ).length;
-  const rateLimitedFailedCount = audiences.filter(
-    (a) =>
-      a.deliveryStatus === "FAILED" &&
-      /too many messages|rate limit|130429|131056|payment method|131042/i.test(a.errorMessage || "")
-  ).length;
+  const failedAudiences = audiences.filter((a) => a.deliveryStatus === "FAILED");
+  const trafficFailedAudiences = failedAudiences.filter(
+    (a) => classifyFailureReason(a.errorMessage) === "TRAFFIC_RECOVERABLE"
+  );
+  const invalidFailedAudiences = failedAudiences.filter(
+    (a) => classifyFailureReason(a.errorMessage) === "INVALID_OR_NO_WHATSAPP"
+  );
+  const otherFailedAudiences = failedAudiences.filter(
+    (a) => classifyFailureReason(a.errorMessage) === "OTHER_FAILED"
+  );
+  const rateLimitedFailedCount = trafficFailedAudiences.length;
   const batchSize = 25;
   const totalBatches = campaign ? Math.max(1, Math.ceil(campaign.totalRecipients / batchSize)) : 1;
   const completedCount = campaign ? Math.max(0, campaign.totalRecipients - pendingCount) : 0;
@@ -158,31 +173,77 @@ export default function CampaignDetailDrawer({
     ? Math.min(totalBatches, Math.ceil(completedCount / batchSize))
     : 0;
 
-  const handleRetryRateLimited = async () => {
+  const executeRetryRequest = async (payload: {
+    action: "RETRY_RECOVERABLE" | "RETRY_SELECTED";
+    audienceIds?: string[];
+  }) => {
     if (!campaign || retrying) return;
     setRetrying(true);
     try {
       const res = await fetch(`/api/marketing/campaigns/${campaign.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "RETRY_RATE_LIMITED" }),
+        body: JSON.stringify(payload),
       });
       const json = await res.json();
       if (json.success) {
+        setSelectedFailedIds(new Set());
         const refreshed = await fetch(`/api/marketing/campaigns/${campaign.id}`);
         const refreshedJson = await refreshed.json();
         if (refreshedJson.success) {
           setData(refreshedJson.data);
         }
       } else {
-        alert(json.error || "Failed to retry rate-limited recipients");
+        alert(json.error || "Failed to retry recipients");
       }
     } catch (err) {
-      console.error("Error retrying rate-limited recipients:", err);
+      console.error("Error retrying recipients:", err);
       alert("Network error while retrying recipients.");
     } finally {
       setRetrying(false);
     }
+  };
+
+  const handleRetryRateLimited = async () => {
+    if (
+      !window.confirm(
+        `Re-queue ${rateLimitedFailedCount} traffic/recoverable failed message(s) for resending? (No-WhatsApp & invalid numbers will remain excluded.)`
+      )
+    ) {
+      return;
+    }
+    await executeRetryRequest({ action: "RETRY_RECOVERABLE" });
+  };
+
+  const handleRetrySelected = async () => {
+    if (selectedFailedIds.size === 0) return;
+    if (
+      !window.confirm(
+        `Resend this campaign template to ${selectedFailedIds.size} selected failed recipient(s)?`
+      )
+    ) {
+      return;
+    }
+    await executeRetryRequest({
+      action: "RETRY_SELECTED",
+      audienceIds: Array.from(selectedFailedIds),
+    });
+  };
+
+  const handleSelectTrafficOnly = () => {
+    setSelectedFailedIds(new Set(trafficFailedAudiences.map((a) => a.id)));
+  };
+
+  const handleToggleFailedRow = (id: string) => {
+    setSelectedFailedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
   };
 
   // Filtered audience records
@@ -195,8 +256,31 @@ export default function CampaignDetailDrawer({
 
     if (statusFilter === "ALL") return true;
     if (statusFilter === "CONVERTED") return a.isConverted;
-    return a.deliveryStatus === statusFilter;
+    if (a.deliveryStatus !== statusFilter) return false;
+
+    if (statusFilter === "FAILED" && failedReasonFilter !== "ALL") {
+      return classifyFailureReason(a.errorMessage) === failedReasonFilter;
+    }
+    return true;
   });
+
+  const visibleFailedIds =
+    statusFilter === "FAILED" ? filteredAudiences.map((a) => a.id) : [];
+  const allVisibleFailedSelected =
+    visibleFailedIds.length > 0 &&
+    visibleFailedIds.every((id) => selectedFailedIds.has(id));
+
+  const handleToggleAllVisibleFailed = () => {
+    setSelectedFailedIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleFailedSelected) {
+        for (const id of visibleFailedIds) next.delete(id);
+      } else {
+        for (const id of visibleFailedIds) next.add(id);
+      }
+      return next;
+    });
+  };
 
   const formatCurrency = (val: string | number | null | undefined) => {
     const num = Number(val || 0);
@@ -419,10 +503,10 @@ export default function CampaignDetailDrawer({
                         alignItems: "center",
                         gap: "0.3rem",
                       }}
-                      title="Re-queue recipients rejected by Meta rate limits (130429) or billing holds (131042)"
+                      title="Re-queue recipients failed due to traffic, ecosystem limits, rate limits, or temporary Meta errors (excludes invalid/non-WhatsApp numbers)"
                     >
                       <RefreshCw size={12} className={retrying ? "animate-spin" : ""} />
-                      {retrying ? "Re-queuing..." : `Retry Recoverable (${rateLimitedFailedCount})`}
+                      {retrying ? "Re-queuing..." : `Retry Traffic / Recoverable (${rateLimitedFailedCount})`}
                     </button>
                   )}
                 </div>
@@ -552,6 +636,131 @@ export default function CampaignDetailDrawer({
                     </div>
                   </div>
 
+                  {/* Failed Reason Sub-Filter & Selective Resend Bar */}
+                  {statusFilter === "FAILED" && failedAudiences.length > 0 && (
+                    <div
+                      style={{
+                        backgroundColor: "#fffbeb",
+                        border: "1px solid #fde68a",
+                        borderRadius: "0.5rem",
+                        padding: "0.75rem 0.85rem",
+                        marginBottom: "1rem",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "0.65rem",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "0.5rem",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                          {[
+                            { key: "ALL" as const, label: `All Failed (${failedAudiences.length})` },
+                            {
+                              key: "TRAFFIC_RECOVERABLE" as const,
+                              label: `Traffic / Recoverable (${trafficFailedAudiences.length})`,
+                            },
+                            {
+                              key: "INVALID_OR_NO_WHATSAPP" as const,
+                              label: `No WhatsApp / Invalid # (${invalidFailedAudiences.length})`,
+                            },
+                            ...(otherFailedAudiences.length > 0
+                              ? [
+                                  {
+                                    key: "OTHER_FAILED" as const,
+                                    label: `Other (${otherFailedAudiences.length})`,
+                                  },
+                                ]
+                              : []),
+                          ].map((sub) => (
+                            <button
+                              key={sub.key}
+                              onClick={() => setFailedReasonFilter(sub.key)}
+                              style={{
+                                padding: "0.25rem 0.55rem",
+                                borderRadius: "0.375rem",
+                                fontSize: "0.72rem",
+                                fontWeight: 600,
+                                border: `1px solid ${failedReasonFilter === sub.key ? "#d97706" : "#cbd5e1"}`,
+                                backgroundColor: failedReasonFilter === sub.key ? "#fef3c7" : "#ffffff",
+                                color: failedReasonFilter === sub.key ? "#92400e" : "#475569",
+                                cursor: "pointer",
+                              }}
+                            >
+                              {sub.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+                          {trafficFailedAudiences.length > 0 && (
+                            <button
+                              onClick={handleSelectTrafficOnly}
+                              disabled={retrying}
+                              style={{
+                                padding: "0.3rem 0.6rem",
+                                borderRadius: "0.375rem",
+                                fontSize: "0.72rem",
+                                fontWeight: 700,
+                                backgroundColor: "#ffffff",
+                                color: "#c2410c",
+                                border: "1px solid #fdba74",
+                                cursor: retrying ? "not-allowed" : "pointer",
+                              }}
+                              title="Select only failed recipients caused by traffic / rate limits / temporary errors"
+                            >
+                              Select Traffic Only ({trafficFailedAudiences.length})
+                            </button>
+                          )}
+                          {selectedFailedIds.size > 0 && (
+                            <button
+                              onClick={() => setSelectedFailedIds(new Set())}
+                              disabled={retrying}
+                              style={{
+                                padding: "0.3rem 0.55rem",
+                                borderRadius: "0.375rem",
+                                fontSize: "0.72rem",
+                                fontWeight: 600,
+                                backgroundColor: "#ffffff",
+                                color: "#475569",
+                                border: "1px solid #cbd5e1",
+                                cursor: retrying ? "not-allowed" : "pointer",
+                              }}
+                            >
+                              Clear ({selectedFailedIds.size})
+                            </button>
+                          )}
+                          <button
+                            onClick={handleRetrySelected}
+                            disabled={retrying || selectedFailedIds.size === 0}
+                            style={{
+                              padding: "0.3rem 0.7rem",
+                              borderRadius: "0.375rem",
+                              fontSize: "0.73rem",
+                              fontWeight: 700,
+                              backgroundColor: selectedFailedIds.size > 0 ? "#16a34a" : "#e2e8f0",
+                              color: selectedFailedIds.size > 0 ? "#ffffff" : "#94a3b8",
+                              border: "none",
+                              cursor: retrying || selectedFailedIds.size === 0 ? "not-allowed" : "pointer",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "0.3rem",
+                            }}
+                          >
+                            <RefreshCw size={12} className={retrying ? "animate-spin" : ""} />
+                            {retrying ? "Re-queuing..." : `Resend Selected (${selectedFailedIds.size})`}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Recipient Ledger Table */}
                   <div
                     style={{
@@ -573,6 +782,17 @@ export default function CampaignDetailDrawer({
                             textTransform: "uppercase",
                           }}
                         >
+                          {statusFilter === "FAILED" && (
+                            <th style={{ padding: "0.6rem 0.5rem 0.6rem 0.85rem", width: "32px" }}>
+                              <input
+                                type="checkbox"
+                                checked={allVisibleFailedSelected}
+                                onChange={handleToggleAllVisibleFailed}
+                                title="Select / deselect all visible failed recipients"
+                                style={{ cursor: "pointer" }}
+                              />
+                            </th>
+                          )}
                           <th style={{ padding: "0.6rem 0.85rem" }}>Recipient</th>
                           <th style={{ padding: "0.6rem 0.85rem" }}>Delivery Status</th>
                           <th style={{ padding: "0.6rem 0.85rem" }}>Timestamps</th>
@@ -582,13 +802,32 @@ export default function CampaignDetailDrawer({
                       <tbody>
                         {filteredAudiences.length === 0 ? (
                           <tr>
-                            <td colSpan={4} style={{ padding: "2rem", textAlign: "center", color: "#94a3b8" }}>
+                            <td colSpan={statusFilter === "FAILED" ? 5 : 4} style={{ padding: "2rem", textAlign: "center", color: "#94a3b8" }}>
                               No recipients found matching the filter.
                             </td>
                           </tr>
                         ) : (
-                          filteredAudiences.map((aud) => (
+                          filteredAudiences.map((aud) => {
+                            const failureCategory =
+                              aud.deliveryStatus === "FAILED"
+                                ? classifyFailureReason(aud.errorMessage)
+                                : null;
+                            const failureBadge = failureCategory
+                              ? getFailureCategoryBadge(failureCategory)
+                              : null;
+
+                            return (
                             <tr key={aud.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                              {statusFilter === "FAILED" && (
+                                <td style={{ padding: "0.65rem 0.5rem 0.65rem 0.85rem" }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={selectedFailedIds.has(aud.id)}
+                                    onChange={() => handleToggleFailedRow(aud.id)}
+                                    style={{ cursor: "pointer" }}
+                                  />
+                                </td>
+                              )}
                               <td style={{ padding: "0.65rem 0.85rem" }}>
                                 <div style={{ fontWeight: 600, color: "#0f172a" }}>
                                   {aud.customerName || "Customer"}
@@ -625,6 +864,23 @@ export default function CampaignDetailDrawer({
                                 >
                                   {aud.deliveryStatus}
                                 </span>
+                                {failureBadge && (
+                                  <span
+                                    style={{
+                                      display: "inline-block",
+                                      marginLeft: "0.35rem",
+                                      padding: "0.12rem 0.4rem",
+                                      borderRadius: "0.25rem",
+                                      fontSize: "0.66rem",
+                                      fontWeight: 700,
+                                      backgroundColor: failureBadge.bg,
+                                      color: failureBadge.color,
+                                      border: `1px solid ${failureBadge.border}`,
+                                    }}
+                                  >
+                                    {failureBadge.label}
+                                  </span>
+                                )}
                                 {aud.errorMessage && (
                                   <span
                                     style={{
@@ -632,7 +888,7 @@ export default function CampaignDetailDrawer({
                                       fontSize: "0.68rem",
                                       color: "#ef4444",
                                       marginTop: "0.2rem",
-                                      maxWidth: "140px",
+                                      maxWidth: "180px",
                                     }}
                                   >
                                     {aud.errorMessage}
@@ -694,7 +950,8 @@ export default function CampaignDetailDrawer({
                                 )}
                               </td>
                             </tr>
-                          ))
+                            );
+                          })
                         )}
                       </tbody>
                     </table>

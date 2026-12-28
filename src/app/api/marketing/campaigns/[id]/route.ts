@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import { marketingCampaigns, campaignAudiences, customers, salesInvoices } from "@/db/schema";
-import { eq, desc, sql } from "drizzle-orm";
+import { eq, desc, sql, and, inArray } from "drizzle-orm";
 import { runCampaignQueueInBackground } from "@/domains/marketing/campaignDispatcher";
+import { isTrafficRecoverableError } from "@/domains/marketing/failureClassification";
 
 export async function GET(
   req: NextRequest,
@@ -81,9 +82,22 @@ export async function PATCH(
     const body = await req.json();
     const action = String(body?.action || "").toUpperCase();
 
-    if (!campaignId || !["PAUSE", "RESUME", "CANCEL", "RETRY_RATE_LIMITED", "RETRY_RECOVERABLE"].includes(action)) {
+    if (
+      !campaignId ||
+      ![
+        "PAUSE",
+        "RESUME",
+        "CANCEL",
+        "RETRY_RATE_LIMITED",
+        "RETRY_RECOVERABLE",
+        "RETRY_SELECTED",
+      ].includes(action)
+    ) {
       return NextResponse.json(
-        { error: "Valid campaignId and action (PAUSE | RESUME | CANCEL | RETRY_RATE_LIMITED | RETRY_RECOVERABLE) are required." },
+        {
+          error:
+            "Valid campaignId and action (PAUSE | RESUME | CANCEL | RETRY_RATE_LIMITED | RETRY_RECOVERABLE | RETRY_SELECTED) are required.",
+        },
         { status: 400 }
       );
     }
@@ -97,43 +111,104 @@ export async function PATCH(
       return NextResponse.json({ error: "Campaign not found" }, { status: 404 });
     }
 
-    if (action === "RETRY_RATE_LIMITED" || action === "RETRY_RECOVERABLE") {
-      const requeuedRes = await db.execute(sql`
-        UPDATE campaign_audiences
-        SET
-          delivery_status = 'PENDING',
-          meta_message_id = NULL,
-          sent_at = NULL,
-          error_message = NULL
-        WHERE campaign_id = ${campaignId}
-          AND delivery_status = 'FAILED'
-          AND (
-            error_message ILIKE '%too many messages%'
-            OR error_message ILIKE '%rate limit%'
-            OR error_message ILIKE '%130429%'
-            OR error_message ILIKE '%131056%'
-            OR error_message ILIKE '%payment method%'
-            OR error_message ILIKE '%131042%'
-          )
-        RETURNING id
-      `);
-      const requeuedCount = requeuedRes.rows?.length ?? 0;
+    if (
+      action === "RETRY_RATE_LIMITED" ||
+      action === "RETRY_RECOVERABLE" ||
+      action === "RETRY_SELECTED"
+    ) {
+      let targetRows: Array<{ id: string; metaMessageId: string | null }> = [];
 
+      if (action === "RETRY_SELECTED") {
+        const requestedIds: string[] = Array.isArray(body?.audienceIds)
+          ? Array.from(
+              new Set(
+                body.audienceIds.filter(
+                  (id: unknown): id is string => typeof id === "string" && id.trim().length > 0
+                )
+              )
+            )
+          : [];
+
+        if (requestedIds.length === 0) {
+          return NextResponse.json(
+            { error: "Please select at least one failed recipient to resend." },
+            { status: 400 }
+          );
+        }
+
+        targetRows = await db
+          .select({
+            id: campaignAudiences.id,
+            metaMessageId: campaignAudiences.metaMessageId,
+          })
+          .from(campaignAudiences)
+          .where(
+            and(
+              eq(campaignAudiences.campaignId, campaignId),
+              eq(campaignAudiences.deliveryStatus, "FAILED"),
+              inArray(campaignAudiences.id, requestedIds)
+            )
+          );
+      } else {
+        const failedRows = await db
+          .select({
+            id: campaignAudiences.id,
+            errorMessage: campaignAudiences.errorMessage,
+            metaMessageId: campaignAudiences.metaMessageId,
+          })
+          .from(campaignAudiences)
+          .where(
+            and(
+              eq(campaignAudiences.campaignId, campaignId),
+              eq(campaignAudiences.deliveryStatus, "FAILED")
+            )
+          );
+
+        targetRows = failedRows
+          .filter((r) => isTrafficRecoverableError(r.errorMessage))
+          .map(({ id, metaMessageId }) => ({ id, metaMessageId }));
+      }
+
+      const requeuedCount = targetRows.length;
       if (requeuedCount === 0) {
         return NextResponse.json(
-          { error: "No recoverable failed recipients found to retry." },
+          {
+            error:
+              action === "RETRY_SELECTED"
+                ? "None of the selected recipients are in FAILED state."
+                : "No traffic or recoverable failed recipients found to retry.",
+          },
           { status: 400 }
         );
       }
+
+      const targetIds = targetRows.map((r) => r.id);
+      const sentDelta = targetRows.filter((r) => Boolean(r.metaMessageId)).length;
+
+      await db
+        .update(campaignAudiences)
+        .set({
+          deliveryStatus: "PENDING",
+          metaMessageId: null,
+          sentAt: null,
+          errorMessage: null,
+        })
+        .where(
+          and(
+            eq(campaignAudiences.campaignId, campaignId),
+            eq(campaignAudiences.deliveryStatus, "FAILED"),
+            inArray(campaignAudiences.id, targetIds)
+          )
+        );
 
       const [updated] = await db
         .update(marketingCampaigns)
         .set({
           status: "RUNNING",
           completedAt: null,
-          sentCount: sql`GREATEST(sent_count - ${requeuedCount}::integer, 0)`,
+          sentCount: sql`GREATEST(sent_count - ${sentDelta}::integer, 0)`,
           failedCount: sql`GREATEST(failed_count - ${requeuedCount}::integer, 0)`,
-          estimatedApiCost: sql`ROUND((GREATEST(GREATEST(sent_count - ${requeuedCount}::integer, 0) - GREATEST(failed_count - ${requeuedCount}::integer, 0), 0) * 0.86::numeric), 2)`,
+          estimatedApiCost: sql`ROUND((GREATEST(GREATEST(sent_count - ${sentDelta}::integer, 0) - GREATEST(failed_count - ${requeuedCount}::integer, 0), 0) * 0.86::numeric), 2)`,
           updatedAt: new Date(),
         })
         .where(eq(marketingCampaigns.id, campaignId))
