@@ -669,7 +669,7 @@ export function AdvancesDashboardContent({ hideHeader = false }: { hideHeader?: 
                 Remaining: <strong>₹{Number(scheduleModalRequest.installments?.remainingAmount || 0).toLocaleString("en-IN")}</strong>
               </span>
             </div>
-            <div style={{ maxHeight: "340px", overflowY: "auto" }}>
+            <div style={{ maxHeight: "340px", overflowY: "auto", overflowX: "auto" }}>
               <table className={styles.table}>
                 <thead>
                   <tr>

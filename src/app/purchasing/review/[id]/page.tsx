@@ -312,7 +312,7 @@ export default function POReviewPage() {
                 Verify items, review or adjust quantities if needed, then confirm approval:
               </div>
 
-              <div style={{ border: "1px solid #e2e8f0", borderRadius: "8px", overflow: "hidden" }}>
+              <div style={{ border: "1px solid #e2e8f0", borderRadius: "8px", overflowX: "auto" }}>
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
                   <thead style={{ backgroundColor: "#f8fafc", borderBottom: "1px solid #e2e8f0" }}>
                     <tr>
@@ -378,8 +378,9 @@ export default function POReviewPage() {
               <div style={{
                 marginTop: "24px",
                 display: "flex",
+                flexWrap: "wrap",
                 justifyContent: "flex-end",
-                gap: "12px",
+                gap: "10px",
                 alignItems: "center"
               }}>
                 <button

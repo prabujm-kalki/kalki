@@ -232,7 +232,7 @@ export default async function AttendanceOverviewPage({
         </div>
       </div>
 
-      <div style={{ marginTop: "2rem", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2rem" }}>
+      <div style={{ marginTop: "1.5rem", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "1.25rem" }}>
         {/* Recent Punches Feed */}
         <div className="att-card" style={{ padding: "1.5rem" }}>
           <h3 style={{ margin: "0 0 1rem 0", fontSize: "1.125rem", borderBottom: "1px solid var(--att-border)", paddingBottom: "0.5rem" }}>

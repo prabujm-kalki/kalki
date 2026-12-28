@@ -199,10 +199,11 @@ export default function CashierVerifyPage() {
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '24px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '20px', alignItems: 'start' }}>
           {/* Left Column: Lines */}
-          <div style={{ backgroundColor: "var(--card-bg)", border: "1px solid var(--border-color)", borderRadius: "8px", overflow: "hidden" }}>
+          <div style={{ backgroundColor: "var(--card-bg)", border: "1px solid var(--border-color)", borderRadius: "8px", overflow: "hidden", minWidth: 0 }}>
             <h3 style={{ padding: "16px", borderBottom: "1px solid var(--border-color)", fontWeight: 600 }}>Verify Item Rates</h3>
+            <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead style={{ backgroundColor: "var(--background)", borderBottom: "1px solid var(--border-color)", fontSize: "12px" }}>
                 <tr>
@@ -240,6 +241,7 @@ export default function CashierVerifyPage() {
                 ))}
               </tbody>
             </table>
+            </div>
             <div style={{ padding: "16px", backgroundColor: "var(--background)", borderTop: "1px solid var(--border-color)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span style={{ fontWeight: 600 }}>System Calculated Total:</span>
               <span style={{ fontSize: "18px", fontWeight: "bold", color: "var(--primary-color)" }}>₹{calculatedTotal.toFixed(2)}</span>
