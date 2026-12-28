@@ -502,9 +502,9 @@ export function PaymentAuditQueue({ initialPos }: { initialPos: any[] }) {
               )}
             </div>
             
-            <div style={{ padding: '1rem', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc' }}>
-              <div style={{ color: '#ef4444', fontWeight: 'bold', fontSize: '0.875rem' }}>{errorMsg}</div>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <div style={{ padding: '1rem', borderTop: '1px solid #e2e8f0', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', backgroundColor: '#f8fafc' }}>
+              <div style={{ color: '#ef4444', fontWeight: 'bold', fontSize: '0.875rem', flex: '1 1 100%' }}>{errorMsg}</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', width: '100%', justifyContent: 'flex-end' }}>
                 <button 
                   onClick={() => handleCancelPo(auditingPo)}
                   disabled={submitting}
@@ -532,8 +532,8 @@ export function PaymentAuditQueue({ initialPos }: { initialPos: any[] }) {
         </div>
       )}
 
-      {/* Queue List */}
-      <div className="card" style={{ backgroundColor: 'white', borderRadius: '0.5rem', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
+      {/* Queue List - Desktop Table */}
+      <div className="card desktop-only" style={{ backgroundColor: 'white', borderRadius: '0.5rem', border: '1px solid var(--border-color)', overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
           <thead>
             <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
@@ -579,6 +579,55 @@ export function PaymentAuditQueue({ initialPos }: { initialPos: any[] }) {
             )}
           </tbody>
         </table>
+      </div>
+
+      {/* Queue List - Mobile Cards (<= 768px) */}
+      <div className="mobile-only">
+        {pos.length === 0 ? (
+          <div className="kalki-mobile-card" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem 1rem' }}>
+            No pending Purchase Orders to audit.
+          </div>
+        ) : (
+          pos.map(po => {
+            const poRef = po.poNumber || po.id.split('-')[0].toUpperCase() + '-' + po.id.substring(1, 5);
+            return (
+              <div key={po.id} className="kalki-mobile-card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0f172a', wordBreak: 'break-word' }}>
+                      {poRef}
+                    </div>
+                    <div style={{ fontSize: '0.8rem', color: '#475569', marginTop: '0.15rem' }}>
+                      {po.vendorName}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#0f172a' }}>
+                      {formatCurrency(po.verifiedBillAmount || po.totalAmount)}
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                      {new Date(po.createdAt).toLocaleDateString()}
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '0.5rem', paddingTop: '0.6rem', borderTop: '1px solid #f1f5f9' }}>
+                  <button
+                    onClick={() => handleAuditClick(po)}
+                    style={{ flex: 1, padding: '0.5rem 0.75rem', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '0.375rem', cursor: 'pointer', fontWeight: 600, fontSize: '0.82rem' }}
+                  >
+                    Audit Bill
+                  </button>
+                  <button
+                    onClick={() => handleCancelPo(po)}
+                    style={{ padding: '0.5rem 0.85rem', backgroundColor: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', borderRadius: '0.375rem', cursor: 'pointer', fontWeight: 600, fontSize: '0.82rem' }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
       </div>
     </div>
   );

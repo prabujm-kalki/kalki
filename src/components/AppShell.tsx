@@ -383,17 +383,17 @@ function AppShellContent({ children }: { children: ReactNode }) {
             
             {/* TOP: Global Header */}
             <header className="kalki-topbar">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0, flex: 1 }}>
                 <button 
                   className="kalki-mobile-only kalki-hamburger-btn"
                   onClick={() => setIsMobileMenuOpen(true)}
-                  style={{ background: 'none', border: 'none', color: 'white', padding: '4px', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                  style={{ background: 'none', border: 'none', color: 'white', padding: '4px', cursor: 'pointer', display: 'flex', alignItems: 'center', flexShrink: 0 }}
                 >
                   <Menu size={24} />
                 </button>
                 <select
                   className="kalki-select"
-                  style={{ width: 'auto', maxWidth: '250px', textOverflow: 'ellipsis', padding: '0.25rem 2rem 0.25rem 0.75rem', fontSize: '0.85rem', whiteSpace: 'nowrap' }}
+                  style={{ width: 'auto', minWidth: 0, flex: '0 1 250px', maxWidth: '250px', textOverflow: 'ellipsis', padding: '0.25rem 2rem 0.25rem 0.75rem', fontSize: '0.85rem', whiteSpace: 'nowrap' }}
                   value={selected ? scopeKey(selected) : ""}
                   onChange={(event) => changeScope(event.target.value)}
                 >
