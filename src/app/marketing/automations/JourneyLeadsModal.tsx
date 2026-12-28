@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   X,
   Search,
@@ -14,6 +14,8 @@ import {
   ShieldAlert,
   Users,
   Sparkles,
+  MessageCircle,
+  ChevronRight,
 } from "lucide-react";
 import {
   fetchJourneyTriggeredLeads,
@@ -31,8 +33,20 @@ interface JourneyLeadsModalProps {
   onActionComplete?: () => void;
 }
 
-type LeadFilter = "ALL" | "OPEN_24H" | "UNREPLIED" | "EXPIRED";
+type LeadFilter = "ALL" | "OPEN_24H" | "CUSTOMER_REPLIED" | "UNREPLIED" | "EXPIRED";
 type ActionMode = "RESEND_JOURNEY" | "CUSTOM_FOLLOWUP";
+
+interface ChatMessage {
+  id: string;
+  direction: "INBOUND" | "OUTBOUND";
+  status: string;
+  messageType: string;
+  content: string | null;
+  mediaUrl?: string | null;
+  createdAt: string;
+  senderNumber: string;
+  recipientNumber: string;
+}
 
 const QUICK_FOLLOWUP_PRESETS = [
   "Hi! Just following up — would you like us to help confirm your booking or share more details?",
@@ -84,6 +98,18 @@ export default function JourneyLeadsModal({
     text: string;
   } | null>(null);
 
+  // Conversation History Drawer state
+  const [activeChatLead, setActiveChatLead] = useState<JourneyTriggeredLead | null>(null);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatLoading, setChatLoading] = useState(false);
+  const [loadingOlderChat, setLoadingOlderChat] = useState(false);
+  const [chatHasMore, setChatHasMore] = useState(false);
+  const [chatSearch, setChatSearch] = useState("");
+  const [quickReplyText, setQuickReplyText] = useState("");
+  const [sendingQuickReply, setSendingQuickReply] = useState(false);
+  const [quickReplyError, setQuickReplyError] = useState<string | null>(null);
+  const chatEndRef = useRef<HTMLDivElement>(null);
+
   const loadLeads = async () => {
     setLoading(true);
     const res = await fetchJourneyTriggeredLeads(automationId, 180);
@@ -103,14 +129,100 @@ export default function JourneyLeadsModal({
       if (filter === "OPEN_24H" && !lead.windowOpen) return false;
       if (filter === "EXPIRED" && lead.windowOpen) return false;
       if (filter === "UNREPLIED" && lead.repliedAfterTrigger) return false;
+      if (filter === "CUSTOMER_REPLIED" && !lead.customerRepliedAfterTrigger) return false;
       if (!q) return true;
       return (
         lead.displayName.toLowerCase().includes(q) ||
         lead.phone.toLowerCase().includes(q) ||
-        lead.latestMatchedText.toLowerCase().includes(q)
+        lead.latestMatchedText.toLowerCase().includes(q) ||
+        (lead.latestInboundAfterTriggerText || "").toLowerCase().includes(q) ||
+        (lead.searchableConversationText || "").includes(q)
       );
     });
   }, [leads, filter, search]);
+
+  const loadLeadMessages = async (phone: string, appendOlder = false) => {
+    const orgId = data?.automation?.organizationId;
+    if (!orgId || !phone) return;
+    if (appendOlder) setLoadingOlderChat(true);
+    else setChatLoading(true);
+
+    try {
+      const offset = appendOlder ? chatMessages.length : 0;
+      const params = new URLSearchParams({
+        organizationId: orgId,
+        phone,
+        days: "180",
+        limit: "100",
+        offset: String(offset),
+      });
+      const res = await fetch(`/api/settings/whatsapp/communications?${params.toString()}`);
+      const json = await res.json();
+      if (json.success && Array.isArray(json.data)) {
+        const chrono: ChatMessage[] = [...json.data].reverse();
+        if (appendOlder) {
+          setChatMessages((prev) => {
+            const seen = new Set(prev.map((m) => m.id));
+            const older = chrono.filter((m) => !seen.has(m.id));
+            return [...older, ...prev].sort(
+              (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+            );
+          });
+        } else {
+          setChatMessages(chrono);
+          setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: "auto" }), 50);
+        }
+        setChatHasMore(Boolean(json.hasMore));
+      }
+    } catch (err) {
+      console.error("[JourneyLeadsModal] Failed to load chat history:", err);
+    } finally {
+      setChatLoading(false);
+      setLoadingOlderChat(false);
+    }
+  };
+
+  const openLeadChat = (lead: JourneyTriggeredLead) => {
+    setActiveChatLead(lead);
+    setChatMessages([]);
+    setChatHasMore(false);
+    setChatSearch(search.trim());
+    setQuickReplyText("");
+    setQuickReplyError(null);
+    void loadLeadMessages(lead.phone, false);
+  };
+
+  const handleSendQuickReply = async () => {
+    const orgId = data?.automation?.organizationId;
+    const text = quickReplyText.trim();
+    if (!orgId || !activeChatLead || !text || sendingQuickReply) return;
+
+    setSendingQuickReply(true);
+    setQuickReplyError(null);
+    try {
+      const res = await fetch("/api/settings/whatsapp/communications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          organizationId: orgId,
+          to: activeChatLead.phone,
+          text,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setQuickReplyError(json.error || "Failed to send message.");
+      } else {
+        setQuickReplyText("");
+        await loadLeadMessages(activeChatLead.phone, false);
+        await loadLeads();
+      }
+    } catch (err: any) {
+      setQuickReplyError(err?.message || "Failed to send message.");
+    } finally {
+      setSendingQuickReply(false);
+    }
+  };
 
   const selectedStats = useMemo(() => {
     const byPhone = new Map<string, JourneyTriggeredLead>();
@@ -234,13 +346,14 @@ export default function JourneyLeadsModal({
           backgroundColor: "#ffffff",
           borderRadius: "0.9rem",
           width: "100%",
-          maxWidth: "1040px",
+          maxWidth: activeChatLead ? "1320px" : "1080px",
           maxHeight: "90vh",
           display: "flex",
           flexDirection: "column",
           boxShadow: "0 24px 48px rgba(15, 23, 42, 0.22)",
           border: "1px solid #e2e8f0",
           overflow: "hidden",
+          transition: "max-width 0.18s ease",
         }}
       >
         {/* Header */}
@@ -325,14 +438,18 @@ export default function JourneyLeadsModal({
           </div>
         </div>
 
+        {/* Main Split Body */}
+        <div style={{ display: "flex", flex: 1, minHeight: 0, overflow: "hidden" }}>
+          {/* Left Pane: Leads Filter, List & Bulk Actions */}
+          <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
         {/* Summary Filter Cards */}
         <div
           style={{
             padding: "0.85rem 1.4rem",
             borderBottom: "1px solid #e2e8f0",
             display: "grid",
-            gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-            gap: "0.75rem",
+            gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+            gap: "0.65rem",
             backgroundColor: "#ffffff",
           }}
         >
@@ -354,12 +471,20 @@ export default function JourneyLeadsModal({
               border: "#86efac",
             },
             {
+              key: "CUSTOMER_REPLIED" as LeadFilter,
+              label: "Customer Replied",
+              count: summary?.customerRepliedCount ?? 0,
+              color: "#0284c7",
+              bg: "#f0f9ff",
+              border: "#7dd3fc",
+            },
+            {
               key: "UNREPLIED" as LeadFilter,
               label: "Pending Follow-Up",
               count: summary?.unrepliedCount ?? 0,
-              color: "#0369a1",
-              bg: "#f0f9ff",
-              border: "#7dd3fc",
+              color: "#b45309",
+              bg: "#fffbeb",
+              border: "#fcd34d",
             },
             {
               key: "EXPIRED" as LeadFilter,
@@ -422,7 +547,7 @@ export default function JourneyLeadsModal({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, phone, or keyword text..."
+              placeholder="Search name, phone, keyword, or message (e.g. refund, count)..."
               style={{
                 width: "100%",
                 padding: "0.45rem 0.75rem 0.45rem 2.1rem",
@@ -511,19 +636,21 @@ export default function JourneyLeadsModal({
                   <th style={{ padding: "0.55rem 0.5rem" }}>Lead / Contact</th>
                   <th style={{ padding: "0.55rem 0.5rem" }}>Matched Message</th>
                   <th style={{ padding: "0.55rem 0.5rem" }}>24h Window</th>
-                  <th style={{ padding: "0.55rem 0.5rem" }}>Follow-Up Status</th>
+                  <th style={{ padding: "0.55rem 0.5rem" }}>Follow-Up &amp; Reply</th>
+                  <th style={{ padding: "0.55rem 0.5rem", width: "100px", textAlign: "right" }}>History</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredLeads.map((lead) => {
                   const checked = selectedPhones.has(lead.phone);
+                  const isChatActive = activeChatLead?.contactKey === lead.contactKey;
                   return (
                     <tr
                       key={lead.contactKey}
                       onClick={() => togglePhone(lead.phone)}
                       style={{
                         borderBottom: "1px solid #f1f5f9",
-                        backgroundColor: checked ? "#f0fdf4" : "#ffffff",
+                        backgroundColor: isChatActive ? "#eff6ff" : checked ? "#f0fdf4" : "#ffffff",
                         cursor: "pointer",
                       }}
                     >
@@ -649,10 +776,53 @@ export default function JourneyLeadsModal({
                           </span>
                         )}
                         {lead.customerRepliedAfterTrigger && (
-                          <div style={{ fontSize: "0.71rem", color: "#0284c7", fontWeight: 600, marginTop: "0.15rem" }}>
-                            Customer replied after trigger
+                          <div
+                            style={{
+                              fontSize: "0.72rem",
+                              color: "#0369a1",
+                              fontWeight: 600,
+                              marginTop: "0.2rem",
+                              backgroundColor: "#f0f9ff",
+                              border: "1px solid #bae6fd",
+                              borderRadius: "0.3rem",
+                              padding: "0.18rem 0.45rem",
+                              maxWidth: "230px",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                            title={lead.latestInboundAfterTriggerText || "Customer replied after trigger"}
+                          >
+                            Reply: {lead.latestInboundAfterTriggerText || "Customer replied"}
                           </div>
                         )}
+                      </td>
+                      <td
+                        style={{ padding: "0.65rem 0.5rem", textAlign: "right" }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => openLeadChat(lead)}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "0.3rem",
+                            padding: "0.32rem 0.6rem",
+                            borderRadius: "0.4rem",
+                            border: isChatActive ? "1px solid #0284c7" : "1px solid #cbd5e1",
+                            backgroundColor: isChatActive ? "#0284c7" : "#ffffff",
+                            color: isChatActive ? "#ffffff" : "#0f172a",
+                            fontSize: "0.75rem",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                          title="View full WhatsApp conversation history for this lead"
+                        >
+                          <MessageCircle size={13} />
+                          <span>Chat</span>
+                          <ChevronRight size={12} />
+                        </button>
                       </td>
                     </tr>
                   );
@@ -929,6 +1099,268 @@ export default function JourneyLeadsModal({
                       : `Send Free Follow-Up (${selectedStats.openEligible})`}
                   </span>
                 </button>
+              </div>
+            </div>
+          )}
+        </div>
+          </div>
+
+          {/* Right Pane: Conversation History Drawer */}
+          {activeChatLead && (
+            <div
+              style={{
+                width: "430px",
+                flexShrink: 0,
+                borderLeft: "1px solid #cbd5e1",
+                display: "flex",
+                flexDirection: "column",
+                backgroundColor: "#f8fafc",
+                minHeight: 0,
+              }}
+            >
+              {/* Chat Header */}
+              <div
+                style={{
+                  padding: "0.85rem 1rem",
+                  borderBottom: "1px solid #e2e8f0",
+                  backgroundColor: "#ffffff",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  gap: "0.5rem",
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: "0.92rem", color: "#0f172a", display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                    <MessageCircle size={16} color="#0284c7" />
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {activeChatLead.displayName}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "0.1rem" }}>
+                    {activeChatLead.phone} •{" "}
+                    {activeChatLead.windowOpen ? (
+                      <span style={{ color: "#15803d", fontWeight: 600 }}>24h Open</span>
+                    ) : (
+                      <span style={{ color: "#64748b" }}>24h Expired</span>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveChatLead(null)}
+                  style={{
+                    background: "none",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: "0.35rem",
+                    padding: "0.28rem",
+                    cursor: "pointer",
+                    color: "#64748b",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                  title="Close conversation panel"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+
+              {/* In-Chat Search */}
+              <div
+                style={{
+                  padding: "0.55rem 0.85rem",
+                  borderBottom: "1px solid #e2e8f0",
+                  backgroundColor: "#f8fafc",
+                }}
+              >
+                <div style={{ position: "relative" }}>
+                  <Search
+                    size={14}
+                    color="#94a3b8"
+                    style={{ position: "absolute", left: "0.6rem", top: "50%", transform: "translateY(-50%)" }}
+                  />
+                  <input
+                    type="text"
+                    value={chatSearch}
+                    onChange={(e) => setChatSearch(e.target.value)}
+                    placeholder="Find in this chat (e.g. refund, count)..."
+                    style={{
+                      width: "100%",
+                      padding: "0.38rem 0.65rem 0.38rem 1.9rem",
+                      borderRadius: "0.35rem",
+                      border: "1px solid #cbd5e1",
+                      fontSize: "0.78rem",
+                      outline: "none",
+                      backgroundColor: "#ffffff",
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Messages List */}
+              <div
+                style={{
+                  flex: 1,
+                  overflowY: "auto",
+                  padding: "0.85rem",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.55rem",
+                  backgroundColor: "#f1f5f9",
+                }}
+              >
+                {chatHasMore && (
+                  <button
+                    type="button"
+                    disabled={loadingOlderChat}
+                    onClick={() => loadLeadMessages(activeChatLead.phone, true)}
+                    style={{
+                      alignSelf: "center",
+                      padding: "0.3rem 0.75rem",
+                      borderRadius: "1rem",
+                      border: "1px solid #cbd5e1",
+                      backgroundColor: "#ffffff",
+                      color: "#334155",
+                      fontSize: "0.73rem",
+                      fontWeight: 600,
+                      cursor: loadingOlderChat ? "not-allowed" : "pointer",
+                      marginBottom: "0.25rem",
+                    }}
+                  >
+                    {loadingOlderChat ? "Loading older..." : "Load older messages"}
+                  </button>
+                )}
+
+                {chatLoading ? (
+                  <div style={{ padding: "2rem 1rem", textAlign: "center", color: "#64748b", fontSize: "0.82rem" }}>
+                    Loading conversation history...
+                  </div>
+                ) : chatMessages.length === 0 ? (
+                  <div style={{ padding: "2rem 1rem", textAlign: "center", color: "#64748b", fontSize: "0.82rem" }}>
+                    No messages found for this number.
+                  </div>
+                ) : (
+                  chatMessages.map((msg) => {
+                    const isOutbound = msg.direction === "OUTBOUND";
+                    const text = msg.content || (msg.mediaUrl ? `[${msg.messageType || "Media"}]` : "");
+                    const needle = chatSearch.trim().toLowerCase();
+                    const isMatch = Boolean(needle && text.toLowerCase().includes(needle));
+                    return (
+                      <div
+                        key={msg.id}
+                        style={{
+                          alignSelf: isOutbound ? "flex-end" : "flex-start",
+                          maxWidth: "86%",
+                          backgroundColor: isMatch
+                            ? "#fef08a"
+                            : isOutbound
+                            ? "#dcfce7"
+                            : "#ffffff",
+                          border: isMatch
+                            ? "1.5px solid #eab308"
+                            : isOutbound
+                            ? "1px solid #bbf7d0"
+                            : "1px solid #e2e8f0",
+                          borderRadius: "0.6rem",
+                          padding: "0.5rem 0.7rem",
+                          boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04)",
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: "0.78rem",
+                            color: "#0f172a",
+                            whiteSpace: "pre-wrap",
+                            wordBreak: "break-word",
+                            lineHeight: 1.4,
+                          }}
+                        >
+                          {text}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: "0.67rem",
+                            color: "#64748b",
+                            marginTop: "0.25rem",
+                            textAlign: isOutbound ? "right" : "left",
+                          }}
+                        >
+                          {isOutbound ? "You" : activeChatLead.displayName} • {formatDateTime(msg.createdAt)}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+                <div ref={chatEndRef} />
+              </div>
+
+              {/* Quick Reply Footer */}
+              <div
+                style={{
+                  padding: "0.7rem 0.85rem",
+                  borderTop: "1px solid #e2e8f0",
+                  backgroundColor: "#ffffff",
+                }}
+              >
+                {quickReplyError && (
+                  <div style={{ fontSize: "0.73rem", color: "#dc2626", marginBottom: "0.4rem" }}>
+                    {quickReplyError}
+                  </div>
+                )}
+                {activeChatLead.windowOpen && !activeChatLead.optedOut ? (
+                  <div style={{ display: "flex", gap: "0.45rem" }}>
+                    <input
+                      type="text"
+                      value={quickReplyText}
+                      onChange={(e) => setQuickReplyText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          void handleSendQuickReply();
+                        }
+                      }}
+                      placeholder="Reply in 24h free window..."
+                      style={{
+                        flex: 1,
+                        padding: "0.45rem 0.65rem",
+                        borderRadius: "0.4rem",
+                        border: "1px solid #cbd5e1",
+                        fontSize: "0.8rem",
+                        outline: "none",
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={sendingQuickReply || !quickReplyText.trim()}
+                      onClick={handleSendQuickReply}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.3rem",
+                        padding: "0.45rem 0.75rem",
+                        borderRadius: "0.4rem",
+                        border: "none",
+                        backgroundColor:
+                          sendingQuickReply || !quickReplyText.trim() ? "#cbd5e1" : "#16a34a",
+                        color: "#ffffff",
+                        fontSize: "0.78rem",
+                        fontWeight: 700,
+                        cursor:
+                          sendingQuickReply || !quickReplyText.trim() ? "not-allowed" : "pointer",
+                      }}
+                    >
+                      <Send size={13} />
+                      <span>{sendingQuickReply ? "..." : "Send"}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: "0.74rem", color: "#64748b", textAlign: "center" }}>
+                    {activeChatLead.optedOut
+                      ? "Customer opted out (DND). Outbound messages disabled."
+                      : "24h free reply window expired. Use an approved Template in Two-Way Inbox."}
+                  </div>
+                )}
               </div>
             </div>
           )}
