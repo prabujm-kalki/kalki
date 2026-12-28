@@ -98,10 +98,27 @@ export async function fetchJourneyTriggeredLeads(automationId: string, days: num
 export async function executeJourneyBulkFollowUp(params: {
   automationId: string;
   recipientPhones: string[];
-  mode: "RESEND_JOURNEY" | "CUSTOM_FOLLOWUP";
+  recipientNames?: Record<string, string>;
+  mode: "RESEND_JOURNEY" | "CUSTOM_FOLLOWUP" | "TEMPLATE";
   customText?: string;
   customButtons?: string[];
   includeJourneyMedia?: boolean;
+  customMediaItems?: Array<{
+    type: "image" | "video" | "document";
+    mediaId?: string;
+    link?: string;
+    caption?: string;
+    filename?: string;
+  }>;
+  templateName?: string;
+  templateLanguage?: string;
+  templateParams?: string[];
+  templateHeaderMedia?: {
+    type: "IMAGE" | "VIDEO" | "DOCUMENT";
+    mediaId?: string;
+    link?: string;
+    filename?: string;
+  };
 }) {
   try {
     const res = await sendJourneyBulkFollowUp(params);
@@ -116,6 +133,113 @@ export async function executeJourneyBulkFollowUp(params: {
       skippedOptedOut: 0,
       failedCount: 0,
     };
+  }
+}
+
+export async function saveJourneyCustomPreset(params: {
+  automationId: string;
+  title: string;
+  text: string;
+  buttons?: string[];
+}) {
+  try {
+    const title = params.title.trim().slice(0, 40);
+    const text = params.text.trim();
+    if (!title || !text) {
+      return { success: false, error: "Preset title and message text are required." };
+    }
+
+    const [rule] = await db
+      .select()
+      .from(marketingAutomations)
+      .where(eq(marketingAutomations.id, params.automationId))
+      .limit(1);
+
+    if (!rule) {
+      return { success: false, error: "Automation journey not found." };
+    }
+
+    const existingRules: any = rule.exclusionRules || {};
+    const existingPresets: Array<{
+      id: string;
+      title: string;
+      text: string;
+      buttons?: string[];
+    }> = Array.isArray(existingRules.customFollowUpPresets)
+      ? existingRules.customFollowUpPresets
+      : [];
+
+    const cleanButtons = Array.isArray(params.buttons)
+      ? params.buttons.map((b) => b.trim().slice(0, 20)).filter(Boolean).slice(0, 3)
+      : [];
+
+    const newPreset = {
+      id: `preset_${Date.now()}`,
+      title,
+      text,
+      buttons: cleanButtons,
+    };
+
+    const updatedPresets = [...existingPresets, newPreset];
+    await db
+      .update(marketingAutomations)
+      .set({
+        exclusionRules: {
+          ...existingRules,
+          customFollowUpPresets: updatedPresets,
+        },
+        updatedAt: new Date(),
+      })
+      .where(eq(marketingAutomations.id, params.automationId));
+
+    revalidatePath("/marketing/automations");
+    return { success: true, presets: updatedPresets };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to save preset." };
+  }
+}
+
+export async function deleteJourneyCustomPreset(params: {
+  automationId: string;
+  presetId: string;
+}) {
+  try {
+    const [rule] = await db
+      .select()
+      .from(marketingAutomations)
+      .where(eq(marketingAutomations.id, params.automationId))
+      .limit(1);
+
+    if (!rule) {
+      return { success: false, error: "Automation journey not found." };
+    }
+
+    const existingRules: any = rule.exclusionRules || {};
+    const existingPresets: Array<{
+      id: string;
+      title: string;
+      text: string;
+      buttons?: string[];
+    }> = Array.isArray(existingRules.customFollowUpPresets)
+      ? existingRules.customFollowUpPresets
+      : [];
+
+    const updatedPresets = existingPresets.filter((p) => p.id !== params.presetId);
+    await db
+      .update(marketingAutomations)
+      .set({
+        exclusionRules: {
+          ...existingRules,
+          customFollowUpPresets: updatedPresets,
+        },
+        updatedAt: new Date(),
+      })
+      .where(eq(marketingAutomations.id, params.automationId));
+
+    revalidatePath("/marketing/automations");
+    return { success: true, presets: updatedPresets };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to delete preset." };
   }
 }
 

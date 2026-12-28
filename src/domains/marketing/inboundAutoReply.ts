@@ -10,6 +10,7 @@ import { and, desc, eq, gte, sql } from "drizzle-orm";
 import {
   sendWhatsAppInteractiveButtons,
   sendWhatsAppMediaByReference,
+  sendWhatsAppTemplate,
   sendWhatsAppTextMessage,
 } from "@/lib/whatsapp";
 
@@ -317,6 +318,13 @@ export interface JourneyLeadsSummary {
   optedOutCount: number;
 }
 
+export interface CustomFollowUpPreset {
+  id: string;
+  title: string;
+  text: string;
+  buttons?: string[];
+}
+
 export interface JourneyLeadsResult {
   success: boolean;
   error?: string;
@@ -331,6 +339,7 @@ export interface JourneyLeadsResult {
     replyText: string;
     mediaCount: number;
     replyButtons: string[];
+    customFollowUpPresets?: CustomFollowUpPreset[];
   };
   summary: JourneyLeadsSummary;
   leads: JourneyTriggeredLead[];
@@ -621,6 +630,9 @@ export async function getJourneyTriggeredLeads(
       replyText: config.replyText || "",
       mediaCount: Array.isArray(config.mediaItems) ? config.mediaItems.length : 0,
       replyButtons: Array.isArray(config.replyButtons) ? config.replyButtons : [],
+      customFollowUpPresets: Array.isArray((rule.exclusionRules as any)?.customFollowUpPresets)
+        ? ((rule.exclusionRules as any).customFollowUpPresets as CustomFollowUpPreset[])
+        : [],
     },
     summary,
     leads,
@@ -636,26 +648,59 @@ export interface JourneyBulkFollowUpResult {
   failedCount: number;
 }
 
+function personalizeLeadText(template: string, leadName?: string): string {
+  const cleanName = (leadName || "").trim();
+  const safeName =
+    cleanName && cleanName.toLowerCase() !== "unknown" && !/^\+?\d[\d\s-]+$/.test(cleanName)
+      ? cleanName
+      : "there";
+  return template.replace(/\{\{\s*name\s*\}\}/gi, safeName);
+}
+
 /**
- * Resends the journey's configured auto-reply OR sends a free-form 24h-window follow-up
- * message to a selected list of leads, enforcing live 24h window and DND consent checks.
+ * Resends the journey's configured auto-reply, sends a free-form 24h-window custom message,
+ * OR sends an approved Meta WhatsApp template to selected leads (including >24h expired),
+ * enforcing live 24h window (for free-form) and DND consent checks.
  */
 export async function sendJourneyBulkFollowUp(params: {
   automationId: string;
   recipientPhones: string[];
-  mode: "RESEND_JOURNEY" | "CUSTOM_FOLLOWUP";
+  recipientNames?: Record<string, string>;
+  mode: "RESEND_JOURNEY" | "CUSTOM_FOLLOWUP" | "TEMPLATE";
   customText?: string;
   customButtons?: string[];
   includeJourneyMedia?: boolean;
+  customMediaItems?: Array<{
+    type: "image" | "video" | "document";
+    mediaId?: string;
+    link?: string;
+    caption?: string;
+    filename?: string;
+  }>;
+  templateName?: string;
+  templateLanguage?: string;
+  templateParams?: string[];
+  templateHeaderMedia?: {
+    type: "IMAGE" | "VIDEO" | "DOCUMENT";
+    mediaId?: string;
+    link?: string;
+    filename?: string;
+  };
   skipOptedOut?: boolean;
 }): Promise<JourneyBulkFollowUpResult> {
   const {
     automationId,
     recipientPhones,
+    recipientNames = {},
     mode,
     customText,
     customButtons,
     includeJourneyMedia = false,
+    customMediaItems = [],
+    templateName,
+    templateLanguage = "en_US",
+    templateParams = [],
+    templateHeaderMedia,
     skipOptedOut = true,
   } = params;
 
@@ -704,11 +749,30 @@ export async function sendJourneyBulkFollowUp(params: {
   const cleanButtons = Array.isArray(customButtons)
     ? customButtons.map((b) => String(b || "").trim().slice(0, 20)).filter(Boolean).slice(0, 3)
     : [];
+  const validCustomMedia = Array.isArray(customMediaItems)
+    ? customMediaItems.filter((m) => Boolean(m?.mediaId || m?.link))
+    : [];
 
-  if (mode === "CUSTOM_FOLLOWUP" && !trimmedCustom && !includeJourneyMedia) {
+  if (
+    mode === "CUSTOM_FOLLOWUP" &&
+    !trimmedCustom &&
+    !includeJourneyMedia &&
+    validCustomMedia.length === 0
+  ) {
     return {
       success: false,
-      error: "Please enter a follow-up message.",
+      error: "Please enter a custom message or attach a poster.",
+      sentCount: 0,
+      skippedExpired: 0,
+      skippedOptedOut: 0,
+      failedCount: 0,
+    };
+  }
+
+  if (mode === "TEMPLATE" && !(templateName || "").trim()) {
+    return {
+      success: false,
+      error: "Please select an approved WhatsApp template.",
       sentCount: 0,
       skippedExpired: 0,
       skippedOptedOut: 0,
@@ -744,6 +808,26 @@ export async function sendJourneyBulkFollowUp(params: {
     }
   }
 
+  // For TEMPLATE mode (which also reaches >24h expired leads), check DND across all org customers
+  if (mode === "TEMPLATE" && skipOptedOut) {
+    const optedOutCustomers = await db
+      .select({
+        phone: customers.phone,
+      })
+      .from(crmCustomerProfiles)
+      .innerJoin(customers, eq(customers.id, crmCustomerProfiles.customerId))
+      .where(
+        and(
+          eq(customers.organizationId, rule.organizationId),
+          eq(crmCustomerProfiles.whatsappConsent, false)
+        )
+      );
+    for (const c of optedOutCustomers) {
+      const k = normalizePhoneKey(c.phone);
+      if (k) optedOutKeys.add(k);
+    }
+  }
+
   const seenKeys = new Set<string>();
   let sentCount = 0;
   let skippedExpired = 0;
@@ -755,7 +839,7 @@ export async function sendJourneyBulkFollowUp(params: {
     if (!key || seenKeys.has(key)) continue;
     seenKeys.add(key);
 
-    if (!openWindowKeys.has(key)) {
+    if (mode !== "TEMPLATE" && !openWindowKeys.has(key)) {
       skippedExpired++;
       continue;
     }
@@ -763,6 +847,8 @@ export async function sendJourneyBulkFollowUp(params: {
       skippedOptedOut++;
       continue;
     }
+
+    const leadName = recipientNames[key] || recipientNames[rawPhone] || "";
 
     try {
       if (mode === "RESEND_JOURNEY") {
@@ -773,8 +859,39 @@ export async function sendJourneyBulkFollowUp(params: {
         });
         if (delivered > 0) sentCount++;
         else failedCount++;
+      } else if (mode === "TEMPLATE") {
+        const resolvedParams = (templateParams || []).map((p) =>
+          personalizeLeadText(String(p ?? ""), leadName)
+        );
+        const tplRes = await sendWhatsAppTemplate(
+          rawPhone,
+          (templateName || "").trim(),
+          resolvedParams,
+          rule.organizationId,
+          templateLanguage,
+          templateHeaderMedia
+        );
+        if (tplRes.success) sentCount++;
+        else failedCount++;
       } else {
         let anyDelivered = false;
+        const personalizedBody = trimmedCustom
+          ? personalizeLeadText(trimmedCustom, leadName)
+          : "";
+
+        for (const item of validCustomMedia) {
+          const mediaRes = await sendWhatsAppMediaByReference({
+            mobileNumber: rawPhone,
+            mediaType: item.type || "image",
+            mediaId: item.mediaId,
+            link: item.link,
+            caption: item.caption ? personalizeLeadText(item.caption, leadName) : undefined,
+            filename: item.filename,
+            organizationId: rule.organizationId,
+          });
+          if (mediaRes.success) anyDelivered = true;
+        }
+
         if (includeJourneyMedia && Array.isArray(config.mediaItems)) {
           for (const item of config.mediaItems) {
             if (!item?.mediaId && !item?.link) continue;
@@ -794,15 +911,15 @@ export async function sendJourneyBulkFollowUp(params: {
         if (cleanButtons.length > 0) {
           const btnRes = await sendWhatsAppInteractiveButtons({
             mobileNumber: rawPhone,
-            bodyText: trimmedCustom || "Please choose an option below:",
+            bodyText: personalizedBody || "Please choose an option below:",
             buttons: cleanButtons,
             organizationId: rule.organizationId,
           });
           if (btnRes.success) anyDelivered = true;
-        } else if (trimmedCustom) {
+        } else if (personalizedBody) {
           const textRes = await sendWhatsAppTextMessage(
             rawPhone,
-            trimmedCustom,
+            personalizedBody,
             rule.organizationId
           );
           if (textRes.success) anyDelivered = true;

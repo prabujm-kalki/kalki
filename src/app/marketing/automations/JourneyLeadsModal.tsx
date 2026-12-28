@@ -16,12 +16,19 @@ import {
   Sparkles,
   MessageCircle,
   ChevronRight,
+  BookmarkPlus,
+  ImagePlus,
+  LayoutTemplate,
+  Trash2,
 } from "lucide-react";
 import {
   fetchJourneyTriggeredLeads,
   executeJourneyBulkFollowUp,
+  saveJourneyCustomPreset,
+  deleteJourneyCustomPreset,
 } from "@/domains/marketing/marketingAutomationService";
 import type {
+  CustomFollowUpPreset,
   JourneyLeadsResult,
   JourneyTriggeredLead,
 } from "@/domains/marketing/inboundAutoReply";
@@ -33,8 +40,30 @@ interface JourneyLeadsModalProps {
   onActionComplete?: () => void;
 }
 
-type LeadFilter = "ALL" | "OPEN_24H" | "CUSTOMER_REPLIED" | "UNREPLIED" | "EXPIRED";
-type ActionMode = "RESEND_JOURNEY" | "CUSTOM_FOLLOWUP";
+type LeadFilter =
+  | "ALL"
+  | "OPEN_24H"
+  | "CUSTOMER_REPLIED"
+  | "CUSTOMER_NOT_REPLIED"
+  | "UNREPLIED"
+  | "EXPIRED";
+type ActionMode = "RESEND_JOURNEY" | "CUSTOM_FOLLOWUP" | "TEMPLATE";
+
+interface ApprovedTemplateItem {
+  id: string;
+  name: string;
+  language: string;
+  status: string;
+  bodyText: string | null;
+  headerType?: string | null;
+  variableCount?: number | null;
+}
+
+interface CustomMediaItem {
+  type: "image" | "video" | "document";
+  mediaId: string;
+  filename: string;
+}
 
 interface ChatMessage {
   id: string;
@@ -48,10 +77,20 @@ interface ChatMessage {
   recipientNumber: string;
 }
 
-const QUICK_FOLLOWUP_PRESETS = [
-  "Hi! Just following up — would you like us to help confirm your booking or share more details?",
-  "Hello! Our slots are filling up fast. Tap below or reply here if you'd like us to reserve for you!",
-  "Hi there! Did you get a chance to check the details? Let us know if you have any questions.",
+const STARTER_CUSTOM_PRESETS: Array<{ title: string; text: string; buttons?: string[] }> = [
+  {
+    title: "Early Bird 10% Offer",
+    text: "Hi {{name}}! Special Early Bird Offer: Get 10% OFF when you book with us today. Reply here or tap below to claim your offer!",
+    buttons: ["Claim 10% Offer", "Book Now"],
+  },
+  {
+    title: "Booking Follow-Up",
+    text: "Hi {{name}}! Just following up — would you like us to help confirm your booking or share more details?",
+  },
+  {
+    title: "Slots Filling Fast",
+    text: "Hello {{name}}! Our slots are filling up fast. Tap below or reply here if you'd like us to reserve for you!",
+  },
 ];
 
 function formatRemainingTime(ms: number): string {
@@ -91,6 +130,20 @@ export default function JourneyLeadsModal({
   const [customText, setCustomText] = useState("");
   const [customButtonsInput, setCustomButtonsInput] = useState("");
   const [includeJourneyMedia, setIncludeJourneyMedia] = useState(false);
+  const [customMediaItems, setCustomMediaItems] = useState<CustomMediaItem[]>([]);
+  const [uploadingCustomMedia, setUploadingCustomMedia] = useState(false);
+  const [savedPresets, setSavedPresets] = useState<CustomFollowUpPreset[]>([]);
+  const [showSavePresetInput, setShowSavePresetInput] = useState(false);
+  const [newPresetTitle, setNewPresetTitle] = useState("");
+  const [savingPreset, setSavingPreset] = useState(false);
+
+  // Template mode state (for all selected leads including >24h expired)
+  const [approvedTemplates, setApprovedTemplates] = useState<ApprovedTemplateItem[]>([]);
+  const [loadingTemplates, setLoadingTemplates] = useState(false);
+  const [selectedTemplateId, setSelectedTemplateId] = useState("");
+  const [templateParamsInput, setTemplateParamsInput] = useState("");
+  const customTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const customMediaInputRef = useRef<HTMLInputElement>(null);
 
   const [sending, setSending] = useState(false);
   const [resultBanner, setResultBanner] = useState<{
@@ -114,12 +167,41 @@ export default function JourneyLeadsModal({
     setLoading(true);
     const res = await fetchJourneyTriggeredLeads(automationId, 180);
     setData(res);
+    setSavedPresets("automation" in res ? res.automation?.customFollowUpPresets || [] : []);
     setLoading(false);
   };
 
   useEffect(() => {
     loadLeads();
   }, [automationId]);
+
+  useEffect(() => {
+    const orgId = data?.automation?.organizationId;
+    if (actionMode !== "TEMPLATE" || !orgId || approvedTemplates.length > 0) return;
+    let cancelled = false;
+    setLoadingTemplates(true);
+    fetch(`/api/marketing/templates?organizationId=${orgId}`)
+      .then((r) => r.json())
+      .then((json) => {
+        if (cancelled) return;
+        const list: ApprovedTemplateItem[] = Array.isArray(json.data)
+          ? json.data.filter((t: any) => String(t.status || "").toUpperCase() === "APPROVED")
+          : [];
+        setApprovedTemplates(list);
+        if (list.length > 0 && !selectedTemplateId) {
+          setSelectedTemplateId(list[0].id);
+        }
+      })
+      .catch((err) => {
+        console.error("[JourneyLeadsModal] Failed to load templates:", err);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingTemplates(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [actionMode, data?.automation?.organizationId, approvedTemplates.length, selectedTemplateId]);
 
   const leads = data?.leads || [];
 
@@ -130,6 +212,7 @@ export default function JourneyLeadsModal({
       if (filter === "EXPIRED" && lead.windowOpen) return false;
       if (filter === "UNREPLIED" && lead.repliedAfterTrigger) return false;
       if (filter === "CUSTOMER_REPLIED" && !lead.customerRepliedAfterTrigger) return false;
+      if (filter === "CUSTOMER_NOT_REPLIED" && lead.customerRepliedAfterTrigger) return false;
       if (!q) return true;
       return (
         lead.displayName.toLowerCase().includes(q) ||
@@ -276,10 +359,120 @@ export default function JourneyLeadsModal({
     setSelectedPhones(new Set());
   };
 
+  const selectedTemplate = useMemo(
+    () => approvedTemplates.find((t) => t.id === selectedTemplateId) || null,
+    [approvedTemplates, selectedTemplateId]
+  );
+
+  const insertNameToken = () => {
+    const el = customTextareaRef.current;
+    if (!el) {
+      setCustomText((prev) => (prev ? `${prev} {{name}}` : "{{name}}"));
+      return;
+    }
+    const start = el.selectionStart ?? customText.length;
+    const end = el.selectionEnd ?? customText.length;
+    const next = customText.slice(0, start) + "{{name}}" + customText.slice(end);
+    setCustomText(next);
+    setTimeout(() => {
+      el.focus();
+      el.setSelectionRange(start + 8, start + 8);
+    }, 0);
+  };
+
+  const handleUploadCustomMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    const orgId = data?.automation?.organizationId;
+    if (!files || files.length === 0 || !orgId) return;
+
+    setUploadingCustomMedia(true);
+    setResultBanner(null);
+    try {
+      for (const file of Array.from(files)) {
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("organizationId", orgId);
+        const res = await fetch("/api/marketing/campaigns/upload-media", {
+          method: "POST",
+          body: formData,
+        });
+        const json = await res.json();
+        if (!res.ok || !json.mediaId) {
+          setResultBanner({
+            type: "error",
+            text: json.error || `Failed to upload ${file.name}`,
+          });
+        } else {
+          const mediaType: "image" | "video" | "document" = file.type.startsWith("video/")
+            ? "video"
+            : file.type.startsWith("image/")
+            ? "image"
+            : "document";
+          setCustomMediaItems((prev) => [
+            ...prev,
+            { type: mediaType, mediaId: json.mediaId, filename: file.name },
+          ]);
+        }
+      }
+    } catch (err: any) {
+      setResultBanner({ type: "error", text: err?.message || "Failed to upload media." });
+    } finally {
+      setUploadingCustomMedia(false);
+      if (customMediaInputRef.current) customMediaInputRef.current.value = "";
+    }
+  };
+
+  const handleSavePreset = async () => {
+    if (!newPresetTitle.trim() || !customText.trim() || savingPreset) return;
+    setSavingPreset(true);
+    const parsedButtons = customButtonsInput
+      .split(",")
+      .map((b) => b.trim())
+      .filter(Boolean)
+      .slice(0, 3);
+    const res = await saveJourneyCustomPreset({
+      automationId,
+      title: newPresetTitle.trim(),
+      text: customText.trim(),
+      buttons: parsedButtons,
+    });
+    setSavingPreset(false);
+    if (res.success && Array.isArray(res.presets)) {
+      setSavedPresets(res.presets);
+      setNewPresetTitle("");
+      setShowSavePresetInput(false);
+      setResultBanner({ type: "success", text: "Custom message preset saved." });
+    } else {
+      setResultBanner({ type: "error", text: res.error || "Failed to save preset." });
+    }
+  };
+
+  const handleDeletePreset = async (presetId: string) => {
+    const res = await deleteJourneyCustomPreset({ automationId, presetId });
+    if (res.success && Array.isArray(res.presets)) {
+      setSavedPresets(res.presets);
+    }
+  };
+
   const handleSend = async () => {
     if (selectedPhones.size === 0) return;
-    if (actionMode === "CUSTOM_FOLLOWUP" && !customText.trim() && !includeJourneyMedia) {
-      setResultBanner({ type: "error", text: "Please enter a follow-up message to send." });
+    if (
+      actionMode === "CUSTOM_FOLLOWUP" &&
+      !customText.trim() &&
+      !includeJourneyMedia &&
+      customMediaItems.length === 0
+    ) {
+      setResultBanner({
+        type: "error",
+        text: "Please enter a custom message or attach a poster to send.",
+      });
+      return;
+    }
+    if (actionMode === "TEMPLATE" && !selectedTemplate) {
+      setResultBanner({
+        type: "error",
+        text: "Please select an approved WhatsApp template.",
+      });
       return;
     }
 
@@ -292,13 +485,32 @@ export default function JourneyLeadsModal({
       .filter(Boolean)
       .slice(0, 3);
 
+    const parsedTemplateParams = templateParamsInput
+      .split(",")
+      .map((p) => p.trim())
+      .filter((p) => p.length > 0);
+
+    const recipientNames: Record<string, string> = {};
+    for (const l of leads) {
+      if (selectedPhones.has(l.phone)) {
+        recipientNames[l.phone] = l.displayName;
+        const key = l.phone.replace(/\D/g, "").slice(-10);
+        if (key) recipientNames[key] = l.displayName;
+      }
+    }
+
     const res = await executeJourneyBulkFollowUp({
       automationId,
       recipientPhones: Array.from(selectedPhones),
+      recipientNames,
       mode: actionMode,
       customText: actionMode === "CUSTOM_FOLLOWUP" ? customText : undefined,
       customButtons: actionMode === "CUSTOM_FOLLOWUP" ? parsedButtons : undefined,
       includeJourneyMedia: actionMode === "CUSTOM_FOLLOWUP" ? includeJourneyMedia : false,
+      customMediaItems: actionMode === "CUSTOM_FOLLOWUP" ? customMediaItems : undefined,
+      templateName: actionMode === "TEMPLATE" ? selectedTemplate?.name : undefined,
+      templateLanguage: actionMode === "TEMPLATE" ? selectedTemplate?.language : undefined,
+      templateParams: actionMode === "TEMPLATE" ? parsedTemplateParams : undefined,
     });
 
     setSending(false);
@@ -448,8 +660,8 @@ export default function JourneyLeadsModal({
             padding: "0.85rem 1.4rem",
             borderBottom: "1px solid #e2e8f0",
             display: "grid",
-            gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
-            gap: "0.65rem",
+            gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
+            gap: "0.55rem",
             backgroundColor: "#ffffff",
           }}
         >
@@ -477,6 +689,14 @@ export default function JourneyLeadsModal({
               color: "#0284c7",
               bg: "#f0f9ff",
               border: "#7dd3fc",
+            },
+            {
+              key: "CUSTOMER_NOT_REPLIED" as LeadFilter,
+              label: "Customer Not Replied",
+              count: leads.filter((l) => !l.customerRepliedAfterTrigger).length,
+              color: "#9333ea",
+              bg: "#faf5ff",
+              border: "#d8b4fe",
             },
             {
               key: "UNREPLIED" as LeadFilter,
@@ -873,7 +1093,7 @@ export default function JourneyLeadsModal({
               gap: "0.75rem",
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
               <button
                 type="button"
                 onClick={() => setActionMode("RESEND_JOURNEY")}
@@ -912,13 +1132,44 @@ export default function JourneyLeadsModal({
                 }}
               >
                 <Sparkles size={14} />
-                <span>Send Free 24h Follow-Up</span>
+                <span>Send Custom Message (Free 24h)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActionMode("TEMPLATE")}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.35rem",
+                  padding: "0.45rem 0.85rem",
+                  borderRadius: "0.45rem",
+                  border: `1.5px solid ${actionMode === "TEMPLATE" ? "#7c3aed" : "#cbd5e1"}`,
+                  backgroundColor: actionMode === "TEMPLATE" ? "#f5f3ff" : "#ffffff",
+                  color: actionMode === "TEMPLATE" ? "#6d28d9" : "#475569",
+                  fontSize: "0.8rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <LayoutTemplate size={14} />
+                <span>Send Template (All Selected)</span>
               </button>
             </div>
 
             <div style={{ fontSize: "0.78rem", color: "#475569", fontWeight: 600 }}>
               {selectedStats.total === 0 ? (
-                <span>Select leads above to resend or follow up</span>
+                <span>Select leads above to resend, message, or send a template</span>
+              ) : actionMode === "TEMPLATE" ? (
+                <span>
+                  Selected: <strong style={{ color: "#0f172a" }}>{selectedStats.total}</strong> (
+                  <strong style={{ color: "#6d28d9" }}>
+                    {selectedStats.openEligible + selectedStats.expired} eligible for template
+                  </strong>
+                  {selectedStats.optedOut > 0 && (
+                    <span style={{ color: "#dc2626" }}> • {selectedStats.optedOut} DND will skip</span>
+                  )}
+                  )
+                </span>
               ) : (
                 <span>
                   Selected: <strong style={{ color: "#0f172a" }}>{selectedStats.total}</strong> (
@@ -981,7 +1232,7 @@ export default function JourneyLeadsModal({
                 </span>
               </button>
             </div>
-          ) : (
+          ) : actionMode === "CUSTOM_FOLLOWUP" ? (
             <div
               style={{
                 display: "flex",
@@ -993,36 +1244,210 @@ export default function JourneyLeadsModal({
                 border: "1px solid #e2e8f0",
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
-                <span style={{ fontSize: "0.73rem", color: "#64748b", fontWeight: 600 }}>Quick Presets:</span>
-                {QUICK_FOLLOWUP_PRESETS.map((preset, idx) => (
+              {/* Presets + Personalization Row */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "0.5rem",
+                  flexWrap: "wrap",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
+                  <span style={{ fontSize: "0.73rem", color: "#64748b", fontWeight: 600 }}>
+                    Presets:
+                  </span>
+                  {STARTER_CUSTOM_PRESETS.map((preset, idx) => (
+                    <button
+                      key={`starter-${idx}`}
+                      type="button"
+                      onClick={() => {
+                        setCustomText(preset.text);
+                        setCustomButtonsInput(preset.buttons?.join(", ") || "");
+                      }}
+                      style={{
+                        padding: "0.2rem 0.55rem",
+                        borderRadius: "1rem",
+                        border: "1px solid #bae6fd",
+                        backgroundColor: "#f0f9ff",
+                        color: "#0369a1",
+                        fontSize: "0.72rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {preset.title}
+                    </button>
+                  ))}
+                  {savedPresets.map((preset) => (
+                    <span
+                      key={preset.id}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.25rem",
+                        padding: "0.18rem 0.45rem 0.18rem 0.55rem",
+                        borderRadius: "1rem",
+                        border: "1px solid #a7f3d0",
+                        backgroundColor: "#ecfdf5",
+                        color: "#047857",
+                        fontSize: "0.72rem",
+                        fontWeight: 600,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomText(preset.text);
+                          setCustomButtonsInput(preset.buttons?.join(", ") || "");
+                        }}
+                        style={{
+                          background: "none",
+                          border: "none",
+                          color: "inherit",
+                          font: "inherit",
+                          cursor: "pointer",
+                          padding: 0,
+                        }}
+                      >
+                        {preset.title}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePreset(preset.id)}
+                        title="Delete saved preset"
+                        style={{
+                          background: "none",
+                          border: "none",
+                          color: "#059669",
+                          cursor: "pointer",
+                          padding: 0,
+                          display: "inline-flex",
+                          alignItems: "center",
+                        }}
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
                   <button
-                    key={idx}
                     type="button"
-                    onClick={() => setCustomText(preset)}
+                    onClick={insertNameToken}
                     style={{
                       padding: "0.2rem 0.55rem",
-                      borderRadius: "1rem",
-                      border: "1px solid #bae6fd",
-                      backgroundColor: "#f0f9ff",
-                      color: "#0369a1",
+                      borderRadius: "0.35rem",
+                      border: "1px solid #cbd5e1",
+                      backgroundColor: "#f8fafc",
+                      color: "#334155",
                       fontSize: "0.72rem",
                       fontWeight: 600,
                       cursor: "pointer",
                     }}
                   >
-                    Preset {idx + 1}
+                    + Insert {"{{name}}"}
                   </button>
-                ))}
+                  {customText.trim() && !showSavePresetInput && (
+                    <button
+                      type="button"
+                      onClick={() => setShowSavePresetInput(true)}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.25rem",
+                        padding: "0.2rem 0.55rem",
+                        borderRadius: "0.35rem",
+                        border: "1px solid #cbd5e1",
+                        backgroundColor: "#ffffff",
+                        color: "#0369a1",
+                        fontSize: "0.72rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <BookmarkPlus size={12} />
+                      <span>Save as Preset</span>
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {showSavePresetInput && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.45rem",
+                    backgroundColor: "#f8fafc",
+                    padding: "0.4rem 0.6rem",
+                    borderRadius: "0.4rem",
+                    border: "1px solid #cbd5e1",
+                  }}
+                >
+                  <input
+                    type="text"
+                    value={newPresetTitle}
+                    onChange={(e) => setNewPresetTitle(e.target.value)}
+                    placeholder="Preset name (e.g. Early Bird 10% Offer)"
+                    style={{
+                      flex: 1,
+                      padding: "0.3rem 0.55rem",
+                      borderRadius: "0.35rem",
+                      border: "1px solid #cbd5e1",
+                      fontSize: "0.76rem",
+                      outline: "none",
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={savingPreset || !newPresetTitle.trim()}
+                    onClick={handleSavePreset}
+                    style={{
+                      padding: "0.3rem 0.7rem",
+                      borderRadius: "0.35rem",
+                      border: "none",
+                      backgroundColor: "#0284c7",
+                      color: "#ffffff",
+                      fontSize: "0.74rem",
+                      fontWeight: 700,
+                      cursor: savingPreset || !newPresetTitle.trim() ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    {savingPreset ? "Saving..." : "Save"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSavePresetInput(false);
+                      setNewPresetTitle("");
+                    }}
+                    style={{
+                      padding: "0.3rem 0.55rem",
+                      borderRadius: "0.35rem",
+                      border: "1px solid #cbd5e1",
+                      backgroundColor: "#ffffff",
+                      color: "#64748b",
+                      fontSize: "0.74rem",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
 
               <div style={{ display: "flex", gap: "0.65rem", alignItems: "flex-end", flexWrap: "wrap" }}>
                 <div style={{ flex: "1 1 320px", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
                   <textarea
+                    ref={customTextareaRef}
                     rows={2}
                     value={customText}
                     onChange={(e) => setCustomText(e.target.value)}
-                    placeholder="Write a free-form WhatsApp follow-up message (sent free inside 24h window)..."
+                    placeholder="Write your customized message (e.g. Hi {{name}}! Early Bird Offer: 10% OFF today...) — sent free inside 24h window"
                     style={{
                       width: "100%",
                       padding: "0.5rem 0.7rem",
@@ -1034,15 +1459,15 @@ export default function JourneyLeadsModal({
                       fontFamily: "inherit",
                     }}
                   />
-                  <div style={{ display: "flex", gap: "0.75rem", alignItems: "center", flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", gap: "0.65rem", alignItems: "center", flexWrap: "wrap" }}>
                     <input
                       type="text"
                       value={customButtonsInput}
                       onChange={(e) => setCustomButtonsInput(e.target.value)}
-                      placeholder="Optional Quick Reply buttons (comma-separated, max 3 e.g. Book Now, Call Me)"
+                      placeholder="Optional Quick Reply buttons (comma-separated, max 3 e.g. Claim 10% Offer, Book Now)"
                       style={{
                         flex: 1,
-                        minWidth: "240px",
+                        minWidth: "220px",
                         padding: "0.38rem 0.65rem",
                         borderRadius: "0.38rem",
                         border: "1px solid #cbd5e1",
@@ -1050,6 +1475,35 @@ export default function JourneyLeadsModal({
                         outline: "none",
                       }}
                     />
+                    <input
+                      ref={customMediaInputRef}
+                      type="file"
+                      accept="image/*,video/*,application/pdf"
+                      multiple
+                      onChange={handleUploadCustomMedia}
+                      style={{ display: "none" }}
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingCustomMedia}
+                      onClick={() => customMediaInputRef.current?.click()}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.3rem",
+                        padding: "0.36rem 0.65rem",
+                        borderRadius: "0.38rem",
+                        border: "1px solid #cbd5e1",
+                        backgroundColor: "#f8fafc",
+                        color: "#334155",
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        cursor: uploadingCustomMedia ? "not-allowed" : "pointer",
+                      }}
+                    >
+                      <ImagePlus size={13} />
+                      <span>{uploadingCustomMedia ? "Uploading..." : "Attach Offer Poster"}</span>
+                    </button>
                     {(automation?.mediaCount || 0) > 0 && (
                       <label
                         style={{
@@ -1067,10 +1521,71 @@ export default function JourneyLeadsModal({
                           checked={includeJourneyMedia}
                           onChange={(e) => setIncludeJourneyMedia(e.target.checked)}
                         />
-                        <span>Attach journey posters ({automation?.mediaCount})</span>
+                        <span>Journey posters ({automation?.mediaCount})</span>
                       </label>
                     )}
                   </div>
+                  {customMediaItems.length > 0 && (
+                    <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                      {customMediaItems.map((m, idx) => (
+                        <span
+                          key={`${m.mediaId}-${idx}`}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "0.3rem",
+                            padding: "0.18rem 0.5rem",
+                            borderRadius: "0.35rem",
+                            backgroundColor: "#f0f9ff",
+                            border: "1px solid #bae6fd",
+                            color: "#0369a1",
+                            fontSize: "0.72rem",
+                            fontWeight: 600,
+                          }}
+                        >
+                          <span>{m.filename}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCustomMediaItems((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            style={{
+                              background: "none",
+                              border: "none",
+                              color: "#0369a1",
+                              cursor: "pointer",
+                              padding: 0,
+                              fontWeight: 700,
+                            }}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {selectedStats.expired > 0 && (
+                    <div style={{ fontSize: "0.72rem", color: "#b45309" }}>
+                      Note: {selectedStats.expired} selected lead(s) have an expired 24h window and will be skipped for free-form messages. Use{" "}
+                      <button
+                        type="button"
+                        onClick={() => setActionMode("TEMPLATE")}
+                        style={{
+                          background: "none",
+                          border: "none",
+                          color: "#6d28d9",
+                          fontWeight: 700,
+                          textDecoration: "underline",
+                          cursor: "pointer",
+                          padding: 0,
+                          fontSize: "inherit",
+                        }}
+                      >
+                        Send Template (All Selected)
+                      </button>{" "}
+                      to reach expired leads too.
+                    </div>
+                  )}
                 </div>
 
                 <button
@@ -1096,10 +1611,127 @@ export default function JourneyLeadsModal({
                   <span>
                     {sending
                       ? "Sending..."
-                      : `Send Free Follow-Up (${selectedStats.openEligible})`}
+                      : `Send Custom Message (${selectedStats.openEligible})`}
                   </span>
                 </button>
               </div>
+            </div>
+          ) : (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.55rem",
+                backgroundColor: "#ffffff",
+                padding: "0.75rem 0.9rem",
+                borderRadius: "0.5rem",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              {loadingTemplates ? (
+                <div style={{ fontSize: "0.8rem", color: "#64748b" }}>
+                  Loading approved Meta WhatsApp templates...
+                </div>
+              ) : approvedTemplates.length === 0 ? (
+                <div style={{ fontSize: "0.8rem", color: "#64748b" }}>
+                  No approved WhatsApp templates found. Sync or create templates in{" "}
+                  <strong style={{ color: "#0f172a" }}>Marketing → Template Studio</strong> to message leads outside the 24h window.
+                </div>
+              ) : (
+                <div style={{ display: "flex", gap: "0.65rem", alignItems: "flex-end", flexWrap: "wrap" }}>
+                  <div style={{ flex: "1 1 320px", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+                    <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                      <select
+                        value={selectedTemplateId}
+                        onChange={(e) => setSelectedTemplateId(e.target.value)}
+                        style={{
+                          flex: "1 1 220px",
+                          padding: "0.42rem 0.65rem",
+                          borderRadius: "0.4rem",
+                          border: "1px solid #cbd5e1",
+                          fontSize: "0.8rem",
+                          backgroundColor: "#ffffff",
+                          outline: "none",
+                        }}
+                      >
+                        {approvedTemplates.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name} ({t.language})
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={templateParamsInput}
+                        onChange={(e) => setTemplateParamsInput(e.target.value)}
+                        placeholder="Template variables (comma-separated, e.g. {{name}}, 10% OFF)"
+                        style={{
+                          flex: "1 1 240px",
+                          padding: "0.42rem 0.65rem",
+                          borderRadius: "0.4rem",
+                          border: "1px solid #cbd5e1",
+                          fontSize: "0.78rem",
+                          outline: "none",
+                        }}
+                      />
+                    </div>
+                    {selectedTemplate?.bodyText && (
+                      <div
+                        style={{
+                          fontSize: "0.75rem",
+                          color: "#475569",
+                          backgroundColor: "#f8fafc",
+                          padding: "0.45rem 0.65rem",
+                          borderRadius: "0.38rem",
+                          border: "1px solid #e2e8f0",
+                          whiteSpace: "pre-wrap",
+                        }}
+                      >
+                        {selectedTemplate.bodyText}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={
+                      sending ||
+                      !selectedTemplate ||
+                      selectedStats.openEligible + selectedStats.expired === 0
+                    }
+                    onClick={handleSend}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "0.4rem",
+                      padding: "0.6rem 1.15rem",
+                      borderRadius: "0.45rem",
+                      border: "none",
+                      backgroundColor:
+                        !selectedTemplate ||
+                        selectedStats.openEligible + selectedStats.expired === 0
+                          ? "#cbd5e1"
+                          : "#7c3aed",
+                      color: "#ffffff",
+                      fontSize: "0.82rem",
+                      fontWeight: 700,
+                      cursor:
+                        sending ||
+                        !selectedTemplate ||
+                        selectedStats.openEligible + selectedStats.expired === 0
+                          ? "not-allowed"
+                          : "pointer",
+                      height: "fit-content",
+                    }}
+                  >
+                    <Send size={14} />
+                    <span>
+                      {sending
+                        ? "Sending..."
+                        : `Send Template (${selectedStats.openEligible + selectedStats.expired})`}
+                    </span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
