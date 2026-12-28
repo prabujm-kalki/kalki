@@ -301,6 +301,9 @@ export interface JourneyTriggeredLead {
   expiresAt: string | null;
   repliedAfterTrigger: boolean;
   customerRepliedAfterTrigger: boolean;
+  latestInboundAfterTriggerText: string | null;
+  latestInboundAfterTriggerAt: string | null;
+  searchableConversationText: string;
   optedOut: boolean;
 }
 
@@ -310,6 +313,7 @@ export interface JourneyLeadsSummary {
   open24hCount: number;
   expiredCount: number;
   unrepliedCount: number;
+  customerRepliedCount: number;
   optedOutCount: number;
 }
 
@@ -318,6 +322,7 @@ export interface JourneyLeadsResult {
   error?: string;
   automation?: {
     id: string;
+    organizationId: string;
     name: string;
     status: string;
     executionCount: number;
@@ -365,6 +370,8 @@ export function buildJourneyLeadsFromMessages(
     latestMatchedText: string;
     triggerCount: number;
     optedOut: boolean;
+    inboundMessages: Array<{ ts: number; content: string }>;
+    allContentParts: string[];
   };
 
   const buckets = new Map<string, ContactBucket>();
@@ -383,6 +390,8 @@ export function buildJourneyLeadsFromMessages(
         latestMatchedText: "",
         triggerCount: 0,
         optedOut: false,
+        inboundMessages: [],
+        allContentParts: [],
       };
       buckets.set(key, b);
     }
@@ -420,15 +429,23 @@ export function buildJourneyLeadsFromMessages(
       bucket.optedOut = true;
     }
 
+    const trimmedContent = (row.content || "").trim();
+    if (trimmedContent) {
+      bucket.allContentParts.push(trimmedContent);
+    }
+
     if (isInbound) {
       if (ts > bucket.lastInboundMs) {
         bucket.lastInboundMs = ts;
+      }
+      if (trimmedContent) {
+        bucket.inboundMessages.push({ ts, content: trimmedContent });
       }
       if (matchesAutoReplyKeywords(row.content, config)) {
         bucket.triggerCount += 1;
         if (ts >= bucket.latestMatchMs) {
           bucket.latestMatchMs = ts;
-          bucket.latestMatchedText = (row.content || "").trim();
+          bucket.latestMatchedText = trimmedContent;
         }
       }
     } else {
@@ -443,6 +460,7 @@ export function buildJourneyLeadsFromMessages(
   let open24hCount = 0;
   let expiredCount = 0;
   let unrepliedCount = 0;
+  let customerRepliedCount = 0;
   let optedOutCount = 0;
 
   for (const b of buckets.values()) {
@@ -453,10 +471,20 @@ export function buildJourneyLeadsFromMessages(
     const repliedAfterTrigger = b.lastOutboundMs > b.latestMatchMs;
     const customerRepliedAfterTrigger = b.lastInboundMs > b.latestMatchMs;
 
+    let latestInboundAfterTriggerMs = 0;
+    let latestInboundAfterTriggerText: string | null = null;
+    for (const msg of b.inboundMessages) {
+      if (msg.ts > b.latestMatchMs && msg.ts >= latestInboundAfterTriggerMs) {
+        latestInboundAfterTriggerMs = msg.ts;
+        latestInboundAfterTriggerText = msg.content;
+      }
+    }
+
     totalTriggers += b.triggerCount;
     if (win.windowOpen) open24hCount++;
     else expiredCount++;
     if (!repliedAfterTrigger) unrepliedCount++;
+    if (customerRepliedAfterTrigger) customerRepliedCount++;
     if (b.optedOut) optedOutCount++;
 
     leads.push({
@@ -474,6 +502,10 @@ export function buildJourneyLeadsFromMessages(
       expiresAt: win.expiresAt,
       repliedAfterTrigger,
       customerRepliedAfterTrigger,
+      latestInboundAfterTriggerText,
+      latestInboundAfterTriggerAt:
+        latestInboundAfterTriggerMs > 0 ? new Date(latestInboundAfterTriggerMs).toISOString() : null,
+      searchableConversationText: b.allContentParts.join(" ").toLowerCase(),
       optedOut: b.optedOut,
     });
   }
@@ -488,6 +520,7 @@ export function buildJourneyLeadsFromMessages(
       open24hCount,
       expiredCount,
       unrepliedCount,
+      customerRepliedCount,
       optedOutCount,
     },
   };
@@ -507,6 +540,7 @@ export async function getJourneyTriggeredLeads(
     open24hCount: 0,
     expiredCount: 0,
     unrepliedCount: 0,
+    customerRepliedCount: 0,
     optedOutCount: 0,
   };
 
@@ -578,6 +612,7 @@ export async function getJourneyTriggeredLeads(
     success: true,
     automation: {
       id: rule.id,
+      organizationId: rule.organizationId,
       name: rule.name,
       status: rule.status,
       executionCount: rule.executionCount,
