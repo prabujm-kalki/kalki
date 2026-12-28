@@ -73,7 +73,7 @@ describe("buildJourneyLeadsFromMessages", () => {
     };
 
     const rows = [
-      // Lead 1: matched 5h ago, outbound sent 4h ago -> open, repliedAfterTrigger = true
+      // Lead 1: matched 5h ago, outbound sent 4h ago, customer replied 2h ago with count & refund question
       {
         direction: "INBOUND",
         senderNumber: "919876543210",
@@ -89,6 +89,13 @@ describe("buildJourneyLeadsFromMessages", () => {
         recipientNumber: "919876543210",
         content: "Booking steps...",
         createdAt: new Date(now - 4 * 3600 * 1000).toISOString(),
+      },
+      {
+        direction: "INBOUND",
+        senderNumber: "919876543210",
+        recipientNumber: "911111111111",
+        content: "4 adults, what is the refund amount?",
+        createdAt: new Date(now - 2 * 3600 * 1000).toISOString(),
       },
       // Lead 2: matched 30h ago, no outbound -> expired, unreplied, DND opted out
       {
@@ -117,15 +124,21 @@ describe("buildJourneyLeadsFromMessages", () => {
     expect(summary.open24hCount).toBe(1);
     expect(summary.expiredCount).toBe(1);
     expect(summary.unrepliedCount).toBe(1);
+    expect(summary.customerRepliedCount).toBe(1);
     expect(summary.optedOutCount).toBe(1);
 
     expect(leads[0].displayName).toBe("Arun");
     expect(leads[0].windowOpen).toBe(true);
     expect(leads[0].repliedAfterTrigger).toBe(true);
+    expect(leads[0].customerRepliedAfterTrigger).toBe(true);
+    expect(leads[0].latestInboundAfterTriggerText).toBe("4 adults, what is the refund amount?");
+    expect(leads[0].searchableConversationText).toContain("refund amount");
 
     expect(leads[1].displayName).toBe("Priya");
     expect(leads[1].windowOpen).toBe(false);
     expect(leads[1].repliedAfterTrigger).toBe(false);
+    expect(leads[1].customerRepliedAfterTrigger).toBe(false);
+    expect(leads[1].latestInboundAfterTriggerText).toBeNull();
     expect(leads[1].optedOut).toBe(true);
   });
 });
