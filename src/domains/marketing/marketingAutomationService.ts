@@ -6,6 +6,7 @@ import { eq, desc, and } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import {
   catchUpInboundAutoReply,
+  getJourneyFollowUpHistory,
   getJourneyTriggeredLeads,
   sendJourneyBulkFollowUp,
   type InboundAutoReplyConfig,
@@ -132,6 +133,18 @@ export async function executeJourneyBulkFollowUp(params: {
       skippedExpired: 0,
       skippedOptedOut: 0,
       failedCount: 0,
+    };
+  }
+}
+
+export async function fetchJourneyFollowUpHistory(automationId: string) {
+  try {
+    return await getJourneyFollowUpHistory(automationId);
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || "Failed to load follow-up history",
+      batches: [],
     };
   }
 }

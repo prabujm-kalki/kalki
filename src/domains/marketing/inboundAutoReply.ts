@@ -6,7 +6,7 @@ import {
   vendors,
   whatsappCommunications,
 } from "@/db/schema";
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import {
   sendWhatsAppInteractiveButtons,
   sendWhatsAppMediaByReference,
@@ -325,6 +325,50 @@ export interface CustomFollowUpPreset {
   buttons?: string[];
 }
 
+export interface FollowUpBatchRecipientRecord {
+  phone: string;
+  name: string;
+  metaMessageId?: string;
+  sendError?: string;
+}
+
+export interface FollowUpBatchRecord {
+  id: string;
+  createdAt: string;
+  mode: "RESEND_JOURNEY" | "CUSTOM_FOLLOWUP" | "TEMPLATE";
+  previewText: string;
+  buttons?: string[];
+  recipients: FollowUpBatchRecipientRecord[];
+}
+
+export interface FollowUpBatchRecipientStatus {
+  phone: string;
+  name: string;
+  metaMessageId?: string;
+  deliveryStatus: "SENT" | "DELIVERED" | "READ" | "FAILED";
+  errorMessage?: string | null;
+  replied: boolean;
+  replyText?: string | null;
+  repliedAt?: string | null;
+}
+
+export interface FollowUpBatchHistoryItem {
+  id: string;
+  createdAt: string;
+  mode: "RESEND_JOURNEY" | "CUSTOM_FOLLOWUP" | "TEMPLATE";
+  previewText: string;
+  buttons: string[];
+  summary: {
+    total: number;
+    delivered: number;
+    read: number;
+    replied: number;
+    readNotReplied: number;
+    failed: number;
+  };
+  recipients: FollowUpBatchRecipientStatus[];
+}
+
 export interface JourneyLeadsResult {
   success: boolean;
   error?: string;
@@ -340,6 +384,7 @@ export interface JourneyLeadsResult {
     mediaCount: number;
     replyButtons: string[];
     customFollowUpPresets?: CustomFollowUpPreset[];
+    followUpBatchCount?: number;
   };
   summary: JourneyLeadsSummary;
   leads: JourneyTriggeredLead[];
@@ -633,6 +678,9 @@ export async function getJourneyTriggeredLeads(
       customFollowUpPresets: Array.isArray((rule.exclusionRules as any)?.customFollowUpPresets)
         ? ((rule.exclusionRules as any).customFollowUpPresets as CustomFollowUpPreset[])
         : [],
+      followUpBatchCount: Array.isArray((rule.exclusionRules as any)?.followUpBatches)
+        ? ((rule.exclusionRules as any).followUpBatches as any[]).length
+        : 0,
     },
     summary,
     leads,
@@ -829,6 +877,7 @@ export async function sendJourneyBulkFollowUp(params: {
   }
 
   const seenKeys = new Set<string>();
+  const batchRecipients: FollowUpBatchRecipientRecord[] = [];
   let sentCount = 0;
   let skippedExpired = 0;
   let skippedOptedOut = 0;
@@ -849,6 +898,8 @@ export async function sendJourneyBulkFollowUp(params: {
     }
 
     const leadName = recipientNames[key] || recipientNames[rawPhone] || "";
+    let primaryMessageId: string | undefined;
+    let sendError: string | undefined;
 
     try {
       if (mode === "RESEND_JOURNEY") {
@@ -858,7 +909,10 @@ export async function sendJourneyBulkFollowUp(params: {
           config,
         });
         if (delivered > 0) sentCount++;
-        else failedCount++;
+        else {
+          failedCount++;
+          sendError = "Auto-reply delivery failed";
+        }
       } else if (mode === "TEMPLATE") {
         const resolvedParams = (templateParams || []).map((p) =>
           personalizeLeadText(String(p ?? ""), leadName)
@@ -871,10 +925,16 @@ export async function sendJourneyBulkFollowUp(params: {
           templateLanguage,
           templateHeaderMedia
         );
-        if (tplRes.success) sentCount++;
-        else failedCount++;
+        if (tplRes.success) {
+          sentCount++;
+          primaryMessageId = tplRes.messageId;
+        } else {
+          failedCount++;
+          sendError = tplRes.error || "Template delivery failed";
+        }
       } else {
         let anyDelivered = false;
+        let lastErr: string | undefined;
         const personalizedBody = trimmedCustom
           ? personalizeLeadText(trimmedCustom, leadName)
           : "";
@@ -889,7 +949,12 @@ export async function sendJourneyBulkFollowUp(params: {
             filename: item.filename,
             organizationId: rule.organizationId,
           });
-          if (mediaRes.success) anyDelivered = true;
+          if (mediaRes.success) {
+            anyDelivered = true;
+            if (!primaryMessageId && mediaRes.messageId) primaryMessageId = mediaRes.messageId;
+          } else if (mediaRes.error) {
+            lastErr = mediaRes.error;
+          }
         }
 
         if (includeJourneyMedia && Array.isArray(config.mediaItems)) {
@@ -904,7 +969,12 @@ export async function sendJourneyBulkFollowUp(params: {
               filename: item.filename,
               organizationId: rule.organizationId,
             });
-            if (mediaRes.success) anyDelivered = true;
+            if (mediaRes.success) {
+              anyDelivered = true;
+              if (!primaryMessageId && mediaRes.messageId) primaryMessageId = mediaRes.messageId;
+            } else if (mediaRes.error) {
+              lastErr = mediaRes.error;
+            }
           }
         }
 
@@ -915,28 +985,92 @@ export async function sendJourneyBulkFollowUp(params: {
             buttons: cleanButtons,
             organizationId: rule.organizationId,
           });
-          if (btnRes.success) anyDelivered = true;
+          if (btnRes.success) {
+            anyDelivered = true;
+            if (btnRes.messageId) primaryMessageId = btnRes.messageId;
+          } else if (btnRes.error) {
+            lastErr = btnRes.error;
+          }
         } else if (personalizedBody) {
           const textRes = await sendWhatsAppTextMessage(
             rawPhone,
             personalizedBody,
             rule.organizationId
           );
-          if (textRes.success) anyDelivered = true;
+          if (textRes.success) {
+            anyDelivered = true;
+            if (textRes.messageId) primaryMessageId = textRes.messageId;
+          } else if (textRes.error) {
+            lastErr = textRes.error;
+          }
         }
 
         if (anyDelivered) sentCount++;
-        else failedCount++;
+        else {
+          failedCount++;
+          sendError = lastErr || "Message delivery failed";
+        }
       }
+
+      batchRecipients.push({
+        phone: rawPhone,
+        name: leadName || rawPhone,
+        ...(primaryMessageId ? { metaMessageId: primaryMessageId } : {}),
+        ...(sendError ? { sendError } : {}),
+      });
 
       // Gentle pacing to respect Meta Cloud API throughput limits
       await new Promise((resolve) => setTimeout(resolve, 100));
-    } catch {
+    } catch (err: any) {
       failedCount++;
+      batchRecipients.push({
+        phone: rawPhone,
+        name: leadName || rawPhone,
+        sendError: err?.message || "Unexpected send error",
+      });
     }
   }
 
-  if (sentCount > 0 && mode === "RESEND_JOURNEY") {
+  if (batchRecipients.length > 0) {
+    const existingBatches: FollowUpBatchRecord[] = Array.isArray(rulesObj.followUpBatches)
+      ? rulesObj.followUpBatches
+      : [];
+    const previewText =
+      mode === "TEMPLATE"
+        ? `Template: ${(templateName || "").trim()}`
+        : mode === "RESEND_JOURNEY"
+        ? `Resent: ${rule.name}`
+        : trimmedCustom
+        ? trimmedCustom.slice(0, 180)
+        : "Media / Poster Follow-Up";
+
+    const newBatch: FollowUpBatchRecord = {
+      id: `batch_${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      mode,
+      previewText,
+      buttons: mode === "CUSTOM_FOLLOWUP" ? cleanButtons : [],
+      recipients: batchRecipients,
+    };
+
+    const updatedBatches = [newBatch, ...existingBatches].slice(0, 50);
+    await db
+      .update(marketingAutomations)
+      .set({
+        exclusionRules: {
+          ...rulesObj,
+          followUpBatches: updatedBatches,
+        },
+        ...(sentCount > 0 && mode === "RESEND_JOURNEY"
+          ? {
+              executionCount: sql`${marketingAutomations.executionCount} + ${sentCount}`,
+              lastTriggeredAt: new Date(),
+            }
+          : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(marketingAutomations.id, rule.id));
+  } else if (sentCount > 0 && mode === "RESEND_JOURNEY") {
     await db
       .update(marketingAutomations)
       .set({
@@ -954,4 +1088,173 @@ export async function sendJourneyBulkFollowUp(params: {
     skippedOptedOut,
     failedCount,
   };
+}
+
+/**
+ * Fetches sent bulk follow-up batches for an automation journey, enriched with live
+ * Meta webhook delivery statuses (SENT, DELIVERED, READ, FAILED) and customer replies.
+ */
+export async function getJourneyFollowUpHistory(automationId: string): Promise<{
+  success: boolean;
+  error?: string;
+  batches: FollowUpBatchHistoryItem[];
+}> {
+  const [rule] = await db
+    .select()
+    .from(marketingAutomations)
+    .where(eq(marketingAutomations.id, automationId))
+    .limit(1);
+
+  if (!rule) {
+    return { success: false, error: "Automation journey not found.", batches: [] };
+  }
+
+  const rulesObj: any = rule.exclusionRules || {};
+  const rawBatches: FollowUpBatchRecord[] = Array.isArray(rulesObj.followUpBatches)
+    ? rulesObj.followUpBatches
+    : [];
+
+  if (rawBatches.length === 0) {
+    return { success: true, batches: [] };
+  }
+
+  const allMetaIds: string[] = [];
+  let oldestBatchMs = Date.now();
+  for (const b of rawBatches) {
+    const t = new Date(b.createdAt).getTime();
+    if (!Number.isNaN(t) && t < oldestBatchMs) oldestBatchMs = t;
+    for (const r of b.recipients || []) {
+      if (r.metaMessageId) allMetaIds.push(r.metaMessageId);
+    }
+  }
+
+  // 1. Live delivery status lookup by metaMessageId
+  const statusByMetaId = new Map<string, { status: string; errorMsg: string | null }>();
+  if (allMetaIds.length > 0) {
+    const commRows = await db
+      .select({
+        metaMessageId: whatsappCommunications.metaMessageId,
+        status: whatsappCommunications.status,
+        metadata: whatsappCommunications.metadata,
+      })
+      .from(whatsappCommunications)
+      .where(
+        and(
+          eq(whatsappCommunications.organizationId, rule.organizationId),
+          inArray(whatsappCommunications.metaMessageId, allMetaIds)
+        )
+      );
+
+    for (const c of commRows) {
+      if (!c.metaMessageId) continue;
+      const errObj = (c.metadata as any)?.delivery_error;
+      const errMsg =
+        errObj?.error_data?.details || errObj?.message || errObj?.title || null;
+      statusByMetaId.set(c.metaMessageId, {
+        status: String(c.status || "SENT").toUpperCase(),
+        errorMsg: errMsg,
+      });
+    }
+  }
+
+  // 2. Customer inbound replies since the oldest batch
+  const inboundRows = await db
+    .select({
+      senderNumber: whatsappCommunications.senderNumber,
+      content: whatsappCommunications.content,
+      createdAt: whatsappCommunications.createdAt,
+    })
+    .from(whatsappCommunications)
+    .where(
+      and(
+        eq(whatsappCommunications.organizationId, rule.organizationId),
+        eq(whatsappCommunications.direction, "INBOUND"),
+        gte(whatsappCommunications.createdAt, new Date(oldestBatchMs))
+      )
+    )
+    .orderBy(desc(whatsappCommunications.createdAt));
+
+  const inboundByPhoneKey = new Map<
+    string,
+    Array<{ ts: number; iso: string; text: string }>
+  >();
+  for (const row of inboundRows) {
+    const key = normalizePhoneKey(row.senderNumber);
+    if (!key) continue;
+    const d = new Date(row.createdAt);
+    const ts = d.getTime();
+    if (Number.isNaN(ts)) continue;
+    const arr = inboundByPhoneKey.get(key) || [];
+    arr.push({ ts, iso: d.toISOString(), text: row.content || "[Media]" });
+    inboundByPhoneKey.set(key, arr);
+  }
+
+  const enriched: FollowUpBatchHistoryItem[] = rawBatches.map((batch) => {
+    const batchTs = new Date(batch.createdAt).getTime();
+    let delivered = 0;
+    let read = 0;
+    let replied = 0;
+    let readNotReplied = 0;
+    let failed = 0;
+
+    const recipients: FollowUpBatchRecipientStatus[] = (batch.recipients || []).map((rec) => {
+      const commInfo = rec.metaMessageId ? statusByMetaId.get(rec.metaMessageId) : undefined;
+      let deliveryStatus: "SENT" | "DELIVERED" | "READ" | "FAILED" = "SENT";
+      let errorMessage: string | null = rec.sendError || null;
+
+      if (rec.sendError) {
+        deliveryStatus = "FAILED";
+      } else if (commInfo) {
+        if (commInfo.status === "READ") deliveryStatus = "READ";
+        else if (commInfo.status === "DELIVERED") deliveryStatus = "DELIVERED";
+        else if (commInfo.status === "FAILED") {
+          deliveryStatus = "FAILED";
+          errorMessage = commInfo.errorMsg || "Delivery failed";
+        }
+      }
+
+      const key = normalizePhoneKey(rec.phone);
+      const inboundList = key ? inboundByPhoneKey.get(key) || [] : [];
+      // Earliest inbound reply after this batch was sent
+      const repliesAfter = inboundList.filter((m) => m.ts > batchTs);
+      const latestReply = repliesAfter.length > 0 ? repliesAfter[0] : null;
+      const didReply = Boolean(latestReply);
+
+      if (deliveryStatus === "FAILED") failed++;
+      if (deliveryStatus === "DELIVERED" || deliveryStatus === "READ") delivered++;
+      if (deliveryStatus === "READ") read++;
+      if (didReply) replied++;
+      if (deliveryStatus === "READ" && !didReply) readNotReplied++;
+
+      return {
+        phone: rec.phone,
+        name: rec.name,
+        metaMessageId: rec.metaMessageId,
+        deliveryStatus,
+        errorMessage,
+        replied: didReply,
+        replyText: latestReply?.text || null,
+        repliedAt: latestReply?.iso || null,
+      };
+    });
+
+    return {
+      id: batch.id,
+      createdAt: batch.createdAt,
+      mode: batch.mode,
+      previewText: batch.previewText,
+      buttons: batch.buttons || [],
+      summary: {
+        total: recipients.length,
+        delivered,
+        read,
+        replied,
+        readNotReplied,
+        failed,
+      },
+      recipients,
+    };
+  });
+
+  return { success: true, batches: enriched };
 }

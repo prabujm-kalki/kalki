@@ -20,18 +20,24 @@ import {
   ImagePlus,
   LayoutTemplate,
   Trash2,
+  History,
+  Check,
+  CheckCheck,
 } from "lucide-react";
 import {
   fetchJourneyTriggeredLeads,
+  fetchJourneyFollowUpHistory,
   executeJourneyBulkFollowUp,
   saveJourneyCustomPreset,
   deleteJourneyCustomPreset,
 } from "@/domains/marketing/marketingAutomationService";
 import type {
   CustomFollowUpPreset,
+  FollowUpBatchHistoryItem,
   JourneyLeadsResult,
   JourneyTriggeredLead,
 } from "@/domains/marketing/inboundAutoReply";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 
 interface JourneyLeadsModalProps {
   automationId: string;
@@ -122,6 +128,10 @@ export default function JourneyLeadsModal({
 }: JourneyLeadsModalProps) {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<JourneyLeadsResult | null>(null);
+  const [modalTab, setModalTab] = useState<"LEADS" | "HISTORY">("LEADS");
+  const [historyBatches, setHistoryBatches] = useState<FollowUpBatchHistoryItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [selectedBatchId, setSelectedBatchId] = useState<string>("");
   const [filter, setFilter] = useState<LeadFilter>("ALL");
   const [search, setSearch] = useState("");
   const [selectedPhones, setSelectedPhones] = useState<Set<string>>(new Set());
@@ -163,6 +173,10 @@ export default function JourneyLeadsModal({
   const [quickReplyError, setQuickReplyError] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
+  // Close the chat history drawer first on Escape, then close the modal itself
+  useEscapeKey(() => setActiveChatLead(null), Boolean(activeChatLead));
+  useEscapeKey(onClose, !activeChatLead);
+
   const loadLeads = async () => {
     setLoading(true);
     const res = await fetchJourneyTriggeredLeads(automationId, 180);
@@ -171,9 +185,27 @@ export default function JourneyLeadsModal({
     setLoading(false);
   };
 
+  const loadHistory = async () => {
+    setHistoryLoading(true);
+    const res = await fetchJourneyFollowUpHistory(automationId);
+    if (res.success) {
+      setHistoryBatches(res.batches);
+      if (res.batches.length > 0 && !res.batches.some((b) => b.id === selectedBatchId)) {
+        setSelectedBatchId(res.batches[0].id);
+      }
+    }
+    setHistoryLoading(false);
+  };
+
   useEffect(() => {
     loadLeads();
   }, [automationId]);
+
+  useEffect(() => {
+    if (modalTab === "HISTORY") {
+      void loadHistory();
+    }
+  }, [modalTab, automationId]);
 
   useEffect(() => {
     const orgId = data?.automation?.organizationId;
@@ -611,8 +643,11 @@ export default function JourneyLeadsModal({
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <button
               type="button"
-              onClick={loadLeads}
-              disabled={loading}
+              onClick={() => {
+                void loadLeads();
+                if (modalTab === "HISTORY") void loadHistory();
+              }}
+              disabled={loading || historyLoading}
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -650,9 +685,71 @@ export default function JourneyLeadsModal({
           </div>
         </div>
 
+        {/* Top Modal Tabs: Leads & Send vs Sent History & Tracking */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.5rem",
+            padding: "0.5rem 1.4rem",
+            borderBottom: "1px solid #e2e8f0",
+            backgroundColor: "#ffffff",
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setModalTab("LEADS")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.4rem",
+              padding: "0.38rem 0.8rem",
+              borderRadius: "0.4rem",
+              border: `1.5px solid ${modalTab === "LEADS" ? "#16a34a" : "#e2e8f0"}`,
+              backgroundColor: modalTab === "LEADS" ? "#f0fdf4" : "#f8fafc",
+              color: modalTab === "LEADS" ? "#15803d" : "#475569",
+              fontSize: "0.78rem",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            <Users size={14} />
+            <span>Leads & Send</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalTab("HISTORY")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.4rem",
+              padding: "0.38rem 0.8rem",
+              borderRadius: "0.4rem",
+              border: `1.5px solid ${modalTab === "HISTORY" ? "#0284c7" : "#e2e8f0"}`,
+              backgroundColor: modalTab === "HISTORY" ? "#f0f9ff" : "#f8fafc",
+              color: modalTab === "HISTORY" ? "#0369a1" : "#475569",
+              fontSize: "0.78rem",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            <History size={14} />
+            <span>
+              Sent History & Tracking
+              {((automation as any)?.followUpBatchCount || historyBatches.length) > 0
+                ? ` (${Math.max(
+                    (automation as any)?.followUpBatchCount || 0,
+                    historyBatches.length
+                  )})`
+                : ""}
+            </span>
+          </button>
+        </div>
+
         {/* Main Split Body */}
         <div style={{ display: "flex", flex: 1, minHeight: 0, overflow: "hidden" }}>
-          {/* Left Pane: Leads Filter, List & Bulk Actions */}
+          {/* Left Pane: Leads Filter, List & Bulk Actions OR Sent History */}
+          {modalTab === "LEADS" ? (
           <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
         {/* Summary Filter Cards */}
         <div
@@ -1736,6 +1833,265 @@ export default function JourneyLeadsModal({
           )}
         </div>
           </div>
+          ) : (
+            /* Sent History & Delivery Tracking View */
+            <div
+              style={{
+                flex: 1,
+                minWidth: 0,
+                display: "flex",
+                flexDirection: "column",
+                overflow: "hidden",
+                backgroundColor: "#f8fafc",
+              }}
+            >
+              {historyLoading ? (
+                <div style={{ padding: "3rem", textAlign: "center", color: "#64748b", fontSize: "0.85rem" }}>
+                  Loading sent history and live Meta delivery statuses...
+                </div>
+              ) : historyBatches.length === 0 ? (
+                <div style={{ padding: "3rem", textAlign: "center", color: "#64748b", fontSize: "0.85rem" }}>
+                  No bulk follow-ups or custom messages have been sent from this journey yet.
+                </div>
+              ) : (
+                <div style={{ display: "flex", flex: 1, minHeight: 0, overflow: "hidden" }}>
+                  {/* Batch List Sidebar */}
+                  <div
+                    style={{
+                      width: "330px",
+                      flexShrink: 0,
+                      borderRight: "1px solid #e2e8f0",
+                      overflowY: "auto",
+                      backgroundColor: "#ffffff",
+                      padding: "0.75rem",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "0.55rem",
+                    }}
+                  >
+                    {historyBatches.map((b) => {
+                      const active = b.id === selectedBatchId;
+                      const modeLabel =
+                        b.mode === "CUSTOM_FOLLOWUP"
+                          ? "Custom Message"
+                          : b.mode === "TEMPLATE"
+                          ? "Template"
+                          : "Resend Auto-Reply";
+                      const modeColor =
+                        b.mode === "CUSTOM_FOLLOWUP"
+                          ? "#0369a1"
+                          : b.mode === "TEMPLATE"
+                          ? "#6d28d9"
+                          : "#15803d";
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => setSelectedBatchId(b.id)}
+                          style={{
+                            textAlign: "left",
+                            padding: "0.65rem 0.75rem",
+                            borderRadius: "0.5rem",
+                            border: `1.5px solid ${active ? "#0284c7" : "#e2e8f0"}`,
+                            backgroundColor: active ? "#f0f9ff" : "#ffffff",
+                            cursor: "pointer",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "0.35rem",
+                          }}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.4rem" }}>
+                            <span style={{ fontSize: "0.7rem", fontWeight: 700, color: modeColor }}>
+                              {modeLabel}
+                            </span>
+                            <span style={{ fontSize: "0.68rem", color: "#64748b" }}>
+                              {formatDateTime(b.createdAt)}
+                            </span>
+                          </div>
+                          <div
+                            style={{
+                              fontSize: "0.77rem",
+                              color: "#0f172a",
+                              fontWeight: 600,
+                              display: "-webkit-box",
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: "vertical",
+                              overflow: "hidden",
+                            }}
+                          >
+                            {b.previewText}
+                          </div>
+                          <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap", fontSize: "0.69rem", fontWeight: 700 }}>
+                            <span style={{ color: "#334155" }}>Sent: {b.summary.total}</span>
+                            <span style={{ color: "#15803d" }}>• Deliv: {b.summary.delivered}</span>
+                            <span style={{ color: "#0284c7" }}>• Read: {b.summary.read}</span>
+                            <span style={{ color: "#7c3aed" }}>• Replied: {b.summary.replied}</span>
+                            {b.summary.failed > 0 && (
+                              <span style={{ color: "#dc2626" }}>• Failed: {b.summary.failed}</span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Selected Batch Detail Table */}
+                  {(() => {
+                    const batch = historyBatches.find((b) => b.id === selectedBatchId) || historyBatches[0];
+                    if (!batch) return null;
+                    const readNotRepliedPhones = batch.recipients
+                      .filter((r) => r.deliveryStatus === "READ" && !r.replied)
+                      .map((r) => r.phone);
+                    const failedPhones = batch.recipients
+                      .filter((r) => r.deliveryStatus === "FAILED")
+                      .map((r) => r.phone);
+
+                    return (
+                      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+                        {/* Batch Funnel Summary + Follow-Up Actions */}
+                        <div
+                          style={{
+                            padding: "0.85rem 1.1rem",
+                            borderBottom: "1px solid #e2e8f0",
+                            backgroundColor: "#ffffff",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            flexWrap: "wrap",
+                            gap: "0.75rem",
+                          }}
+                        >
+                          <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", fontSize: "0.78rem", fontWeight: 700 }}>
+                            <span style={{ color: "#0f172a" }}>Total: {batch.summary.total}</span>
+                            <span style={{ color: "#15803d" }}>Delivered: {batch.summary.delivered}</span>
+                            <span style={{ color: "#0284c7" }}>Read: {batch.summary.read}</span>
+                            <span style={{ color: "#7c3aed" }}>Replied: {batch.summary.replied}</span>
+                            <span style={{ color: "#b45309" }}>Read, No Reply: {batch.summary.readNotReplied}</span>
+                            {batch.summary.failed > 0 && (
+                              <span style={{ color: "#dc2626" }}>Failed: {batch.summary.failed}</span>
+                            )}
+                          </div>
+                          <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
+                            {readNotRepliedPhones.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedPhones(new Set(readNotRepliedPhones));
+                                  setModalTab("LEADS");
+                                  setActionMode("CUSTOM_FOLLOWUP");
+                                }}
+                                style={{
+                                  padding: "0.35rem 0.7rem",
+                                  borderRadius: "0.4rem",
+                                  border: "1px solid #bae6fd",
+                                  backgroundColor: "#f0f9ff",
+                                  color: "#0369a1",
+                                  fontSize: "0.74rem",
+                                  fontWeight: 700,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                Follow up Read, No Reply ({readNotRepliedPhones.length})
+                              </button>
+                            )}
+                            {failedPhones.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedPhones(new Set(failedPhones));
+                                  setModalTab("LEADS");
+                                }}
+                                style={{
+                                  padding: "0.35rem 0.7rem",
+                                  borderRadius: "0.4rem",
+                                  border: "1px solid #fecaca",
+                                  backgroundColor: "#fef2f2",
+                                  color: "#b91c1c",
+                                  fontSize: "0.74rem",
+                                  fontWeight: 700,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                Select Failed ({failedPhones.length})
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Recipients Table */}
+                        <div style={{ flex: 1, overflowY: "auto", padding: "0.75rem 1.1rem" }}>
+                          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem" }}>
+                            <thead>
+                              <tr style={{ borderBottom: "1px solid #cbd5e1", color: "#64748b", textAlign: "left" }}>
+                                <th style={{ padding: "0.45rem 0.5rem" }}>Customer</th>
+                                <th style={{ padding: "0.45rem 0.5rem" }}>Delivery Status</th>
+                                <th style={{ padding: "0.45rem 0.5rem" }}>Customer Reply</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {batch.recipients.map((rec, idx) => (
+                                <tr
+                                  key={`${rec.phone}-${idx}`}
+                                  style={{ borderBottom: "1px solid #e2e8f0", backgroundColor: "#ffffff" }}
+                                >
+                                  <td style={{ padding: "0.55rem 0.5rem" }}>
+                                    <div style={{ fontWeight: 700, color: "#0f172a" }}>{rec.name}</div>
+                                    <div style={{ fontSize: "0.71rem", color: "#64748b" }}>{rec.phone}</div>
+                                  </td>
+                                  <td style={{ padding: "0.55rem 0.5rem" }}>
+                                    {rec.deliveryStatus === "READ" ? (
+                                      <span style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", color: "#0284c7", fontWeight: 700 }}>
+                                        <CheckCheck size={14} /> Read
+                                      </span>
+                                    ) : rec.deliveryStatus === "DELIVERED" ? (
+                                      <span style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", color: "#15803d", fontWeight: 700 }}>
+                                        <CheckCheck size={14} /> Delivered
+                                      </span>
+                                    ) : rec.deliveryStatus === "FAILED" ? (
+                                      <div>
+                                        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", color: "#dc2626", fontWeight: 700 }}>
+                                          <AlertCircle size={14} /> Failed
+                                        </span>
+                                        {rec.errorMessage && (
+                                          <div style={{ fontSize: "0.69rem", color: "#b91c1c", marginTop: "0.1rem" }}>
+                                            {rec.errorMessage}
+                                          </div>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <span style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", color: "#64748b", fontWeight: 600 }}>
+                                        <Check size={14} /> Sent
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td style={{ padding: "0.55rem 0.5rem" }}>
+                                    {rec.replied ? (
+                                      <div>
+                                        <div style={{ color: "#0f172a", fontWeight: 600 }}>
+                                          {rec.replyText}
+                                        </div>
+                                        {rec.repliedAt && (
+                                          <div style={{ fontSize: "0.69rem", color: "#64748b" }}>
+                                            {formatDateTime(rec.repliedAt)}
+                                          </div>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <span style={{ color: "#94a3b8" }}>No reply yet</span>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Right Pane: Conversation History Drawer */}
           {activeChatLead && (
@@ -1916,9 +2272,32 @@ export default function JourneyLeadsModal({
                             color: "#64748b",
                             marginTop: "0.25rem",
                             textAlign: isOutbound ? "right" : "left",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: isOutbound ? "flex-end" : "flex-start",
+                            gap: "0.25rem",
                           }}
                         >
-                          {isOutbound ? "You" : activeChatLead.displayName} • {formatDateTime(msg.createdAt)}
+                          <span>
+                            {isOutbound ? "You" : activeChatLead.displayName} • {formatDateTime(msg.createdAt)}
+                          </span>
+                          {isOutbound && msg.status && (
+                            <span
+                              style={{
+                                fontWeight: 700,
+                                color:
+                                  msg.status.toUpperCase() === "READ"
+                                    ? "#0284c7"
+                                    : msg.status.toUpperCase() === "DELIVERED"
+                                    ? "#15803d"
+                                    : msg.status.toUpperCase() === "FAILED"
+                                    ? "#dc2626"
+                                    : "#64748b",
+                              }}
+                            >
+                              • {msg.status.toUpperCase()}
+                            </span>
+                          )}
                         </div>
                       </div>
                     );
