@@ -765,148 +765,161 @@ export default function MarketingCampaignsPage() {
         </div>
       </div>
 
-      {/* 2. Global ROI Header (3-Column Executive KPI Cards) */}
+      {/* 2. Global ROI Header (Compact Kalki BUI Horizontal KPI Strip) */}
       <div className="marketing-kpi-grid">
         {/* KPI 1: Total Marketing Spend */}
         <div className="marketing-kpi-card">
-          <div className="marketing-kpi-card-header">
-            <span className="marketing-kpi-title">Total Marketing Spend</span>
-            <div className="marketing-kpi-icon-wrap marketing-kpi-icon-spend">
-              <DollarSign size={18} />
-            </div>
+          <div className="marketing-kpi-icon-wrap marketing-kpi-icon-spend">
+            <DollarSign size={17} />
           </div>
-          <div className="marketing-kpi-value">{formatCurrency(totalMarketingSpend)}</div>
-          <div className="marketing-kpi-meta">
-            <span>Aggregated Meta WhatsApp API template fees</span>
+          <div className="marketing-kpi-card-body">
+            <span className="marketing-kpi-title">Total Marketing Spend</span>
+            <div className="marketing-kpi-value-row">
+              <span className="marketing-kpi-value">{formatCurrency(totalMarketingSpend)}</span>
+            </div>
+            <div className="marketing-kpi-meta" title="Aggregated Meta WhatsApp API template fees">
+              <span>Meta WhatsApp API fees</span>
+            </div>
           </div>
         </div>
 
         {/* KPI 2: Total Attributed Revenue */}
         <div className="marketing-kpi-card">
-          <div className="marketing-kpi-card-header">
-            <span className="marketing-kpi-title">Total Attributed Revenue</span>
-            <div className="marketing-kpi-icon-wrap marketing-kpi-icon-revenue">
-              <TrendingUp size={18} />
-            </div>
+          <div className="marketing-kpi-icon-wrap marketing-kpi-icon-revenue">
+            <TrendingUp size={17} />
           </div>
-          <div className="marketing-kpi-value">{formatCurrency(totalAttributedRevenue)}</div>
-          <div className="marketing-kpi-meta">
-            <span style={{ color: "#16a34a", fontWeight: 600 }}>Closed-Loop POS Sales</span>
-            <span>across 72h / 7d / 30d</span>
+          <div className="marketing-kpi-card-body">
+            <span className="marketing-kpi-title">Total Attributed Revenue</span>
+            <div className="marketing-kpi-value-row">
+              <span className="marketing-kpi-value">{formatCurrency(totalAttributedRevenue)}</span>
+            </div>
+            <div className="marketing-kpi-meta">
+              <span style={{ color: "#16a34a", fontWeight: 600 }}>Closed-Loop POS</span>
+              <span>· 72h / 7d / 30d</span>
+            </div>
           </div>
         </div>
 
         {/* KPI 3: Blended ROI % */}
         <div className="marketing-kpi-card">
-          <div className="marketing-kpi-card-header">
+          <div className="marketing-kpi-icon-wrap marketing-kpi-icon-roi">
+            <ArrowUpRight size={17} />
+          </div>
+          <div className="marketing-kpi-card-body">
             <span className="marketing-kpi-title">Blended Marketing ROI</span>
-            <div className="marketing-kpi-icon-wrap marketing-kpi-icon-roi">
-              <ArrowUpRight size={18} />
+            <div className="marketing-kpi-value-row">
+              <span
+                className="marketing-kpi-value"
+                style={{ color: Number(blendedRoi) >= 0 ? "#7c3aed" : "#ef4444" }}
+              >
+                {Number(blendedRoi) > 0 ? `+${blendedRoi}%` : `${blendedRoi}%`}
+              </span>
             </div>
-          </div>
-          <div className="marketing-kpi-value" style={{ color: Number(blendedRoi) >= 0 ? "#7c3aed" : "#ef4444" }}>
-            {Number(blendedRoi) > 0 ? `+${blendedRoi}%` : `${blendedRoi}%`}
-          </div>
-          <div className="marketing-kpi-meta">
-            <span>Net return on WhatsApp broadcast investments</span>
+            <div className="marketing-kpi-meta">
+              <span>Net return on WhatsApp broadcasts</span>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* 2B. Meta Account Tier, Quality & Prepaid Wallet Tracker */}
+      {/* 2B. Meta Account Tier, Quality & Prepaid Wallet Tracker (Compact Strip) */}
       {waStatus && (
         <div
           className="card"
           style={{
-            marginBottom: "1.25rem",
-            padding: "0.95rem 1.15rem",
+            marginBottom: "0.75rem",
+            padding: "0.55rem 0.95rem",
+            borderRadius: "0.6rem",
             display: "flex",
             flexWrap: "wrap",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: "1rem",
+            gap: "0.75rem",
             border: waStatus.wallet?.hasPaymentError131042
               ? "1px solid #fca5a5"
               : "1px solid #e2e8f0",
             background: waStatus.wallet?.hasPaymentError131042 ? "#fef2f2" : "#ffffff",
           }}
         >
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "1.5rem" }}>
-            <div>
-              <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>
-                Meta Daily Messaging Limit
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.2rem" }}>
-                <span style={{ fontSize: "1.05rem", fontWeight: 800, color: "#0f172a" }}>
-                  {waStatus.metaStatus?.connected
-                    ? waStatus.metaStatus.messagingLimitLabel || "Connected"
-                    : "Not Connected"}
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "1.1rem" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", flexWrap: "wrap" }}>
+              <span style={{ fontSize: "0.7rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+                Meta Limit:
+              </span>
+              <span style={{ fontSize: "0.88rem", fontWeight: 800, color: "#0f172a" }}>
+                {waStatus.metaStatus?.connected
+                  ? waStatus.metaStatus.messagingLimitLabel || "Connected"
+                  : "Not Connected"}
+              </span>
+              {waStatus.metaStatus?.qualityRating && (
+                <span
+                  style={{
+                    fontSize: "0.68rem",
+                    fontWeight: 700,
+                    padding: "0.1rem 0.42rem",
+                    borderRadius: "999px",
+                    background:
+                      waStatus.metaStatus.qualityRating === "GREEN"
+                        ? "#dcfce7"
+                        : waStatus.metaStatus.qualityRating === "YELLOW"
+                        ? "#fef3c7"
+                        : "#fee2e2",
+                    color:
+                      waStatus.metaStatus.qualityRating === "GREEN"
+                        ? "#15803d"
+                        : waStatus.metaStatus.qualityRating === "YELLOW"
+                        ? "#b45309"
+                        : "#b91c1c",
+                  }}
+                >
+                  Quality: {waStatus.metaStatus.qualityRating}
                 </span>
-                {waStatus.metaStatus?.qualityRating && (
-                  <span
-                    style={{
-                      fontSize: "0.7rem",
-                      fontWeight: 700,
-                      padding: "0.12rem 0.45rem",
-                      borderRadius: "999px",
-                      background:
-                        waStatus.metaStatus.qualityRating === "GREEN"
-                          ? "#dcfce7"
-                          : waStatus.metaStatus.qualityRating === "YELLOW"
-                          ? "#fef3c7"
-                          : "#fee2e2",
-                      color:
-                        waStatus.metaStatus.qualityRating === "GREEN"
-                          ? "#15803d"
-                          : waStatus.metaStatus.qualityRating === "YELLOW"
-                          ? "#b45309"
-                          : "#b91c1c",
-                    }}
-                  >
-                    Quality: {waStatus.metaStatus.qualityRating}
-                  </span>
-                )}
-              </div>
+              )}
               {waStatus.metaStatus?.displayPhoneNumber && (
-                <div style={{ fontSize: "0.74rem", color: "#64748b", marginTop: "0.15rem" }}>
-                  {waStatus.metaStatus.verifiedName ? `${waStatus.metaStatus.verifiedName} · ` : ""}
+                <span style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                  · {waStatus.metaStatus.verifiedName ? `${waStatus.metaStatus.verifiedName} · ` : ""}
                   {waStatus.metaStatus.displayPhoneNumber}
-                </div>
+                </span>
               )}
             </div>
 
-            <div style={{ borderLeft: "1px solid #e2e8f0", paddingLeft: "1.25rem" }}>
-              <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>
-                Est. Meta Prepaid Wallet
-              </div>
-              <div style={{ display: "flex", alignItems: "baseline", gap: "0.5rem", marginTop: "0.2rem" }}>
-                <span style={{ fontSize: "1.05rem", fontWeight: 800, color: "#0f172a" }}>
-                  {waStatus.wallet?.estimatedRemaining !== null &&
-                  waStatus.wallet?.estimatedRemaining !== undefined
-                    ? formatCurrency(waStatus.wallet.estimatedRemaining)
-                    : "Not set"}
+            <div
+              style={{
+                borderLeft: "1px solid #e2e8f0",
+                paddingLeft: "1rem",
+                display: "flex",
+                alignItems: "center",
+                gap: "0.5rem",
+                flexWrap: "wrap",
+              }}
+              title="Auto-deducts est. ₹0.86/msg after you enter your Meta top-up"
+            >
+              <span style={{ fontSize: "0.7rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+                Est. Wallet:
+              </span>
+              <span style={{ fontSize: "0.88rem", fontWeight: 800, color: "#0f172a" }}>
+                {waStatus.wallet?.estimatedRemaining !== null &&
+                waStatus.wallet?.estimatedRemaining !== undefined
+                  ? formatCurrency(waStatus.wallet.estimatedRemaining)
+                  : "Not set"}
+              </span>
+              {waStatus.wallet?.baselineAmount !== null && waStatus.wallet?.baselineAmount !== undefined && (
+                <span style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                  (Spent {formatCurrency(waStatus.wallet.spendSinceBaseline)} · ~₹0.86/msg)
                 </span>
-                {waStatus.wallet?.baselineAmount !== null && waStatus.wallet?.baselineAmount !== undefined && (
-                  <span style={{ fontSize: "0.74rem", color: "#64748b" }}>
-                    (Spent {formatCurrency(waStatus.wallet.spendSinceBaseline)} since update)
-                  </span>
-                )}
-              </div>
-              <div style={{ fontSize: "0.72rem", color: "#64748b", marginTop: "0.15rem" }}>
-                Auto-deducts est. ₹0.86/msg after you enter your Meta top-up
-              </div>
+              )}
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
             {waStatus.wallet?.hasPaymentError131042 && (
               <span
                 style={{
-                  fontSize: "0.76rem",
+                  fontSize: "0.72rem",
                   fontWeight: 700,
                   color: "#b91c1c",
                   background: "#fee2e2",
-                  padding: "0.35rem 0.65rem",
+                  padding: "0.28rem 0.55rem",
                   borderRadius: "6px",
                 }}
               >
@@ -921,8 +934,8 @@ export default function MarketingCampaignsPage() {
                 setWalletModalOpen((v) => !v);
               }}
               style={{
-                padding: "0.45rem 0.85rem",
-                fontSize: "0.8rem",
+                padding: "0.35rem 0.7rem",
+                fontSize: "0.76rem",
                 fontWeight: 600,
                 background: "#f8fafc",
                 color: "#0f172a",
@@ -938,8 +951,8 @@ export default function MarketingCampaignsPage() {
               target="_blank"
               rel="noopener noreferrer"
               style={{
-                padding: "0.45rem 0.85rem",
-                fontSize: "0.8rem",
+                padding: "0.35rem 0.7rem",
+                fontSize: "0.76rem",
                 fontWeight: 600,
                 background: "#16a34a",
                 color: "#ffffff",
@@ -956,12 +969,12 @@ export default function MarketingCampaignsPage() {
               onSubmit={handleSaveWallet}
               style={{
                 width: "100%",
-                paddingTop: "0.75rem",
+                paddingTop: "0.6rem",
                 borderTop: "1px solid #e2e8f0",
                 display: "flex",
                 flexWrap: "wrap",
                 alignItems: "center",
-                gap: "0.6rem",
+                gap: "0.55rem",
               }}
             >
               <select
@@ -988,12 +1001,12 @@ export default function MarketingCampaignsPage() {
                 type="submit"
                 disabled={savingWallet}
                 style={{
-                  padding: "0.48rem 0.95rem",
+                  padding: "0.45rem 0.9rem",
                   background: "#0f172a",
                   color: "#ffffff",
                   border: "none",
                   borderRadius: "6px",
-                  fontSize: "0.8rem",
+                  fontSize: "0.78rem",
                   fontWeight: 600,
                   cursor: savingWallet ? "not-allowed" : "pointer",
                 }}
@@ -1004,19 +1017,19 @@ export default function MarketingCampaignsPage() {
                 type="button"
                 onClick={() => setWalletModalOpen(false)}
                 style={{
-                  padding: "0.48rem 0.75rem",
+                  padding: "0.45rem 0.7rem",
                   background: "transparent",
                   color: "#64748b",
                   border: "1px solid #cbd5e1",
                   borderRadius: "6px",
-                  fontSize: "0.8rem",
+                  fontSize: "0.78rem",
                   cursor: "pointer",
                 }}
               >
                 Cancel
               </button>
               {walletError && (
-                <span style={{ fontSize: "0.78rem", color: "#dc2626", fontWeight: 600 }}>
+                <span style={{ fontSize: "0.76rem", color: "#dc2626", fontWeight: 600 }}>
                   {walletError}
                 </span>
               )}
@@ -1029,96 +1042,96 @@ export default function MarketingCampaignsPage() {
       <div className="marketing-ledger-card">
         <div className="marketing-ledger-header">
           <h2 className="marketing-ledger-title">
-            <Megaphone size={18} color="#16a34a" />
+            <Megaphone size={16} color="#16a34a" />
             Campaign Attribution Ledger ({sortedCampaigns.length})
           </h2>
-        </div>
 
-        {/* Industry-Standard Best Practice Filter & Search Toolbar */}
-        <div className="marketing-filter-bar">
-          <div className="marketing-filter-group">
-            {/* Search by Campaign Name / Template */}
-            <div className="marketing-search-input-wrap">
-              <Search size={15} className="marketing-search-icon" />
-              <input
-                type="text"
-                value={searchQuery}
+          {/* Unified Search & Filter Toolbar */}
+          <div className="marketing-filter-bar">
+            <div className="marketing-filter-group">
+              {/* Search by Campaign Name / Template */}
+              <div className="marketing-search-input-wrap">
+                <Search size={14} className="marketing-search-icon" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  placeholder="Search by name, template..."
+                  className="marketing-search-input"
+                />
+              </div>
+
+              {/* Date / Time Filter */}
+              <select
+                value={dateFilter}
                 onChange={(e) => {
-                  setSearchQuery(e.target.value);
+                  setDateFilter(e.target.value);
                   setCurrentPage(1);
                 }}
-                placeholder="Search by name, template..."
-                className="marketing-search-input"
-              />
+                className="marketing-filter-select"
+                title="Filter by date range"
+              >
+                <option value="ALL">All Time</option>
+                <option value="TODAY">Today</option>
+                <option value="LAST_7D">Last 7 Days</option>
+                <option value="LAST_30D">Last 30 Days</option>
+              </select>
+
+              {/* Status / Result Filter */}
+              <select
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="marketing-filter-select"
+                title="Filter by campaign status"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="COMPLETED">Completed</option>
+                <option value="RUNNING">Running</option>
+                <option value="DRAFT">Draft</option>
+              </select>
+
+              {/* Sort Filter (Amount, ROI, Date) */}
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as any)}
+                className="marketing-filter-select"
+                title="Sort campaigns"
+              >
+                <option value="NEWEST">Sort: Newest First</option>
+                <option value="OLDEST">Sort: Oldest First</option>
+                <option value="REVENUE">Sort: Highest Revenue (₹)</option>
+                <option value="COST">Sort: Highest Cost (₹)</option>
+                <option value="ROI">Sort: Highest ROI (%)</option>
+              </select>
             </div>
 
-            {/* Date / Time Filter */}
-            <select
-              value={dateFilter}
-              onChange={(e) => {
-                setDateFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="marketing-filter-select"
-              title="Filter by date range"
-            >
-              <option value="ALL">All Time</option>
-              <option value="TODAY">Today</option>
-              <option value="LAST_7D">Last 7 Days</option>
-              <option value="LAST_30D">Last 30 Days</option>
-            </select>
-
-            {/* Status / Result Filter */}
-            <select
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="marketing-filter-select"
-              title="Filter by campaign status"
-            >
-              <option value="ALL">All Statuses</option>
-              <option value="COMPLETED">Completed</option>
-              <option value="RUNNING">Running</option>
-              <option value="DRAFT">Draft</option>
-            </select>
-
-            {/* Sort Filter (Amount, ROI, Date) */}
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
-              className="marketing-filter-select"
-              title="Sort campaigns"
-            >
-              <option value="NEWEST">Sort: Newest First</option>
-              <option value="OLDEST">Sort: Oldest First</option>
-              <option value="REVENUE">Sort: Highest Revenue (₹)</option>
-              <option value="COST">Sort: Highest Cost (₹)</option>
-              <option value="ROI">Sort: Highest ROI (%)</option>
-            </select>
+            {(searchQuery || statusFilter !== "ALL" || dateFilter !== "ALL") && (
+              <button
+                onClick={() => {
+                  setSearchQuery("");
+                  setStatusFilter("ALL");
+                  setDateFilter("ALL");
+                  setCurrentPage(1);
+                }}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "#64748b",
+                  fontSize: "0.76rem",
+                  cursor: "pointer",
+                  textDecoration: "underline",
+                }}
+              >
+                Clear
+              </button>
+            )}
           </div>
-
-          {(searchQuery || statusFilter !== "ALL" || dateFilter !== "ALL") && (
-            <button
-              onClick={() => {
-                setSearchQuery("");
-                setStatusFilter("ALL");
-                setDateFilter("ALL");
-                setCurrentPage(1);
-              }}
-              style={{
-                background: "none",
-                border: "none",
-                color: "#64748b",
-                fontSize: "0.8rem",
-                cursor: "pointer",
-                textDecoration: "underline",
-              }}
-            >
-              Clear filters
-            </button>
-          )}
         </div>
 
         {sortedCampaigns.length === 0 ? (
