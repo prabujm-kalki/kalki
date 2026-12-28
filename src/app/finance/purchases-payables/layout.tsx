@@ -7,9 +7,9 @@ export default function PurchasesLayout({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-col h-full">
+    <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, width: "100%" }}>
       <PurchasesSubNav />
-      <div className="flex-1 overflow-auto">
+      <div style={{ flex: 1, minWidth: 0, overflow: "auto", paddingTop: "0.75rem" }}>
         {children}
       </div>
     </div>

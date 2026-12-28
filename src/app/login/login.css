@@ -2,62 +2,114 @@
 
 .kalki-login-wrapper {
   display: flex;
-  height: 100vh;
-  width: 100vw;
-  overflow: hidden;
+  flex-direction: column;
+  min-height: 100vh;
+  width: 100%;
+  overflow-x: hidden;
   font-family: 'Inter', system-ui, sans-serif;
-  background-image: url('/login-bg.jpg');
-  background-size: cover;
-  background-position: center;
+  background-color: #141210;
   position: relative;
 }
 
-/* On desktop, left side is dark gradient overlay, right side is solid white */
+.kalki-login-main {
+  flex: 1;
+  display: flex;
+  width: 100%;
+  min-height: 0;
+}
+
+/* On desktop, left side has configurable hero photo + dark gradient scrim */
 .kalki-login-left {
   flex: 1;
   position: relative;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 4rem;
+  padding: 3.5rem 4rem;
   color: white;
-  background: linear-gradient(to right, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0.3) 100%);
+  overflow: hidden;
+  background-color: #161412;
+}
+
+.kalki-hero-bg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  z-index: 0;
+}
+
+.kalki-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to right,
+    rgba(10, 9, 8, 0.86) 0%,
+    rgba(10, 9, 8, 0.56) 55%,
+    rgba(10, 9, 8, 0.25) 100%
+  );
+  z-index: 1;
+}
+
+.kalki-login-left-content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+  gap: 2.5rem;
 }
 
 .kalki-login-right {
   width: 500px;
-  background: #fdfaf6; /* slightly warm premium white */
+  flex-shrink: 0;
+  background: #fdfaf6; /* warm ivory-cream */
   display: flex;
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  padding: 3rem;
-  box-shadow: -10px 0 30px rgba(0,0,0,0.2);
+  padding: 2.5rem 3rem;
+  box-shadow: -10px 0 30px rgba(0, 0, 0, 0.22);
   z-index: 10;
+  box-sizing: border-box;
 }
 
-/* Mobile logic */
+.kalki-login-right-inner {
+  width: 100%;
+  max-width: 380px;
+  padding: 1.5rem 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* Mobile & tablet layout */
 @media (max-width: 900px) {
-  .kalki-login-wrapper {
+  .kalki-login-main {
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    padding: 1rem;
-    background: linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.7)), url('/login-bg.jpg');
-    background-size: cover;
-    background-position: center;
+    padding: 1.5rem 1rem;
+    position: relative;
   }
-  
+
   .kalki-login-left {
-    display: none; /* Hide left text on mobile to focus on login card */
+    display: none;
   }
 
   .kalki-login-right {
     width: 100%;
-    max-width: 400px;
+    max-width: 430px;
     border-radius: 16px;
-    padding: 2rem;
-    box-shadow: 0 20px 40px rgba(0,0,0,0.3);
+    padding: 2rem 1.5rem;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35);
+  }
+
+  .kalki-login-right-inner {
+    padding: 0.5rem 0;
   }
 }
 
@@ -65,98 +117,111 @@
 .kalki-brand-logo {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 2rem;
+  gap: 14px;
 }
 
 .kalki-brand-text h1 {
-  font-size: 2.5rem;
+  font-size: 2rem;
   letter-spacing: 4px;
   margin: 0;
-  font-weight: 300;
+  font-weight: 400;
   text-transform: uppercase;
   color: #1a1a1a;
+  line-height: 1.1;
 }
+
 .kalki-login-left .kalki-brand-text h1 {
-  color: white;
+  color: #ffffff;
+  font-size: 1.85rem;
 }
 
 .kalki-brand-sub {
-  font-size: 0.7rem;
-  letter-spacing: 3px;
+  font-size: 0.68rem;
+  letter-spacing: 2.8px;
   text-transform: uppercase;
-  margin-top: 4px;
-  color: #a4814d; /* gold color */
+  margin-top: 5px;
+  color: #a4814d;
+  font-weight: 600;
+}
+
+.kalki-login-left .kalki-brand-sub {
+  color: #d4af37;
 }
 
 .kalki-hero-text {
-  max-width: 500px;
-}
-.kalki-hero-text h2 {
-  font-size: 3.5rem;
-  line-height: 1.1;
-  font-family: 'Times New Roman', Times, serif; /* Using standard serif fallback for playfair */
-  font-weight: 600;
-  margin-bottom: 1.5rem;
-}
-.kalki-hero-text .highlight {
-  color: #d4af37; /* Gold highlight */
-}
-.kalki-hero-text p {
-  font-size: 1.2rem;
-  line-height: 1.5;
-  color: #e2e8f0;
+  max-width: 540px;
+  margin-top: auto;
+  margin-bottom: auto;
+  padding: 2rem 0;
 }
 
-/* Bottom icons left side */
-.kalki-stats-grid {
-  display: flex;
-  gap: 2rem;
-  margin-top: 4rem;
+.kalki-hero-text h2 {
+  font-size: clamp(2.5rem, 3.8vw, 3.65rem);
+  line-height: 1.1;
+  font-family: 'Georgia', 'Times New Roman', Times, serif;
+  font-weight: 600;
+  margin: 0 0 1.5rem 0;
+  color: #ffffff;
+  letter-spacing: -0.01em;
 }
-.kalki-stat-item {
+
+.kalki-hero-text p {
+  font-size: 1.08rem;
+  line-height: 1.6;
+  color: rgba(248, 244, 236, 0.9);
+  margin: 0;
+  max-width: 480px;
+}
+
+/* Login Form Styles */
+.kalki-login-header-stack {
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 12px;
-}
-.kalki-stat-item svg {
-  color: #d4af37;
-}
-.kalki-stat-item span {
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  font-weight: 600;
+  gap: 10px;
+  margin-bottom: 1.75rem;
 }
 
-/* Login Form Styles */
 .kalki-login-form {
   width: 100%;
-  max-width: 360px;
-  margin-top: 2rem;
+  margin-top: 1.25rem;
 }
 
 .kalki-login-title {
   text-align: center;
-  margin-bottom: 2rem;
+  margin-bottom: 0.5rem;
 }
+
 .kalki-login-title h2 {
-  font-size: 2rem;
-  font-family: 'Times New Roman', Times, serif;
-  margin: 0 0 8px 0;
+  font-size: 1.85rem;
+  font-family: 'Georgia', 'Times New Roman', Times, serif;
+  margin: 0 0 6px 0;
   color: #1a1a1a;
 }
+
 .kalki-login-title p {
   margin: 0;
   font-size: 0.9rem;
   color: #4b5563;
 }
 
+.kalki-login-error {
+  width: 100%;
+  color: #b91c1c;
+  font-size: 0.85rem;
+  margin-top: 0.75rem;
+  text-align: center;
+  background: #fee2e2;
+  border: 1px solid #fecaca;
+  padding: 10px 12px;
+  border-radius: 8px;
+  box-sizing: border-box;
+}
+
 .kalki-login-input-group {
   position: relative;
-  margin-bottom: 1rem;
+  margin-bottom: 0.95rem;
 }
 
 .kalki-login-input-icon {
@@ -165,33 +230,40 @@
   top: 50%;
   transform: translateY(-50%);
   color: #6b7280;
+  pointer-events: none;
 }
 
 .kalki-login-input-eye {
   position: absolute;
-  right: 14px;
+  right: 12px;
   top: 50%;
   transform: translateY(-50%);
   color: #6b7280;
   background: none;
   border: none;
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
 }
 
 .kalki-login-input {
   width: 100%;
-  padding: 12px 42px 12px 42px;
+  padding: 12px 42px;
   border: 1px solid #d1d5db;
   border-radius: 8px;
   font-size: 0.95rem;
-  background: white;
-  transition: border-color 0.2s;
+  color: #111827;
+  background: #ffffff;
+  transition: border-color 0.2s, box-shadow 0.2s;
   box-sizing: border-box;
 }
 
 .kalki-login-input:focus {
   outline: none;
   border-color: #a4814d;
+  box-shadow: 0 0 0 3px rgba(164, 129, 77, 0.14);
 }
 
 .kalki-login-options {
@@ -199,8 +271,9 @@
   justify-content: space-between;
   align-items: center;
   font-size: 0.85rem;
-  margin-bottom: 1.5rem;
+  margin-bottom: 1.35rem;
 }
+
 .kalki-login-options label {
   display: flex;
   align-items: center;
@@ -208,19 +281,22 @@
   color: #4b5563;
   cursor: pointer;
 }
+
 .kalki-login-options a {
-  color: #a4814d;
+  color: #836336;
   text-decoration: none;
+  font-weight: 500;
 }
+
 .kalki-login-options a:hover {
   text-decoration: underline;
 }
 
 .kalki-login-btn {
   width: 100%;
-  padding: 14px;
+  padding: 13px 16px;
   background: linear-gradient(135deg, #a4814d, #836336);
-  color: white;
+  color: #ffffff;
   border: none;
   border-radius: 8px;
   font-size: 1rem;
@@ -230,97 +306,110 @@
   justify-content: center;
   align-items: center;
   gap: 8px;
-  transition: opacity 0.2s;
+  transition: opacity 0.2s, transform 0.1s;
 }
+
 .kalki-login-btn:hover {
-  opacity: 0.9;
+  opacity: 0.93;
 }
+
+.kalki-login-btn:active {
+  transform: translateY(1px);
+}
+
 .kalki-login-btn:disabled {
   opacity: 0.7;
   cursor: not-allowed;
 }
 
-/* Footer of the login card */
+/* Module Badges Footer inside Right Panel */
 .kalki-login-footer {
-  margin-top: 3rem;
+  margin-top: 2.25rem;
   text-align: center;
   width: 100%;
 }
+
 .kalki-login-footer-divider {
   display: flex;
   align-items: center;
   text-align: center;
-  color: #9ca3af;
+  color: #6b7280;
   font-size: 0.65rem;
   letter-spacing: 2px;
   text-transform: uppercase;
-  margin-bottom: 1.5rem;
+  font-weight: 600;
+  margin-bottom: 1.35rem;
 }
+
 .kalki-login-footer-divider::before,
 .kalki-login-footer-divider::after {
   content: '';
   flex: 1;
   border-bottom: 1px solid #e5e7eb;
 }
+
 .kalki-login-footer-divider::before {
-  margin-right: .5em;
+  margin-right: 0.75em;
 }
+
 .kalki-login-footer-divider::after {
-  margin-left: .5em;
+  margin-left: 0.75em;
 }
 
 .kalki-footer-icons {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 2rem;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
 }
+
 .kalki-footer-icon-item {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   color: #a4814d;
 }
+
 .kalki-footer-icon-item span {
-  font-size: 0.55rem;
+  font-size: 0.58rem;
   color: #4b5563;
   text-transform: uppercase;
   font-weight: 600;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.4px;
+  line-height: 1.25;
 }
 
-.kalki-initiative {
-  font-size: 0.65rem;
-  color: #4b5563;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  margin-bottom: 8px;
-}
-.kalki-motto {
-  font-size: 0.8rem;
-  color: #1a1a1a;
-  font-family: 'Times New Roman', Times, serif;
-  font-style: italic;
-}
-
+/* Bottom Charcoal Footer Bar (in-flow, never overlaps) */
 .kalki-bottom-bar {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background: rgba(26, 26, 26, 0.9);
-  padding: 12px 24px;
+  width: 100%;
+  background: #181615;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 12px 28px;
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 18px;
   font-size: 0.75rem;
   color: #9ca3af;
+  box-sizing: border-box;
   z-index: 20;
 }
+
+.kalki-bottom-bar-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
 .kalki-bottom-bar a {
   color: #9ca3af;
   text-decoration: none;
-  margin-left: 16px;
+  transition: color 0.15s;
 }
+
 .kalki-bottom-bar a:hover {
-  color: white;
+  color: #ffffff;
 }

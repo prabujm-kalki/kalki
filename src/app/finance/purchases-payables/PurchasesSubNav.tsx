@@ -23,7 +23,18 @@ export function PurchasesSubNav() {
   }
 
   return (
-    <div style={{ padding: "0.75rem 1.5rem", borderBottom: "1px solid var(--kalki-border)", backgroundColor: "var(--kalki-bg-primary)", display: "flex", gap: "1.5rem" }}>
+    <div
+      style={{
+        padding: "0.5rem 1rem",
+        borderBottom: "1px solid var(--kalki-border)",
+        backgroundColor: "var(--kalki-bg-primary)",
+        display: "flex",
+        gap: "1.25rem",
+        overflowX: "auto",
+        minWidth: 0,
+        WebkitOverflowScrolling: "touch",
+      }}
+    >
       {links.map((link) => {
         const isActive = pathname === link.href || pathname.startsWith(link.href + "/");
         return (
@@ -36,8 +47,10 @@ export function PurchasesSubNav() {
               fontWeight: isActive ? 600 : 500,
               color: isActive ? "var(--kalki-primary)" : "var(--kalki-text-secondary)",
               borderBottom: isActive ? "2px solid var(--kalki-primary)" : "2px solid transparent",
-              paddingBottom: "0.5rem",
-              transition: "all 0.2s"
+              paddingBottom: "0.4rem",
+              whiteSpace: "nowrap",
+              flexShrink: 0,
+              transition: "all 0.2s",
             }}
           >
             {link.label}

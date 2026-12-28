@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import "./globals.css";
 import { GlobalAlert } from "@/components/GlobalAlert";
+import { BRANDING_CONFIG } from "@/lib/branding";
 
 export const metadata = {
-  title: "Kalki BOS",
-  description: "Kalki Business Operating System",
+  title: BRANDING_CONFIG.pageTitle,
+  description: BRANDING_CONFIG.pageDescription,
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

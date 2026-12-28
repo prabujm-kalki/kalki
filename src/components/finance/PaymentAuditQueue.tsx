@@ -168,16 +168,16 @@ export function PaymentAuditQueue({ initialPos }: { initialPos: any[] }) {
     <div>
       {/* Audit Modal */}
       {auditingPo && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div style={{ backgroundColor: 'white', width: '90%', maxWidth: '800px', maxHeight: '90%', borderRadius: '0.5rem', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-            <div style={{ padding: '1rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc' }}>
-              <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 'bold' }}>Payment Audit - PO #{auditingPo.poNumber || auditingPo.id.split('-')[0].toUpperCase() + '-' + auditingPo.id.substring(1, 5)}</h2>
-              <button onClick={() => setAuditingPo(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem' }}>
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0.5rem' }}>
+          <div style={{ backgroundColor: 'white', width: '100%', maxWidth: '800px', maxHeight: '92vh', borderRadius: '0.5rem', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <div style={{ padding: '0.875rem 1rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc', gap: '0.5rem' }}>
+              <h2 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 'bold', minWidth: 0, wordBreak: 'break-word' }}>Payment Audit - PO #{auditingPo.poNumber || auditingPo.id.split('-')[0].toUpperCase() + '-' + auditingPo.id.substring(1, 5)}</h2>
+              <button onClick={() => setAuditingPo(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', flexShrink: 0 }}>
                 <X size={20} />
               </button>
             </div>
             
-            <div style={{ flex: 1, overflowY: 'auto', padding: '1.5rem' }}>
+            <div style={{ flex: 1, overflowY: 'auto', padding: '1rem' }}>
               {loadingLines ? (
                 <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>Loading line details...</div>
               ) : (
@@ -203,7 +203,8 @@ export function PaymentAuditQueue({ initialPos }: { initialPos: any[] }) {
                     )}
                   </div>
 
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem', marginBottom: '1.5rem' }}>
+                  <div style={{ overflowX: 'auto', marginBottom: '1.5rem', WebkitOverflowScrolling: 'touch' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem', minWidth: '480px' }}>
                     <thead>
                       <tr style={{ borderBottom: '1px solid #e2e8f0', textAlign: 'left', backgroundColor: '#f8fafc' }}>
                         <th style={{ padding: '0.5rem' }}>Item</th>
@@ -316,9 +317,10 @@ export function PaymentAuditQueue({ initialPos }: { initialPos: any[] }) {
                       </tr>
                     </tfoot>
                   </table>
+                  </div>
 
-                  <div style={{ backgroundColor: '#f8fafc', padding: '1.5rem', borderRadius: '0.5rem', border: '1px solid #e2e8f0' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                  <div style={{ backgroundColor: '#f8fafc', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #e2e8f0' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
                       <h3 style={{ fontSize: '1rem', fontWeight: 'bold', margin: 0 }}>Payment Verification</h3>
                       {auditingPo.processOwnerAttachments && auditingPo.processOwnerAttachments.length > 0 && (
                         <a 
@@ -332,7 +334,7 @@ export function PaymentAuditQueue({ initialPos }: { initialPos: any[] }) {
                       )}
                     </div>
                     
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1.5rem' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
                       <div>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '0.5rem' }}>
                           <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: '600' }}>
