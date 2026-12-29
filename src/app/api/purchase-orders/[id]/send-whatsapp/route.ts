@@ -231,10 +231,16 @@ export async function POST(
       unitOfMeasure: l.purchaseUnit || l.unit || "",
     }));
 
+    const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
+    const forwardedProto =
+      req.headers.get("x-forwarded-proto") ||
+      req.nextUrl.protocol.replace(":", "") ||
+      "https";
+    const requestOrigin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : req.nextUrl.origin;
     const appOrigin = (
-      process.env.NEXT_PUBLIC_APP_URL ||
+      process.env.APP_URL ||
       process.env.BETTER_AUTH_URL ||
-      req.nextUrl.origin ||
+      requestOrigin ||
       ""
     ).replace(/\/$/, "");
     const publicUrl = po.publicToken && appOrigin ? `${appOrigin}/public/po/${po.publicToken}` : undefined;
