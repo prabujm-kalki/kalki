@@ -3359,6 +3359,7 @@ export const journalEntries = pgTable("journal_entries", {
 }, (table) => [
   index("journal_entries_org_idx").on(table.organizationId),
   index("journal_entries_date_idx").on(table.entryDate),
+  index("journal_entries_org_status_date_idx").on(table.organizationId, table.status, table.entryDate),
   unique("journal_entries_org_number_unique").on(table.organizationId, table.entryNumber),
 ]);
 
@@ -3377,6 +3378,7 @@ export const journalLineItems = pgTable("journal_line_items", {
   index("journal_line_items_account_idx").on(table.accountId),
   index("journal_line_items_location_idx").on(table.locationId),
   index("journal_line_items_party_idx").on(table.partyId),
+  index("journal_line_items_entry_acc_loc_idx").on(table.journalEntryId, table.accountId, table.locationId),
 ]);
 
 // -----------------------------------------------------------------------------

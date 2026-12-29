@@ -51,6 +51,8 @@ export default async function FinanceInvoicesPage({
       invoiceDate: salesInvoices.invoiceDate,
       dueDate: salesInvoices.dueDate,
       totalAmount: salesInvoices.totalAmount,
+      advancePaid: salesInvoices.advancePaid,
+      storedBalanceDue: salesInvoices.balanceDue,
       status: salesInvoices.status,
       orderCategory: salesInvoices.orderCategory,
       paymentMode: salesInvoices.paymentMode,
@@ -123,9 +125,15 @@ export default async function FinanceInvoicesPage({
 
   const invoices = rawInvoices.map((inv) => {
     const total = Number(inv.totalAmount || 0);
-    const paid = Number(inv.paidAmount || 0);
+    const allocated = Number(inv.paidAmount || 0);
+    const advance = Number(inv.advancePaid || 0);
+    const effectivePaid = allocated > 0 ? allocated : advance;
     const credited = Number(inv.creditApplied || 0);
-    const balanceDue = Math.max(0, total - paid - credited);
+    const computedDue = Math.max(0, total - effectivePaid - credited);
+    const balanceDue = inv.storedBalanceDue != null
+      ? Math.max(0, Math.min(computedDue, Number(inv.storedBalanceDue)))
+      : computedDue;
+    const paid = Math.max(effectivePaid, total - balanceDue - credited);
     const lines = linesByInvoiceId.get(inv.id) || [];
 
     const isEventInvoice =

@@ -4,13 +4,14 @@ import React, { useState, useEffect } from "react";
 import { useSessionView } from "@/components/AppShell";
 import { processReceipt, fetchReceipts, fetchOpenInvoices, fetchInvoiceById } from "@/app/finance/receivables-actions";
 import { Plus, Search, FileText } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import SearchFilterBar from "@/components/sales/SearchFilterBar";
 import Pagination from "@/components/sales/Pagination";
 
 export function ReceiptsClient() {
   const { selected } = useSessionView();
   const searchParams = useSearchParams();
+  const router = useRouter();
   const [total, setTotal] = useState(0);
   const [showModal, setShowModal] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -174,8 +175,16 @@ export function ReceiptsClient() {
         </div>
         <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
           <SearchFilterBar showDateFilter={true} />
-          <button className="kalki-button kalki-button--primary" onClick={() => setShowModal(true)}>
-            <Plus size={16} /> Log Receipt
+          <button
+            className="kalki-button kalki-button--primary"
+            onClick={() => {
+              const query = selected
+                ? `?organizationId=${selected.organizationId}&locationId=${selected.locationId}`
+                : "";
+              router.push(`/finance/sales-receivables/customer-balances${query}`);
+            }}
+          >
+            <Plus size={16} /> Create Receipt
           </button>
         </div>
       </div>

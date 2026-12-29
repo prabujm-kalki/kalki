@@ -14,42 +14,72 @@ export async function getCustomerBalances(organizationId: string, searchQuery?: 
   }
   const whereClause = and(...baseWhere);
 
-  // We use Drizzle's sql template literal to calculate the balance dynamically
+  // Per-invoice remaining due expression (accounts for allocations, unallocated advancePaid, credit notes, and stored balanceDue)
+  const invoiceRemainingSql = sql`
+    CASE
+      WHEN ${salesInvoices.status} = 'CANCELLED' OR ${salesInvoices.paymentStatus} = 'PAID' THEN 0
+      ELSE GREATEST(
+        0,
+        LEAST(
+          CAST(${salesInvoices.totalAmount} AS NUMERIC)
+          - (
+            CASE
+              WHEN COALESCE((SELECT SUM(CAST(amount_applied AS NUMERIC)) FROM sales_receipt_allocations WHERE invoice_id = ${salesInvoices.id}), 0) > 0
+                THEN COALESCE((SELECT SUM(CAST(amount_applied AS NUMERIC)) FROM sales_receipt_allocations WHERE invoice_id = ${salesInvoices.id}), 0)
+              ELSE COALESCE(CAST(${salesInvoices.advancePaid} AS NUMERIC), 0)
+            END
+          )
+          - COALESCE((SELECT SUM(CAST(applied_amount AS NUMERIC)) FROM credit_note_applications WHERE applied_to_invoice_id = ${salesInvoices.id}), 0),
+          COALESCE(CAST(${salesInvoices.balanceDue} AS NUMERIC), CAST(${salesInvoices.totalAmount} AS NUMERIC))
+        )
+      )
+    END
+  `;
+
+  const outstandingSumSql = sql<number>`COALESCE(SUM(${invoiceRemainingSql}), 0)`;
+
+  const totalInvoicedSql = sql<number>`COALESCE(SUM(CASE WHEN ${salesInvoices.status} != 'CANCELLED' THEN CAST(${salesInvoices.totalAmount} AS NUMERIC) ELSE 0 END), 0)`;
+  const totalCreditNotesSql = sql<number>`
+    (SELECT COALESCE(SUM(CAST(applied_amount AS NUMERIC)), 0)
+     FROM credit_note_applications
+     JOIN credit_notes ON credit_note_applications.credit_note_id = credit_notes.id
+     WHERE credit_notes.customer_id = ${customers.id})
+  `;
+
+  // Only include customers with a positive outstanding balance (> 0.01)
   const query = await db
     .select({
       customerId: customers.id,
       customerName: customers.name,
       customerPhone: customers.phone,
-      totalInvoiced: sql<number>`COALESCE(SUM(${salesInvoices.totalAmount}), 0)`.as('totalInvoiced'),
-      totalReceipts: sql<number>`
-        (SELECT COALESCE(SUM(amount), 0) FROM ${salesReceipts} WHERE customer_id = ${customers.id})
-      `.as('totalReceipts'),
-      totalCreditNotes: sql<number>`
-        (SELECT COALESCE(SUM(CAST(applied_amount AS NUMERIC)), 0) 
-         FROM credit_note_applications 
-         JOIN credit_notes ON credit_note_applications.credit_note_id = credit_notes.id 
-         WHERE credit_notes.customer_id = ${customers.id})
-      `.as('totalCreditNotes'),
-      currentBalance: sql<number>`
-        COALESCE(SUM(${salesInvoices.totalAmount}), 0) - 
-        (SELECT COALESCE(SUM(amount), 0) FROM ${salesReceipts} WHERE customer_id = ${customers.id}) - 
-        (SELECT COALESCE(SUM(CAST(applied_amount AS NUMERIC)), 0) 
-         FROM credit_note_applications 
-         JOIN credit_notes ON credit_note_applications.credit_note_id = credit_notes.id 
-         WHERE credit_notes.customer_id = ${customers.id})
-      `.as('currentBalance')
+      totalInvoiced: totalInvoicedSql.as('totalInvoiced'),
+      totalReceipts: sql<number>`GREATEST(0, (${totalInvoicedSql}) - (${outstandingSumSql}) - (${totalCreditNotesSql}))`.as('totalReceipts'),
+      totalCreditNotes: totalCreditNotesSql.as('totalCreditNotes'),
+      currentBalance: outstandingSumSql.as('currentBalance'),
     })
     .from(customers)
-    .leftJoin(salesInvoices, eq(customers.id, salesInvoices.customerId))
+    .innerJoin(salesInvoices, eq(customers.id, salesInvoices.customerId))
     .where(whereClause)
     .groupBy(customers.id)
+    .having(sql`${outstandingSumSql} > 0.01`)
+    .orderBy(sql`${outstandingSumSql} DESC`)
     .limit(limit)
     .offset(offset);
 
-  const countResult = await db.select({ count: sql<number>`count(distinct ${customers.id})` })
+  const countSubquery = db
+    .select({
+      customerId: customers.id,
+    })
     .from(customers)
-    .leftJoin(salesInvoices, eq(customers.id, salesInvoices.customerId))
-    .where(whereClause);
+    .innerJoin(salesInvoices, eq(customers.id, salesInvoices.customerId))
+    .where(whereClause)
+    .groupBy(customers.id)
+    .having(sql`${outstandingSumSql} > 0.01`)
+    .as('outstanding_customers');
+
+  const countResult = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(countSubquery);
   const total = Number(countResult[0]?.count || 0);
 
   return { data: query, total };
@@ -67,17 +97,34 @@ export async function getAgeingReport(organizationId: string, searchQuery?: stri
   }
   const whereClause = and(...baseWhere);
 
-  // Ageing buckets based on remaining amount (Total - Allocated Receipts)
+  // Ageing buckets based on remaining amount (Total - Allocated Receipts / Advance / Credit Notes)
   // Note: In PostgreSQL, (CURRENT_DATE - timestamp) yields an `interval`, so we cast dueDate to date: CURRENT_DATE - (due_date::date)
   const daysPastDue = sql`COALESCE(CURRENT_DATE - CAST(${salesInvoices.dueDate} AS DATE), 0)`;
+  const ageingRemaining = sql`
+    GREATEST(
+      0,
+      LEAST(
+        CAST(${salesInvoices.totalAmount} AS NUMERIC)
+        - (
+          CASE
+            WHEN COALESCE((SELECT SUM(CAST(amount_applied AS NUMERIC)) FROM sales_receipt_allocations WHERE invoice_id = ${salesInvoices.id}), 0) > 0
+              THEN COALESCE((SELECT SUM(CAST(amount_applied AS NUMERIC)) FROM sales_receipt_allocations WHERE invoice_id = ${salesInvoices.id}), 0)
+            ELSE COALESCE(CAST(${salesInvoices.advancePaid} AS NUMERIC), 0)
+          END
+        )
+        - COALESCE((SELECT SUM(CAST(applied_amount AS NUMERIC)) FROM credit_note_applications WHERE applied_to_invoice_id = ${salesInvoices.id}), 0),
+        COALESCE(CAST(${salesInvoices.balanceDue} AS NUMERIC), CAST(${salesInvoices.totalAmount} AS NUMERIC))
+      )
+    )
+  `;
   const query = await db
     .select({
       customerId: customers.id,
       customerName: customers.name,
-      current: sql<number>`SUM(CASE WHEN ${daysPastDue} <= 30 THEN (${salesInvoices.totalAmount} - COALESCE((SELECT SUM(CAST(amount_applied AS NUMERIC)) FROM sales_receipt_allocations WHERE invoice_id = ${salesInvoices.id}), 0)) ELSE 0 END)`,
-      days31to60: sql<number>`SUM(CASE WHEN ${daysPastDue} > 30 AND ${daysPastDue} <= 60 THEN (${salesInvoices.totalAmount} - COALESCE((SELECT SUM(CAST(amount_applied AS NUMERIC)) FROM sales_receipt_allocations WHERE invoice_id = ${salesInvoices.id}), 0)) ELSE 0 END)`,
-      days61to90: sql<number>`SUM(CASE WHEN ${daysPastDue} > 60 AND ${daysPastDue} <= 90 THEN (${salesInvoices.totalAmount} - COALESCE((SELECT SUM(CAST(amount_applied AS NUMERIC)) FROM sales_receipt_allocations WHERE invoice_id = ${salesInvoices.id}), 0)) ELSE 0 END)`,
-      over90: sql<number>`SUM(CASE WHEN ${daysPastDue} > 90 THEN (${salesInvoices.totalAmount} - COALESCE((SELECT SUM(CAST(amount_applied AS NUMERIC)) FROM sales_receipt_allocations WHERE invoice_id = ${salesInvoices.id}), 0)) ELSE 0 END)`
+      current: sql<number>`SUM(CASE WHEN ${daysPastDue} <= 30 THEN ${ageingRemaining} ELSE 0 END)`,
+      days31to60: sql<number>`SUM(CASE WHEN ${daysPastDue} > 30 AND ${daysPastDue} <= 60 THEN ${ageingRemaining} ELSE 0 END)`,
+      days61to90: sql<number>`SUM(CASE WHEN ${daysPastDue} > 60 AND ${daysPastDue} <= 90 THEN ${ageingRemaining} ELSE 0 END)`,
+      over90: sql<number>`SUM(CASE WHEN ${daysPastDue} > 90 THEN ${ageingRemaining} ELSE 0 END)`
     })
     .from(customers)
     .innerJoin(salesInvoices, eq(customers.id, salesInvoices.customerId))
@@ -225,34 +272,43 @@ export async function createReceipt(input: {
       }
     ]);
 
-    // 5. Update Invoice Status
+    // 5. Update Invoice Status & Balance Due
     if (input.allocations && input.allocations.length > 0) {
       for (const alloc of input.allocations) {
-        // Get total invoice amount
-        const [inv] = await tx.select({ 
-          totalAmount: salesInvoices.totalAmount 
+        const [inv] = await tx.select({
+          totalAmount: salesInvoices.totalAmount,
+          advancePaid: salesInvoices.advancePaid,
+          balanceDue: salesInvoices.balanceDue,
         }).from(salesInvoices).where(eq(salesInvoices.id, alloc.invoiceId));
-        
+
         if (inv) {
-          const [sumRes] = await tx.select({ 
-            totalAllocated: sql<number>`COALESCE(SUM(CAST(amount_applied AS NUMERIC)), 0)` 
+          const [sumRes] = await tx.select({
+            totalAllocated: sql<number>`COALESCE(SUM(CAST(amount_applied AS NUMERIC)), 0)`
           }).from(salesReceiptAllocations).where(eq(salesReceiptAllocations.invoiceId, alloc.invoiceId));
-          
+
           const [cnRes] = await tx.select({
             totalCreditApplied: sql<number>`COALESCE(SUM(CAST(applied_amount AS NUMERIC)), 0)`
           }).from(creditNoteApplications).where(eq(creditNoteApplications.appliedToInvoiceId, alloc.invoiceId));
 
-          const totalPaidOrCredited = Number(sumRes?.totalAllocated || 0) + Number(cnRes?.totalCreditApplied || 0);
           const totalInvAmount = Number(inv.totalAmount || 0);
+          const totalAllocated = Number(sumRes?.totalAllocated || 0);
+          const totalCreditApplied = Number(cnRes?.totalCreditApplied || 0);
+          const computedRemaining = Math.max(0, totalInvAmount - totalAllocated - totalCreditApplied);
+          const storedRemaining = inv.balanceDue != null
+            ? Math.max(0, Number(inv.balanceDue) - Number(alloc.amountApplied || 0))
+            : totalInvAmount;
+          const newBalanceDue = Math.min(computedRemaining, storedRemaining);
 
-          if (totalPaidOrCredited >= totalInvAmount) {
-            await tx.update(salesInvoices).set({ 
+          if (newBalanceDue <= 0.01) {
+            await tx.update(salesInvoices).set({
               status: 'PAID',
-              paymentStatus: 'PAID'
+              paymentStatus: 'PAID',
+              balanceDue: '0.00',
             }).where(eq(salesInvoices.id, alloc.invoiceId));
-          } else if (totalPaidOrCredited > 0) {
-            await tx.update(salesInvoices).set({ 
-              paymentStatus: 'PARTIAL'
+          } else {
+            await tx.update(salesInvoices).set({
+              paymentStatus: (totalAllocated > 0 || Number(inv.advancePaid || 0) > 0) ? 'PARTIAL' : 'PENDING',
+              balanceDue: newBalanceDue.toFixed(2),
             }).where(eq(salesInvoices.id, alloc.invoiceId));
           }
         }
@@ -499,6 +555,8 @@ export async function getInvoiceById(invoiceId: string) {
       invoiceDate: salesInvoices.invoiceDate,
       dueDate: salesInvoices.dueDate,
       totalAmount: salesInvoices.totalAmount,
+      advancePaid: salesInvoices.advancePaid,
+      storedBalanceDue: salesInvoices.balanceDue,
       status: salesInvoices.status,
       paymentStatus: salesInvoices.paymentStatus,
       customerId: salesInvoices.customerId,
@@ -514,14 +572,19 @@ export async function getInvoiceById(invoiceId: string) {
   if (!inv) return null;
 
   const total = Number(inv.totalAmount || 0);
-  const paid = Number(inv.paidAmount || 0);
+  const allocated = Number(inv.paidAmount || 0);
+  const advance = Number(inv.advancePaid || 0);
+  const effectivePaid = allocated > 0 ? allocated : advance;
   const credited = Number(inv.creditApplied || 0);
-  const balanceDue = Math.max(0, total - paid - credited);
+  const computedDue = Math.max(0, total - effectivePaid - credited);
+  const balanceDue = inv.storedBalanceDue != null
+    ? Math.max(0, Math.min(computedDue, Number(inv.storedBalanceDue)))
+    : computedDue;
 
   return {
     ...inv,
     totalAmount: total,
-    paidAmount: paid,
+    paidAmount: Math.max(effectivePaid, total - balanceDue - credited),
     creditApplied: credited,
     balanceDue
   };
@@ -533,7 +596,23 @@ export async function getOpenInvoicesForCustomer(customerId: string) {
       id: salesInvoices.id,
       invoiceNumber: salesInvoices.invoiceNumber,
       invoiceDate: salesInvoices.invoiceDate,
-      totalAmount: sql<number>`(${salesInvoices.totalAmount} - COALESCE((SELECT SUM(CAST(amount_applied AS NUMERIC)) FROM sales_receipt_allocations WHERE invoice_id = ${salesInvoices.id}), 0) - COALESCE((SELECT SUM(CAST(applied_amount AS NUMERIC)) FROM credit_note_applications WHERE applied_to_invoice_id = ${salesInvoices.id}), 0))`,
+      totalAmount: sql<number>`
+        GREATEST(
+          0,
+          LEAST(
+            CAST(${salesInvoices.totalAmount} AS NUMERIC)
+            - (
+              CASE
+                WHEN COALESCE((SELECT SUM(CAST(amount_applied AS NUMERIC)) FROM sales_receipt_allocations WHERE invoice_id = ${salesInvoices.id}), 0) > 0
+                  THEN COALESCE((SELECT SUM(CAST(amount_applied AS NUMERIC)) FROM sales_receipt_allocations WHERE invoice_id = ${salesInvoices.id}), 0)
+                ELSE COALESCE(CAST(${salesInvoices.advancePaid} AS NUMERIC), 0)
+              END
+            )
+            - COALESCE((SELECT SUM(CAST(applied_amount AS NUMERIC)) FROM credit_note_applications WHERE applied_to_invoice_id = ${salesInvoices.id}), 0),
+            COALESCE(CAST(${salesInvoices.balanceDue} AS NUMERIC), CAST(${salesInvoices.totalAmount} AS NUMERIC))
+          )
+        )
+      `,
       status: salesInvoices.status
     })
     .from(salesInvoices)

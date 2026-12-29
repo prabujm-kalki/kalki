@@ -181,6 +181,31 @@ export async function createB2BInvoice(data: any) {
     await db.insert(salesInvoiceLines).values(linesToInsert);
   }
 
+  // Record advance payment as a receipt & allocation so Finance Receivables stay in sync
+  if (advance > 0) {
+    try {
+      const [advReceipt] = await db.insert(salesReceipts).values({
+        organizationId,
+        locationId,
+        customerId,
+        receiptNumber: `REC-ADV-${Date.now().toString().slice(-6)}`,
+        receiptDate: new Date(invoiceDate || Date.now()),
+        amount: advance.toFixed(2),
+        paymentMethod: paymentTerms === "Cash" ? "CASH" : "CASH",
+        referenceNumber: invoiceNumber,
+        notes: `Advance payment for ${invoiceNumber}`,
+      }).returning();
+
+      await db.insert(salesReceiptAllocations).values({
+        receiptId: advReceipt.id,
+        invoiceId: newInvoice.id,
+        amountApplied: advance.toFixed(2),
+      });
+    } catch (rcptErr) {
+      console.error("[createB2BInvoice] Advance receipt recording failed:", rcptErr);
+    }
+  }
+
   // Deduct inventory (recipes / direct items) for Kalki POS / Billing sales
   let stockDeduction = null;
   if (linesToInsert.length > 0) {

@@ -17,12 +17,66 @@ import Link from "next/link";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { SubledgerReport } from "./SubledgerReport";
 
-export function AccountsDashboardClient() {
+const clientMetricsCache = new Map<string, any>();
+const clientLocationsCache = new Map<string, any[]>();
+
+function readSessionCache<T>(key: string): T | null {
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionCache(key: string, value: unknown) {
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function getPeriodDateRange(period: string, financialYear: string) {
+  const today = new Date();
+  let startDate = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().split("T")[0];
+  let endDate = today.toISOString().split("T")[0];
+
+  if (period === "LAST_MONTH") {
+    startDate = new Date(today.getFullYear(), today.getMonth() - 1, 1).toISOString().split("T")[0];
+    endDate = new Date(today.getFullYear(), today.getMonth(), 0).toISOString().split("T")[0];
+  } else if (period === "THIS_YEAR") {
+    const startYear = parseInt(financialYear.substring(0, 4));
+    startDate = new Date(startYear, 3, 1).toISOString().split("T")[0];
+    endDate = new Date(startYear + 1, 2, 31).toISOString().split("T")[0];
+    if (endDate > today.toISOString().split("T")[0]) {
+      endDate = today.toISOString().split("T")[0];
+    }
+  }
+  return { startDate, endDate };
+}
+
+export function AccountsDashboardClient({
+  initialMetrics = null,
+  initialLocations = [],
+  initialScopeKey = null,
+}: {
+  initialMetrics?: any;
+  initialLocations?: any[];
+  initialScopeKey?: string | null;
+} = {}) {
   const { session, selected } = useSessionView();
+  if (initialMetrics && initialScopeKey && !clientMetricsCache.has(initialScopeKey)) {
+    clientMetricsCache.set(initialScopeKey, initialMetrics);
+  }
+  if (initialLocations.length > 0 && selected?.organizationId && !clientLocationsCache.has(selected.organizationId)) {
+    clientLocationsCache.set(selected.organizationId, initialLocations);
+  }
+
   const [loading, setLoading] = useState(false);
-  const [metrics, setMetrics] = useState<any>(null);
-  const [locations, setLocations] = useState<any[]>([]);
-  const [selectedLocationId, setSelectedLocationId] = useState<string>("ALL");
+  const [metrics, setMetrics] = useState<any>(() => initialMetrics);
+  const [locations, setLocations] = useState<any[]>(() => initialLocations);
+  const [selectedLocationId, setSelectedLocationId] = useState<string>(() => selected?.locationId || "ALL");
   const [period, setPeriod] = useState<string>("THIS_MONTH");
   const [financialYear, setFinancialYear] = useState<string>("2026-27");
   const [error, setError] = useState<string | null>(null);
@@ -52,44 +106,58 @@ export function AccountsDashboardClient() {
 
   useEffect(() => {
     if (!selected) return;
-    fetchLocations(selected.organizationId).then(res => {
-      if (res.success) setLocations(res.data as any[]);
+    const orgId = selected.organizationId;
+    const memLocs = clientLocationsCache.get(orgId) || readSessionCache<any[]>(`kalki_fin_locs:${orgId}`);
+    if (memLocs && memLocs.length > 0) {
+      clientLocationsCache.set(orgId, memLocs);
+      setLocations(memLocs);
+    }
+    let cancelled = false;
+    fetchLocations(orgId).then(res => {
+      if (!cancelled && res.success) {
+        const locs = res.data as any[];
+        clientLocationsCache.set(orgId, locs);
+        writeSessionCache(`kalki_fin_locs:${orgId}`, locs);
+        setLocations(locs);
+      }
     });
+    return () => { cancelled = true; };
   }, [selected]);
 
   useEffect(() => {
     if (!selected) return;
-    setLoading(true);
-    
-    // Calculate dates based on period selection
-    const today = new Date();
-    let startDate = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().split('T')[0];
-    let endDate = today.toISOString().split('T')[0];
+    const cacheKey = `${selected.organizationId}:${selectedLocationId}:${period}:${financialYear}`;
+    const storageKey = `kalki_fin_dash:${cacheKey}`;
 
-    if (period === "LAST_MONTH") {
-      startDate = new Date(today.getFullYear(), today.getMonth() - 1, 1).toISOString().split('T')[0];
-      endDate = new Date(today.getFullYear(), today.getMonth(), 0).toISOString().split('T')[0];
-    } else if (period === "THIS_YEAR") {
-      // Assuming April to March financial year for India context (Kalki BOS)
-      const startYear = parseInt(financialYear.substring(0, 4));
-      startDate = new Date(startYear, 3, 1).toISOString().split('T')[0];
-      endDate = new Date(startYear + 1, 2, 31).toISOString().split('T')[0];
-      // Limit to today if it's the current year
-      if (endDate > today.toISOString().split('T')[0]) {
-        endDate = today.toISOString().split('T')[0];
-      }
+    // Instant (<1ms) stale-while-revalidate from memory or sessionStorage
+    const cached = clientMetricsCache.get(cacheKey) || readSessionCache<any>(storageKey);
+    if (cached) {
+      clientMetricsCache.set(cacheKey, cached);
+      setMetrics(cached);
+      setLoading(false);
+      setError(null);
+    } else {
+      setLoading(true);
     }
+
+    const { startDate, endDate } = getPeriodDateRange(period, financialYear);
+    let cancelled = false;
 
     fetchAccountsDashboardMetrics(selected.organizationId, selectedLocationId, { startDate, endDate })
       .then(res => {
+        if (cancelled) return;
         if (res.success) {
+          clientMetricsCache.set(cacheKey, res.data);
+          writeSessionCache(storageKey, res.data);
           setMetrics(res.data);
           setError(null);
-        } else {
+        } else if (!cached) {
           setError(res.error || "Failed to load dashboard metrics.");
         }
         setLoading(false);
       });
+
+    return () => { cancelled = true; };
   }, [selected, selectedLocationId, period, financialYear]);
 
   if (!selected) {
@@ -191,7 +259,7 @@ export function AccountsDashboardClient() {
         
         <div style={{ display: "flex", gap: "12px", alignItems: "center", background: "#f8fafc", padding: "8px 12px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
           {/* Quick Actions */}
-          <Link href={`/finance/sales-receivables/receipts?action=new&organizationId=${selected.organizationId}&locationId=${selected.locationId}`} className="kalki-button" style={{ background: "#fff", height: "32px", fontSize: "12px" }}><Plus size={14}/> Receipt</Link>
+          <Link href={`/finance/sales-receivables/customer-balances?organizationId=${selected.organizationId}&locationId=${selected.locationId}`} className="kalki-button" style={{ background: "#fff", height: "32px", fontSize: "12px" }}><Plus size={14}/> Receipt</Link>
           <Link href={`/finance/purchases-payables/payments?action=new&organizationId=${selected.organizationId}&locationId=${selected.locationId}`} className="kalki-button" style={{ background: "#fff", height: "32px", fontSize: "12px" }}><Plus size={14}/> Payment</Link>
           <Link href={`/finance/banking?action=transfer&organizationId=${selected.organizationId}&locationId=${selected.locationId}`} className="kalki-button" style={{ background: "#fff", height: "32px", fontSize: "12px" }}><Plus size={14}/> Transfer</Link>
           <Link href={`/finance/accounting/journals?action=new&organizationId=${selected.organizationId}&locationId=${selected.locationId}`} className="kalki-button" style={{ background: "#fff", height: "32px", fontSize: "12px" }}><Plus size={14}/> Journal</Link>

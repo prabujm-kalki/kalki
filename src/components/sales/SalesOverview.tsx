@@ -255,7 +255,7 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "0.625rem", padding: "0.625rem 0.875rem", boxShadow: "0 1px 2px rgba(15, 23, 42, 0.03)" }}>
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem" }}>
           <Link
-            href={`/sales/invoices${orgLocQuery}`}
+            href={`/sales/orders/billing${orgLocQuery}`}
             style={{
               display: "inline-flex", alignItems: "center", gap: "0.375rem",
               padding: "0.45rem 0.85rem", borderRadius: "0.375rem",
@@ -269,7 +269,7 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
           </Link>
 
           <Link
-            href={`/finance/sales-receivables/receipts${orgLocQuery}`}
+            href={`/finance/sales-receivables/customer-balances${orgLocQuery}`}
             style={{
               display: "inline-flex", alignItems: "center", gap: "0.375rem",
               padding: "0.45rem 0.8rem", borderRadius: "0.375rem",

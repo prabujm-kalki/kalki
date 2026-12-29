@@ -7,6 +7,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import { AccountingEventPayload, ManualJournalPayload, AccountingError } from "./types";
 import { randomUUID } from "crypto";
+import { invalidateFinanceDashboardCache } from "./dashboard";
 
 /**
  * Core Accounting Event Engine
@@ -31,7 +32,7 @@ export async function processAccountingEvent(payload: AccountingEventPayload) {
   }
 
   // 2. Wrap everything in a transaction to guarantee atomicity
-  return await db.transaction(async (tx) => {
+  const entryId = await db.transaction(async (tx) => {
     
     const entryId = randomUUID();
     
@@ -253,6 +254,9 @@ export async function processAccountingEvent(payload: AccountingEventPayload) {
 
     return entryId;
   });
+
+  invalidateFinanceDashboardCache(payload.organizationId);
+  return entryId;
 }
 
 /**
@@ -281,7 +285,7 @@ export async function processManualJournalEntry(payload: ManualJournalPayload) {
   // Enforce Maker-Checker Flow: Entries > 1,000,000 require approval
   const status = totalDebit > 1000000 ? "PENDING_APPROVAL" : "POSTED";
 
-  return await db.transaction(async (tx) => {
+  const entryId = await db.transaction(async (tx) => {
     const entryId = randomUUID();
     const entryNumber = `MJ-${Date.now().toString().slice(-6)}`;
     
@@ -357,4 +361,7 @@ export async function processManualJournalEntry(payload: ManualJournalPayload) {
 
     return entryId;
   });
+
+  invalidateFinanceDashboardCache(payload.organizationId);
+  return entryId;
 }

@@ -219,7 +219,7 @@ function InvoiceHubContent() {
         </div>
       )}
 
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "24px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "16px", marginBottom: "24px" }}>
         <div>
           <h1 style={{ fontSize: "24px", fontWeight: "700", color: "#0f172a", margin: "0 0 8px 0", display: "flex", alignItems: "center", gap: "10px" }}>
             <FileText size={28} color="#3b82f6" />
@@ -228,15 +228,38 @@ function InvoiceHubContent() {
           <p style={{ color: "#64748b", margin: 0, fontSize: "14px" }}>Manage all your invoices in one place.</p>
         </div>
         
-        <div>
-          <button style={{ backgroundColor: "#3b82f6", color: "white", border: "none", borderRadius: "8px", padding: "10px 16px", fontSize: "14px", fontWeight: "600", cursor: "pointer", boxShadow: "0 1px 2px rgba(0,0,0,0.05)" }}>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "12px", justifyContent: "flex-end" }}>
+          <SearchFilterBar showDateFilter={true} showStatusFilter={true} />
+          <button
+            type="button"
+            onClick={() => {
+              const query = scope?.organizationId && scope?.locationId
+                ? `?organizationId=${scope.organizationId}&locationId=${scope.locationId}`
+                : scope?.organizationId
+                  ? `?organizationId=${scope.organizationId}`
+                  : "";
+              router.push(`/sales/orders/billing${query}`);
+            }}
+            style={{
+              backgroundColor: "#3b82f6",
+              color: "white",
+              border: "none",
+              borderRadius: "6px",
+              padding: "8px 16px",
+              fontSize: "14px",
+              fontWeight: "600",
+              cursor: "pointer",
+              boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              whiteSpace: "nowrap",
+              height: "36px"
+            }}
+          >
             + Create Invoice
           </button>
         </div>
-      </div>
-
-      <div style={{ marginBottom: "24px", display: "flex", justifyContent: "flex-end" }}>
-        <SearchFilterBar showDateFilter={true} showStatusFilter={true} />
       </div>
 
       <div style={{ backgroundColor: "#ffffff", borderRadius: "12px", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(0,0,0,0.05)", overflow: "visible" }}>
@@ -273,7 +296,7 @@ function InvoiceHubContent() {
                 
                 return (
                   <tr key={inv.id} style={{ borderBottom: index === invoices.length - 1 ? "none" : "1px solid #f1f5f9", transition: "background-color 0.2s" }} onMouseOver={(e) => (e.currentTarget.style.backgroundColor = "#f8fafc")} onMouseOut={(e) => (e.currentTarget.style.backgroundColor = "transparent")}>
-                    <td style={{ padding: "16px", fontSize: "14px", color: "#475569", fontWeight: "500" }}>
+                    <td style={{ padding: "16px", fontSize: "14px", color: "#475569", fontWeight: "500", whiteSpace: "nowrap" }}>
                       {inv.invoiceDate ? new Date(inv.invoiceDate).toISOString().split('T')[0] : ''}
                     </td>
                     <td style={{ padding: "16px", fontSize: "14px", color: "#0f172a", fontWeight: "600" }}>{inv.invoiceNumber}</td>
