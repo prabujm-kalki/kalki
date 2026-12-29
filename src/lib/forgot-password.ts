@@ -203,7 +203,7 @@ export async function requestPasswordResetOtp(rawIdentifier: string) {
     otpTemplateLang,
     undefined,
     {
-      buttonParams: [{ index: 0, subType: "copy_code", text: otp }],
+      buttonParams: [{ index: 0, subType: "url", text: otp }],
     },
   );
 
