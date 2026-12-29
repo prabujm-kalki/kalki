@@ -51,7 +51,14 @@ export function JournalsClient() {
   };
 
   const handleChange = (id: string, field: string, value: string) => {
-    setLines(lines.map(l => l.id === id ? { ...l, [field]: value } : l));
+    setLines((prev) =>
+      prev.map((l) => {
+        if (l.id !== id) return l;
+        if (field === "debit") return { ...l, debit: value, credit: "" };
+        if (field === "credit") return { ...l, credit: value, debit: "" };
+        return { ...l, [field]: value };
+      })
+    );
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -174,10 +181,10 @@ export function JournalsClient() {
                         <input type="text" value={line.narration} onChange={e => handleChange(line.id, "narration", e.target.value)} placeholder="Optional detail" className="kalki-input" />
                       </td>
                       <td>
-                        <input type="number" min="0" step="0.01" value={line.debit} onChange={e => { handleChange(line.id, "debit", e.target.value); handleChange(line.id, "credit", ""); }} disabled={!!line.credit} className="kalki-input" style={{ textAlign: "right" }} />
+                        <input type="number" min="0" step="0.01" value={line.debit} onChange={e => handleChange(line.id, "debit", e.target.value)} disabled={!!line.credit} className="kalki-input" style={{ textAlign: "right" }} />
                       </td>
                       <td>
-                        <input type="number" min="0" step="0.01" value={line.credit} onChange={e => { handleChange(line.id, "credit", e.target.value); handleChange(line.id, "debit", ""); }} disabled={!!line.debit} className="kalki-input" style={{ textAlign: "right" }} />
+                        <input type="number" min="0" step="0.01" value={line.credit} onChange={e => handleChange(line.id, "credit", e.target.value)} disabled={!!line.debit} className="kalki-input" style={{ textAlign: "right" }} />
                       </td>
                       <td style={{ textAlign: "center" }}>
                         <button type="button" onClick={() => handleRemoveLine(line.id)} disabled={lines.length <= 2} style={{ background: "none", border: "none", color: lines.length <= 2 ? "var(--kalki-border)" : "var(--kalki-danger)", cursor: lines.length <= 2 ? "not-allowed" : "pointer" }}>
