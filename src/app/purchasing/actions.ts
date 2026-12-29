@@ -16,6 +16,7 @@ import {
 } from "@/db/schema";
 import { eq, ne, and, desc, gte, lte, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { resolveExpenseAccount } from "@/domains/finance/account-resolver";
 
 export interface QuickPurchaseInput {
   organizationId: string;
@@ -510,22 +511,8 @@ export async function executeQuickPurchase(
 
     // Debit account: route EXPENSE items to Operating Expenses, and RAW_MATERIAL / CONSUMABLE to COGS / Food Cost
     const isOpExItem = item.itemType === "EXPENSE";
-    const debitAccount = (isOpExItem
-      ? orgAccounts.find(
-          a =>
-            a.systemCategory === "OPERATING_EXPENSE" ||
-            a.groupName?.toLowerCase().includes("operating expense") ||
-            a.code === "6200" ||
-            a.code === "6000"
-        )
-      : orgAccounts.find(
-          a =>
-            a.systemCategory === "COGS" ||
-            a.code === "5100" ||
-            a.name.toLowerCase().includes("food cost") ||
-            a.name.toLowerCase().includes("consumables")
-        )) ||
-      orgAccounts.find(a => a.category === "EXPENSE") ||
+    const debitAccount =
+      resolveExpenseAccount(orgAccounts, isOpExItem ? "OPERATING_EXPENSE" : "COGS") ||
       orgAccounts[0];
 
     if (creditAccount && debitAccount) {

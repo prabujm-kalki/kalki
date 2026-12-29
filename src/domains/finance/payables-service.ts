@@ -2,6 +2,7 @@ import { db } from "@/db";
 import { vendors, purchaseBills, supplierInvoices, payments, purchasePayments, purchaseDebitNotes, journalEntries, journalLineItems, accounts, accountGroups, accountTypes, purchasePaymentAllocations } from "@/db/schema";
 import { eq, sql, and } from "drizzle-orm";
 import { v4 as uuidv4 } from 'uuid';
+import { resolveExpenseAccount } from './account-resolver';
 
 export async function getVendorBalances(organizationId: string, locationId?: string) {
   const invoiceJoinCondition = locationId
@@ -210,24 +211,7 @@ export async function createPurchaseBill(input: {
     );
 
     const targetCategory = input.expenseCategory || 'COGS';
-    const expenseAccount =
-      (targetCategory === 'OPERATING_EXPENSE'
-        ? orgAccounts.find(
-            a =>
-              a.systemCategory === 'OPERATING_EXPENSE' ||
-              a.groupName?.toLowerCase().includes('operating expense') ||
-              a.code === '6200' ||
-              a.code === '6000'
-          )
-        : orgAccounts.find(
-            a =>
-              a.controlAccountType === 'COGS' ||
-              a.systemCategory === 'COGS' ||
-              a.groupName?.toLowerCase().includes('cost of goods sold') ||
-              a.code === '5100'
-          )) ||
-      orgAccounts.find(a => a.controlAccountType === 'COGS' || a.controlAccountType === 'EXPENSE') ||
-      orgAccounts.find(a => a.typeCategory === 'EXPENSE');
+    const expenseAccount = resolveExpenseAccount(orgAccounts, targetCategory);
 
     if (!apAccount || !expenseAccount) {
       throw new Error("Critical system accounts (AP or COGS/EXPENSE) are not configured.");
