@@ -2,11 +2,12 @@
 
 import React, { useState, useEffect, use } from 'react';
 import Link from 'next/link';
-import { Save, X } from 'lucide-react';
+import { Save, X, Sparkles, Printer, Trash2, Plus } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSessionView } from '@/components/AppShell';
-import { apiGet, apiPut } from '@/lib/api';
+import { apiDelete, apiGet, apiPost, apiPut } from '@/lib/api';
 import { translateItemName } from '@/lib/itemTranslation';
+import { BarcodeSvg, printBarcodeLabelsPdf } from '@/components/inventory/BarcodeSvg';
 import { KalkiInput } from "@/components/ui/KalkiInput";
 import { KalkiSelect } from "@/components/ui/KalkiSelect";
 import { KalkiButton } from "@/components/ui/KalkiButton";
@@ -80,6 +81,11 @@ export default function EditItemPage({ params }: { params: Promise<{ id: string 
   const [vendorList, setVendorList] = useState<{ id: string; name: string }[]>([]);
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
   const [subcategories, setSubcategories] = useState<{ id: string; name: string }[]>([]);
+  const [barcodes, setBarcodes] = useState<Array<{ id: string; barcode: string; label?: string | null; createdAt?: string }>>([]);
+  const [newBarcodeCode, setNewBarcodeCode] = useState('');
+  const [newBarcodeLabel, setNewBarcodeLabel] = useState('');
+  const [barcodeBusy, setBarcodeBusy] = useState(false);
+  const [barcodeMsg, setBarcodeMsg] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     if (!orgId || !locId) return;
@@ -94,8 +100,9 @@ export default function EditItemPage({ params }: { params: Promise<{ id: string 
       .catch(console.error);
       
     // Fetch Item Data
-    apiGet<{ item: any, vendorIds: string[] }>(`/api/items/${itemId}?${query.toString()}`)
+    apiGet<{ item: any; vendorIds: string[]; barcodes?: Array<{ id: string; barcode: string; label?: string | null; createdAt?: string }> }>(`/api/items/${itemId}?${query.toString()}`)
       .then(payload => {
+        setBarcodes(payload.barcodes || []);
         setFormData({
           nameEn: payload.item.nameEn || '',
           nameTa: payload.item.nameTa || '',
@@ -643,6 +650,199 @@ export default function EditItemPage({ params }: { params: Promise<{ id: string 
                 value={formData.saturdaySurge} 
                 onChange={e => setFormData(p => ({ ...p, saturdaySurge: Number(e.target.value) }))} 
               />
+            </div>
+          </div>
+        </KalkiSection>
+
+        <KalkiSection title="6. BARCODES & LABELS" icon="🏷️">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            {barcodeMsg && (
+              <div
+                style={{
+                  padding: '0.55rem 0.75rem',
+                  borderRadius: '6px',
+                  fontSize: '0.83rem',
+                  fontWeight: 500,
+                  backgroundColor: barcodeMsg.tone === 'error' ? '#fef2f2' : '#ecfdf5',
+                  border: `1px solid ${barcodeMsg.tone === 'error' ? '#fecaca' : '#a7f3d0'}`,
+                  color: barcodeMsg.tone === 'error' ? '#b91c1c' : '#047857',
+                }}
+              >
+                {barcodeMsg.text}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <span style={{ fontSize: '0.82rem', color: '#64748b' }}>
+                Assign internal Code-128 barcodes or scan manufacturer EAN/UPC codes for quick stock lookup &amp; label printing.
+              </span>
+              {barcodes.length > 0 && (
+                <KalkiButton
+                  type="button"
+                  variant="secondary"
+                  onClick={() =>
+                    printBarcodeLabelsPdf(
+                      barcodes.map((b) => ({
+                        barcode: b.barcode,
+                        itemName: formData.nameEn || 'Item',
+                        unit: formData.unit,
+                      })),
+                      `barcode-${(formData.nameEn || 'item').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`,
+                    )
+                  }
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.82rem' }}
+                >
+                  <Printer size={14} /> Print Label PDF
+                </KalkiButton>
+              )}
+            </div>
+
+            {barcodes.length === 0 ? (
+              <div style={{ padding: '0.75rem 0.9rem', borderRadius: '8px', border: '1px dashed #cbd5e1', backgroundColor: '#f8fafc', fontSize: '0.83rem', color: '#64748b' }}>
+                No barcode assigned to this item yet. Click <strong>Auto-Generate</strong> or enter a code below.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                {barcodes.map((b) => (
+                  <div
+                    key={b.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem',
+                      padding: '0.6rem 0.8rem',
+                      borderRadius: '8px',
+                      border: '1px solid #e2e8f0',
+                      backgroundColor: '#ffffff',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                      <code style={{ fontSize: '0.9rem', fontWeight: 700, color: '#0f172a', backgroundColor: '#f1f5f9', padding: '0.2rem 0.5rem', borderRadius: '4px' }}>
+                        {b.barcode}
+                      </code>
+                      {b.label && (
+                        <span style={{ fontSize: '0.78rem', color: '#475569', backgroundColor: '#e2e8f0', padding: '0.15rem 0.45rem', borderRadius: '999px' }}>
+                          {b.label}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                      <BarcodeSvg value={b.barcode} height={26} />
+                      <button
+                        type="button"
+                        disabled={barcodeBusy}
+                        onClick={async () => {
+                          if (!orgId || !locId) return;
+                          setBarcodeBusy(true);
+                          setBarcodeMsg(null);
+                          try {
+                            await apiDelete(`/api/inventory/barcodes?organizationId=${orgId}&locationId=${locId}&id=${b.id}`);
+                            setBarcodes((prev) => prev.filter((x) => x.id !== b.id));
+                            setBarcodeMsg({ tone: 'success', text: `Removed barcode ${b.barcode}.` });
+                          } catch (err) {
+                            setBarcodeMsg({ tone: 'error', text: err instanceof Error ? err.message : 'Failed to remove barcode' });
+                          } finally {
+                            setBarcodeBusy(false);
+                          }
+                        }}
+                        title="Remove barcode"
+                        style={{
+                          padding: '0.35rem 0.5rem',
+                          borderRadius: '6px',
+                          border: '1px solid #fecaca',
+                          backgroundColor: '#fef2f2',
+                          color: '#b91c1c',
+                          cursor: barcodeBusy ? 'not-allowed' : 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center', paddingTop: '0.35rem' }}>
+              <input
+                className="kalki-input"
+                type="text"
+                value={newBarcodeCode}
+                onChange={(e) => setNewBarcodeCode(e.target.value)}
+                placeholder="Scan manufacturer EAN or enter code..."
+                style={{ flex: 2, minWidth: '200px' }}
+              />
+              <input
+                className="kalki-input"
+                type="text"
+                value={newBarcodeLabel}
+                onChange={(e) => setNewBarcodeLabel(e.target.value)}
+                placeholder="Label (optional, e.g. Case)"
+                style={{ flex: 1, minWidth: '140px' }}
+              />
+              <KalkiButton
+                type="button"
+                variant="secondary"
+                disabled={barcodeBusy || !newBarcodeCode.trim()}
+                onClick={async () => {
+                  if (!orgId || !locId || !newBarcodeCode.trim()) return;
+                  setBarcodeBusy(true);
+                  setBarcodeMsg(null);
+                  try {
+                    const res = await apiPost<{ barcode: { id: string; barcode: string; label?: string | null } }>('/api/inventory/barcodes', {
+                      organizationId: orgId,
+                      locationId: locId,
+                      itemId,
+                      barcode: newBarcodeCode.trim(),
+                      label: newBarcodeLabel.trim() || undefined,
+                    });
+                    setBarcodes((prev) => [...prev, res.barcode]);
+                    setNewBarcodeCode('');
+                    setNewBarcodeLabel('');
+                    setBarcodeMsg({ tone: 'success', text: `Assigned barcode ${res.barcode.barcode}.` });
+                  } catch (err) {
+                    setBarcodeMsg({ tone: 'error', text: err instanceof Error ? err.message : 'Failed to assign barcode' });
+                  } finally {
+                    setBarcodeBusy(false);
+                  }
+                }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+              >
+                <Plus size={14} /> Assign Code
+              </KalkiButton>
+              <KalkiButton
+                type="button"
+                variant="primary"
+                disabled={barcodeBusy}
+                onClick={async () => {
+                  if (!orgId || !locId) return;
+                  setBarcodeBusy(true);
+                  setBarcodeMsg(null);
+                  try {
+                    const res = await apiPost<{ barcode: { id: string; barcode: string; label?: string | null } }>('/api/inventory/barcodes', {
+                      action: 'AUTO_GENERATE',
+                      organizationId: orgId,
+                      locationId: locId,
+                      itemId,
+                      label: newBarcodeLabel.trim() || undefined,
+                    });
+                    setBarcodes((prev) => [...prev, res.barcode]);
+                    setNewBarcodeLabel('');
+                    setBarcodeMsg({ tone: 'success', text: `Generated barcode ${res.barcode.barcode}.` });
+                  } catch (err) {
+                    setBarcodeMsg({ tone: 'error', text: err instanceof Error ? err.message : 'Failed to generate barcode' });
+                  } finally {
+                    setBarcodeBusy(false);
+                  }
+                }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', backgroundColor: '#0f766e', borderColor: '#0f766e' }}
+              >
+                <Sparkles size={14} /> Auto-Generate
+              </KalkiButton>
             </div>
           </div>
         </KalkiSection>

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { eq, and, inArray } from 'drizzle-orm';
+import { eq, and, inArray, asc } from 'drizzle-orm';
 import { db } from '@/db';
-import { items, vendorItems } from '@/db/schema';
+import { items, vendorItems, itemBarcodes } from '@/db/schema';
 import { requireAuthenticatedUser } from '@/lib/authorization';
 import { z } from 'zod';
 
@@ -70,15 +70,30 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       return NextResponse.json({ error: 'Item not found' }, { status: 404 });
     }
 
-    const linkedVendors = await db.select({ vendorId: vendorItems.vendorId })
-      .from(vendorItems)
-      .where(and(
-        eq(vendorItems.itemId, item.id),
-        eq(vendorItems.organizationId, organizationId),
-        eq(vendorItems.locationId, locationId)
-      ));
+    const [linkedVendors, barcodes] = await Promise.all([
+      db.select({ vendorId: vendorItems.vendorId })
+        .from(vendorItems)
+        .where(and(
+          eq(vendorItems.itemId, item.id),
+          eq(vendorItems.organizationId, organizationId),
+          eq(vendorItems.locationId, locationId)
+        )),
+      db.select({
+        id: itemBarcodes.id,
+        barcode: itemBarcodes.barcode,
+        label: itemBarcodes.label,
+        createdAt: itemBarcodes.createdAt,
+      })
+        .from(itemBarcodes)
+        .where(and(
+          eq(itemBarcodes.itemId, item.id),
+          eq(itemBarcodes.organizationId, organizationId),
+          eq(itemBarcodes.locationId, locationId)
+        ))
+        .orderBy(asc(itemBarcodes.createdAt)),
+    ]);
 
-    return NextResponse.json({ item, vendorIds: linkedVendors.map(v => v.vendorId) });
+    return NextResponse.json({ item, vendorIds: linkedVendors.map(v => v.vendorId), barcodes });
   } catch (error) {
     console.error('Error fetching item:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });

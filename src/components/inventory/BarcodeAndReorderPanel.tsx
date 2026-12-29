@@ -2,11 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Barcode, RefreshCw, ShoppingCart, Printer, Sparkles, Trash2, Save } from "lucide-react";
-import { jsPDF } from "jspdf";
 import { useSessionView } from "@/components/AppShell";
 import { apiGet, apiPost, apiSend } from "@/lib/api";
 import { StatusMessage } from "@/components/StatusMessage";
-import { encodeCode128 } from "@/lib/code128";
+import { BarcodeSvg, printBarcodeLabelsPdf } from "@/components/inventory/BarcodeSvg";
 
 type BarcodeConfig = {
   barcodePrefix: string;
@@ -21,22 +20,6 @@ type CompactItem = {
   nameEn: string;
   unit: string;
 };
-
-function BarcodeSvg({ value, height = 28 }: { value: string; height?: number }) {
-  const { segments, totalModules } = encodeCode128(value);
-  if (totalModules === 0) return null;
-  return (
-    <svg
-      viewBox={`0 0 ${totalModules} ${height}`}
-      style={{ height: `${height}px`, width: "auto", maxWidth: "160px", display: "block", background: "#ffffff" }}
-      aria-label={`Barcode ${value}`}
-    >
-      {segments.map((seg, idx) => (
-        <rect key={idx} x={seg.x} y={0} width={seg.width} height={height} fill="#0f172a" />
-      ))}
-    </svg>
-  );
-}
 
 function formatPreview(cfg: BarcodeConfig): string {
   const padded = String(Math.max(1, cfg.barcodeNextNumber)).padStart(Math.max(1, cfg.barcodeDigits), "0");
@@ -242,56 +225,13 @@ export function BarcodeAndReorderPanel() {
   }
 
   function printBarcodeSheet() {
-    if (barcodes.length === 0) return;
-    const doc = new jsPDF({ unit: "mm", format: "a4" });
-    const cols = 3;
-    const rowsPerPage = 7;
-    const marginX = 12;
-    const marginY = 18;
-    const cellW = 62;
-    const cellH = 36;
-
-    doc.setFontSize(12);
-    doc.text("Kalki BOS — Item Barcode Labels", marginX, 11);
-
-    barcodes.forEach((b, index) => {
-      const pageIndex = Math.floor(index / (cols * rowsPerPage));
-      const posOnPage = index % (cols * rowsPerPage);
-      if (index > 0 && posOnPage === 0) {
-        doc.addPage();
-        doc.setFontSize(12);
-        doc.text("Kalki BOS — Item Barcode Labels", marginX, 11);
-      }
-
-      const col = posOnPage % cols;
-      const row = Math.floor(posOnPage / cols);
-      const x = marginX + col * cellW;
-      const y = marginY + row * cellH;
-
-      doc.setDrawColor(226, 232, 240);
-      doc.rect(x, y, cellW - 4, cellH - 4);
-
-      doc.setFontSize(8.5);
-      const title = `${b.itemName} (${b.unit})`.slice(0, 30);
-      doc.text(title, x + 3, y + 6);
-
-      const { segments, totalModules } = encodeCode128(String(b.barcode));
-      if (totalModules > 0) {
-        const maxBarW = cellW - 10;
-        const moduleW = Math.min(0.42, maxBarW / totalModules);
-        const startX = x + 3 + (maxBarW - totalModules * moduleW) / 2;
-        doc.setFillColor(15, 23, 42);
-        for (const seg of segments) {
-          doc.rect(startX + seg.x * moduleW, y + 9, seg.width * moduleW, 14, "F");
-        }
-      }
-
-      doc.setFontSize(8);
-      doc.text(String(b.barcode), x + (cellW - 4) / 2, y + 28, { align: "center" });
-      void pageIndex;
-    });
-
-    doc.save("kalki-barcode-labels.pdf");
+    printBarcodeLabelsPdf(
+      barcodes.map((b) => ({
+        barcode: String(b.barcode),
+        itemName: String(b.itemName ?? ""),
+        unit: b.unit ? String(b.unit) : null,
+      })),
+    );
   }
 
   if (!selected) return null;
