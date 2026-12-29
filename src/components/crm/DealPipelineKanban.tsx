@@ -5,7 +5,7 @@ import { Plus, ArrowRight } from "lucide-react";
 import { useSessionView } from "@/components/AppShell";
 import { apiGet, apiPost } from "@/lib/api";
 import { StatusMessage } from "@/components/StatusMessage";
-import { DEAL_STAGES, type DealStage } from "@/domains/platform/phase5-crm-hr.service";
+import { DEAL_STAGES, type DealStage } from "@/domains/platform/crm-constants";
 
 export function DealPipelineKanban() {
   const { selected } = useSessionView();

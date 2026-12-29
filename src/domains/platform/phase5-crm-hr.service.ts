@@ -11,16 +11,8 @@ import { loadAuthorizationGrants } from "@/lib/authorization";
 import { isAnyPermissionAuthorized } from "@/lib/authorization-policy";
 import { PlatformServiceError } from "./global-search.service";
 
-export const DEAL_STAGES = [
-  "NEW",
-  "QUALIFIED",
-  "PROPOSAL",
-  "NEGOTIATION",
-  "WON",
-  "LOST",
-] as const;
-
-export type DealStage = (typeof DEAL_STAGES)[number];
+import { DEAL_STAGES, type DealStage } from "./crm-constants";
+export { DEAL_STAGES, type DealStage };
 
 async function requireScopePermission(
   actor: { id: string } | null,

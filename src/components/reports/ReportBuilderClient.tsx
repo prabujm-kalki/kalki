@@ -9,7 +9,7 @@ import {
   REPORT_ENTITY_CATALOG,
   type ReportColumnMeta,
   type ReportEntityType,
-} from "@/domains/platform/reports.service";
+} from "@/domains/platform/reports-catalog";
 
 export function ReportBuilderClient() {
   const { selected } = useSessionView();
