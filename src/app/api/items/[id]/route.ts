@@ -142,6 +142,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
           itemType: parsed.itemType || 'RAW_MATERIAL',
           categoryId: parsed.categoryId || null,
           subcategoryId: parsed.subcategoryId || null,
+          updatedAt: new Date(),
         })
         .where(and(
           eq(items.id, itemId),

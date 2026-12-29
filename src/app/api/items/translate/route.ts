@@ -1,26 +1,38 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAuthenticatedUser } from "@/lib/authorization";
-import { getGeminiClient, DEFAULT_GEMINI_MODEL } from "@/lib/gemini";
+import { getGeminiClient, FAST_GEMINI_MODEL } from "@/lib/gemini";
+
+const GEMINI_TRANSLATE_TIMEOUT_MS = 4500;
+const FALLBACK_TRANSLATE_TIMEOUT_MS = 4000;
 
 const translateRequestSchema = z.object({
   nameEn: z.string().trim().min(1, "Item name is required").max(200),
 });
 
+function extractGoogleTranslateText(data: unknown): string {
+  if (!Array.isArray(data) || !Array.isArray(data[0])) return "";
+  return data[0]
+    .map((segment) => (Array.isArray(segment) ? String(segment[0] || "") : ""))
+    .join("")
+    .trim();
+}
+
 async function translateViaGoogleFallback(nameEn: string): Promise<{ nameTa: string; nameHi: string }> {
   const [resTa, resHi] = await Promise.all([
     fetch(
-      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ta&dt=t&q=${encodeURIComponent(nameEn)}`
+      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ta&dt=t&q=${encodeURIComponent(nameEn)}`,
+      { signal: AbortSignal.timeout(FALLBACK_TRANSLATE_TIMEOUT_MS) }
     ),
     fetch(
-      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=hi&dt=t&q=${encodeURIComponent(nameEn)}`
+      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=hi&dt=t&q=${encodeURIComponent(nameEn)}`,
+      { signal: AbortSignal.timeout(FALLBACK_TRANSLATE_TIMEOUT_MS) }
     ),
   ]);
-  const dataTa = await resTa.json();
-  const dataHi = await resHi.json();
+  const [dataTa, dataHi] = await Promise.all([resTa.json(), resHi.json()]);
   return {
-    nameTa: String(dataTa?.[0]?.[0]?.[0] || "").trim(),
-    nameHi: String(dataHi?.[0]?.[0]?.[0] || "").trim(),
+    nameTa: extractGoogleTranslateText(dataTa),
+    nameHi: extractGoogleTranslateText(dataHi),
   };
 }
 
@@ -59,11 +71,16 @@ Return ONLY valid JSON in this exact shape:
 {"nameTa": "...", "nameHi": "..."}`;
 
       const response = await ai.models.generateContent({
-        model: DEFAULT_GEMINI_MODEL,
+        model: FAST_GEMINI_MODEL,
         contents: prompt,
         config: {
           responseMimeType: "application/json",
           temperature: 0.1,
+          abortSignal: AbortSignal.timeout(GEMINI_TRANSLATE_TIMEOUT_MS),
+          httpOptions: {
+            // Skip SDK exponential backoff so high-demand 503s fall back immediately.
+            retryOptions: { attempts: 1 },
+          },
         },
       });
 

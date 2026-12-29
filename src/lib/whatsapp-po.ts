@@ -3,23 +3,84 @@
  * honoring organization templates, vendor delivery preferences, and line items.
  */
 
+export type VendorLanguage = "en" | "ta" | "hi";
+
+export interface PoWhatsappLineItem {
+  itemName?: string | null;
+  nameEn?: string | null;
+  nameTa?: string | null;
+  nameHi?: string | null;
+  orderedQuantity?: number | string | null;
+  unitOfMeasure?: string | null;
+}
+
 export interface PoWhatsappParams {
   poNumber: string;
+  vendorName?: string | null;
+  vendorLanguage?: string | null; // "en" | "ta" | "hi"
+  orgName?: string | null;
   totalAmount?: number | string | null;
   publicToken?: string | null;
   publicUrl?: string | null;
   locationName?: string | null;
   dateStr?: string | null;
-  lines?: Array<{
-    itemName?: string | null;
-    orderedQuantity?: number | string | null;
-    unitOfMeasure?: string | null;
-  }> | null;
+  lines?: PoWhatsappLineItem[] | null;
   vendorPhone?: string | null;
   poWhatsappPreference?: string | null; // Vendor override: "TEXT_ONLY" | "PDF_LINK_ONLY" | "TEXT_AND_PDF_LINK"
   whatsappPoTemplate?: string | null;
   orgWhatsappDispatchMode?: string | null; // "NO_WHATSAPP" | "API_AUTOMATED" | "WEB_LINK_POPUP"
   orgWhatsappContentFormat?: string | null; // "TEXT_AND_PDF_LINK" | "TEXT_ONLY" | "PDF_LINK_ONLY"
+}
+
+export function getLocalizedItemName(
+  item: Pick<PoWhatsappLineItem, "itemName" | "nameEn" | "nameTa" | "nameHi">,
+  language?: string | null
+): string {
+  const lang = (language || "en").toLowerCase();
+  if (lang === "ta" && item.nameTa && item.nameTa.trim()) {
+    return item.nameTa.trim();
+  }
+  if (lang === "hi" && item.nameHi && item.nameHi.trim()) {
+    return item.nameHi.trim();
+  }
+  return item.nameEn?.trim() || item.itemName?.trim() || "Item";
+}
+
+export function formatPoItemsSummary(
+  lines: PoWhatsappLineItem[] | null | undefined,
+  options?: {
+    language?: string | null;
+    multiline?: boolean;
+    maxInlineItems?: number;
+  }
+): { text: string; count: number; isTruncated: boolean } {
+  const maxInlineItems = options?.maxInlineItems ?? 10;
+  const multiline = options?.multiline ?? true;
+  const activeLines = (lines || []).filter((l) => Number(l.orderedQuantity || 0) > 0);
+  if (activeLines.length === 0) {
+    return { text: "", count: 0, isTruncated: false };
+  }
+
+  if (activeLines.length > maxInlineItems) {
+    return {
+      text: `Total Items: ${activeLines.length} (Please open the link to view all items)`,
+      count: activeLines.length,
+      isTruncated: true,
+    };
+  }
+
+  const formattedLines = activeLines.map((l, idx) => {
+    const name = getLocalizedItemName(l, options?.language);
+    const qty = l.orderedQuantity || 0;
+    const unit = l.unitOfMeasure || "";
+    return `${idx + 1}. ${name} - ${qty} ${unit}`.trim();
+  });
+
+  return {
+    text: formattedLines.join(multiline ? "\n" : " | "),
+    count: activeLines.length,
+    isTruncated: false,
+  };
 }
 
 export type EffectiveWhatsappDispatchMode = "NO_WHATSAPP" | "API_AUTOMATED" | "WEB_LINK_POPUP";
@@ -93,41 +154,83 @@ export function buildPoWhatsappMessage(params: PoWhatsappParams): {
   const poNum = params.poNumber;
   const amountFormatted = formatIndianCurrency(params.totalAmount);
 
-  const itemsList = (params.lines && params.lines.length > 0)
-    ? params.lines
-        .filter(l => Number(l.orderedQuantity || 0) > 0)
-        .map(l => `${l.itemName || "Item"} - ${l.orderedQuantity || 0} ${l.unitOfMeasure || ""}`.trim())
-        .join("\n")
-    : "";
+  const itemsSummary = formatPoItemsSummary(params.lines, {
+    language: params.vendorLanguage,
+    multiline: true,
+    maxInlineItems: 10,
+  });
+  const itemsList = itemsSummary.text;
 
   let text = "";
 
   const effectiveFormat = params.poWhatsappPreference || params.orgWhatsappContentFormat || "TEXT_AND_PDF_LINK";
 
   const now = new Date();
-  const istParts = new Intl.DateTimeFormat("en-GB", {
+  const istDateDot = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kolkata",
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
-  }).format(now);
-  const dateFormatted = params.dateStr || istParts.replace(/\//g, ".");
+  })
+    .format(now)
+    .replace(/\//g, ".");
+  const dateFormatted = params.dateStr || istDateDot;
+  const greeting = params.vendorName?.trim() ? `Hello ${params.vendorName.trim()},` : "Hello,";
+  const raisedBy = params.locationName?.trim()
+    ? (params.orgName?.trim() ? `${params.orgName.trim()} - ${params.locationName.trim()}` : params.locationName.trim())
+    : (params.orgName?.trim() || "");
 
   if (params.whatsappPoTemplate) {
     text = params.whatsappPoTemplate
+      .replace(/{vendor}/g, params.vendorName?.trim() || "Vendor")
       .replace(/{poId}/g, poNum)
       .replace(/{amount}/g, amountFormatted)
       .replace(/{items?}/g, itemsList)
+      .replace(/{itemCount}/g, String(itemsSummary.count))
       .replace(/{link}/g, publicUrl)
       .replace(/{date}/g, dateFormatted)
       .replace(/{location}|{branch}/g, params.locationName || "");
-  } else if (effectiveFormat === "TEXT_ONLY") {
-    text = `Hello, please find Purchase Order #${poNum} for ${amountFormatted}.${itemsList ? `\n\nItems:\n${itemsList}` : ""}`;
-  } else if (effectiveFormat === "PDF_LINK_ONLY") {
-    text = `Hello, view and download Purchase Order #${poNum} here: ${publicUrl}`;
   } else {
-    // TEXT_AND_PDF_LINK (default)
-    text = `Hello, please find Purchase Order #${poNum} for ${amountFormatted}.\n\n${itemsList ? `Items:\n${itemsList}\n\n` : ""}View and download the PDF here: ${publicUrl}`;
+    const headerLines = [
+      greeting,
+      raisedBy ? `New Purchase Order for ${raisedBy}.` : `New Purchase Order (${poNum}).`,
+      `Date:${dateFormatted}`,
+    ];
+
+    if (effectiveFormat === "PDF_LINK_ONLY") {
+      if (publicUrl) {
+        headerLines.push("", `Please confirm the order: ${publicUrl}`);
+      } else {
+        headerLines.push("", "Please confirm the order by simply sending ok.");
+      }
+      headerLines.push("", "Thank you.");
+      text = headerLines.join("\n");
+    } else if (effectiveFormat === "TEXT_ONLY") {
+      if (itemsSummary.count > 0) {
+        if (itemsSummary.isTruncated) {
+          headerLines.push("", itemsList);
+        } else {
+          headerLines.push("", `Order Items (${itemsSummary.count}):`, itemsList);
+        }
+      }
+      headerLines.push("", "Please confirm the order by simply sending ok.", "", "Thank you.");
+      text = headerLines.join("\n");
+    } else {
+      // TEXT_AND_PDF_LINK (default)
+      if (itemsSummary.count > 0) {
+        if (itemsSummary.isTruncated) {
+          headerLines.push("", itemsList);
+        } else {
+          headerLines.push("", `Order Items (${itemsSummary.count}):`, itemsList);
+        }
+      }
+      headerLines.push("", "Please confirm the order by simply sending ok.");
+      if (publicUrl) {
+        headerLines.push(`View order details: ${publicUrl}`);
+      }
+      headerLines.push("", "Thank you.");
+      text = headerLines.join("\n");
+    }
   }
 
   const phoneDigits = normalizeWhatsAppPhone(params.vendorPhone || "");

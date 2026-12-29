@@ -1459,6 +1459,9 @@ export const vendors = pgTable(
     poWhatsappPreference: text("po_whatsapp_preference")
       .notNull()
       .default("TEXT_AND_PDF_LINK"),
+    preferredLanguage: text("preferred_language")
+      .notNull()
+      .default("en"),
     expectedDeliveryDays: integer("expected_delivery_days").default(2),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

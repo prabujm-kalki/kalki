@@ -17,7 +17,12 @@ import {
   sendWhatsAppTemplate,
   sendWhatsAppTextMessage,
 } from "@/lib/whatsapp";
-import { buildPoWhatsappMessage, resolveWhatsappPreferences } from "@/lib/whatsapp-po";
+import {
+  buildPoWhatsappMessage,
+  formatPoItemsSummary,
+  getLocalizedItemName,
+  resolveWhatsappPreferences,
+} from "@/lib/whatsapp-po";
 
 async function resolvePoMetaTemplate(
   organizationId: string,
@@ -77,6 +82,7 @@ async function resolvePoMetaTemplate(
         eq(whatsappTemplates.organizationId, organizationId),
         eq(whatsappTemplates.status, "APPROVED"),
         or(
+          eq(whatsappTemplates.name, "kalki_po_notification_v2"),
           eq(whatsappTemplates.name, "kalki_purchase_order_details"),
           and(
             eq(whatsappTemplates.category, "UTILITY"),
@@ -89,7 +95,9 @@ async function resolvePoMetaTemplate(
     .limit(5);
 
   const preferred =
-    candidates.find((c) => c.name === "kalki_purchase_order_details") || candidates[0];
+    candidates.find((c) => c.name === "kalki_po_notification_v2") ||
+    candidates.find((c) => c.name === "kalki_purchase_order_details") ||
+    candidates[0];
 
   if (!preferred) return null;
 
@@ -144,6 +152,7 @@ export async function POST(
         contactDetails: vendors.contactDetails,
         poDeliveryMethod: vendors.poDeliveryMethod,
         poWhatsappPreference: vendors.poWhatsappPreference,
+        preferredLanguage: vendors.preferredLanguage,
       })
       .from(vendors)
       .where(eq(vendors.id, po.vendorId));
@@ -198,9 +207,13 @@ export async function POST(
 
     const poNumber = po.poNumber || `PO-${po.id.slice(0, 8).toUpperCase()}`;
 
+    const vendorLanguage = vendor?.preferredLanguage || "en";
+
     const rawLines = await db
       .select({
-        itemName: items.nameEn,
+        nameEn: items.nameEn,
+        nameTa: items.nameTa,
+        nameHi: items.nameHi,
         orderedQuantity: purchaseOrderLines.orderedQuantity,
         purchaseUnit: items.purchaseUnit,
         unit: items.unit,
@@ -210,7 +223,10 @@ export async function POST(
       .where(eq(purchaseOrderLines.poId, po.id));
 
     const lines = rawLines.map((l) => ({
-      itemName: l.itemName || "Item",
+      itemName: getLocalizedItemName(l, vendorLanguage),
+      nameEn: l.nameEn,
+      nameTa: l.nameTa,
+      nameHi: l.nameHi,
       orderedQuantity: l.orderedQuantity,
       unitOfMeasure: l.purchaseUnit || l.unit || "",
     }));
@@ -225,6 +241,9 @@ export async function POST(
 
     const { text: defaultText } = buildPoWhatsappMessage({
       poNumber,
+      vendorName: vendor?.name || null,
+      vendorLanguage,
+      orgName: org?.name || null,
       totalAmount: po.totalAmount,
       publicToken: po.publicToken,
       publicUrl,
@@ -255,38 +274,49 @@ export async function POST(
       dispatchedMode = "text";
     } else if (poTemplate) {
       const itemsSummary =
-        lines
-          .filter((l) => Number(l.orderedQuantity || 0) > 0)
-          .map((l) => `${l.itemName} - ${l.orderedQuantity} ${l.unitOfMeasure}`.trim())
-          .join(", ") || "See PO details";
+        formatPoItemsSummary(lines, {
+          language: vendorLanguage,
+          multiline: false,
+          maxInlineItems: 10,
+        }).text || "See PO details";
 
       const raisedByLabel = location?.name
         ? `${org?.name || "Store"} - ${location.name}`
         : org?.name || "Kalki";
 
-      const istDateDot = new Intl.DateTimeFormat("en-GB", {
+      const istDateSlash = new Intl.DateTimeFormat("en-GB", {
         timeZone: "Asia/Kolkata",
         day: "2-digit",
         month: "2-digit",
         year: "numeric",
-      })
-        .format(new Date())
-        .replace(/\//g, ".");
+      }).format(new Date());
+      const istDateDot = istDateSlash.replace(/\//g, ".");
 
       const isOrderDetails3Var =
         poTemplate.variableCount === 3 &&
         (!poTemplate.bodyText || /order\s+details/i.test(poTemplate.bodyText)) &&
         !(/purchase\s+order/i.test(poTemplate.bodyText || ""));
 
+      const isPoNotificationV2 = poTemplate.name === "kalki_po_notification_v2" || poTemplate.variableCount === 6;
+
       const allTemplateParams = isOrderDetails3Var
         ? [raisedByLabel, istDateDot, itemsSummary]
-        : [
-            vendor?.name || "Vendor",
-            poNumber,
-            raisedByLabel,
-            itemsSummary,
-            publicUrl || appOrigin || "our portal",
-          ];
+        : isPoNotificationV2
+          ? [
+              vendor?.name || "Vendor",
+              poNumber,
+              istDateSlash,
+              raisedByLabel,
+              publicUrl || appOrigin || "our portal",
+              itemsSummary,
+            ]
+          : [
+              vendor?.name || "Vendor",
+              poNumber,
+              raisedByLabel,
+              itemsSummary,
+              publicUrl || appOrigin || "our portal",
+            ];
 
       const templateParams =
         poTemplate.variableCount > 0

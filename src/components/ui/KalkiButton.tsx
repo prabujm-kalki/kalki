@@ -26,11 +26,8 @@ export function KalkiButton({
       disabled={disabled || isLoading}
       {...props}
     >
-      {isLoading ? (
-        <span className="kalki-button-spinner"></span>
-      ) : (
-        children
-      )}
+      {isLoading && <span className="kalki-button-spinner" aria-hidden="true" />}
+      {children}
     </button>
   );
 }

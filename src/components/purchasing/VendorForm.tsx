@@ -59,6 +59,7 @@ export function VendorForm({
         creditLimitAmount: formData.get("creditLimitAmount") ? parseFloat(formData.get("creditLimitAmount") as string) : undefined,
         poDeliveryMethod: formData.get("poDeliveryMethod") as string || 'WHATSAPP',
         poWhatsappPreference: formData.get("poWhatsappPreference") as string || 'TEXT_AND_PDF_LINK',
+        preferredLanguage: (formData.get("preferredLanguage") as string) || 'en',
         expectedDeliveryDays: formData.get("expectedDeliveryDays") ? parseInt(formData.get("expectedDeliveryDays") as string, 10) : 2,
       };
 
@@ -195,6 +196,17 @@ export function VendorForm({
             <option value="TEXT_AND_PDF_LINK">Text Details + PDF Link</option>
             <option value="TEXT_ONLY">Text Details Only</option>
             <option value="PDF_LINK_ONLY">PDF Link Only</option>
+          </KalkiSelect>
+
+          <KalkiSelect 
+            label="Preferred Language (PO / WhatsApp)" 
+            name="preferredLanguage" 
+            defaultValue={initialData?.preferredLanguage || 'en'} 
+            disabled={submitting}
+          >
+            <option value="en">English</option>
+            <option value="ta">Tamil (தமிழ்)</option>
+            <option value="hi">Hindi (हिन्दी)</option>
           </KalkiSelect>
 
           <KalkiInput

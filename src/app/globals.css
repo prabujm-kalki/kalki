@@ -291,6 +291,7 @@
   display: inline-flex; 
   align-items: center; 
   justify-content: center; 
+  gap: 0.5rem;
   border-radius: var(--radius-sm); 
   font-weight: 600; 
   cursor: pointer; 
@@ -298,6 +299,22 @@
   transition: all 0.2s; 
   padding: 8px 16px; 
   font-size: 14px; 
+}
+
+.kalki-button:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.kalki-button-spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+  animation: spin 0.75s linear infinite;
 }
 
 .kalki-button--primary { 

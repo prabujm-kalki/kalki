@@ -30,6 +30,7 @@ type VendorView = {
   expectedDeliveryDays?: number | null;
   poDeliveryMethod?: string;
   poWhatsappPreference?: string;
+  preferredLanguage?: string;
 };
 
 type VendorItemView = {
@@ -356,6 +357,17 @@ export function VendorProfile({ vendorId }: { vendorId: string }) {
                   <div style={{ fontSize: "11px", textTransform: "uppercase", fontWeight: 600, color: "var(--kalki-text-secondary)" }}>Expected Delivery</div>
                   <div style={{ fontSize: "14px", fontWeight: 600, color: "var(--kalki-text-primary)", marginTop: "4px" }}>
                     {v.expectedDeliveryDays != null ? `${v.expectedDeliveryDays} day${v.expectedDeliveryDays === 1 ? "" : "s"}` : "2 days (Default)"}
+                  </div>
+                </div>
+
+                <div style={{ background: "#f8fafc", padding: "12px", borderRadius: "8px", border: "1px solid var(--kalki-border)" }}>
+                  <div style={{ fontSize: "11px", textTransform: "uppercase", fontWeight: 600, color: "var(--kalki-text-secondary)" }}>Preferred Language</div>
+                  <div style={{ fontSize: "14px", fontWeight: 600, color: "var(--kalki-text-primary)", marginTop: "4px" }}>
+                    {v.preferredLanguage === "ta"
+                      ? "Tamil (தமிழ்)"
+                      : v.preferredLanguage === "hi"
+                        ? "Hindi (हिन्दी)"
+                        : "English"}
                   </div>
                 </div>
               </div>

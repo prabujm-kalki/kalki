@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/db';
 import { purchaseOrders, purchaseOrderLines, items, vendors, organizations, vendorItems } from '@/db/schema';
 import { eq, and } from 'drizzle-orm';
+import { getLocalizedItemName } from '@/lib/whatsapp-po';
 
 export async function GET(request: Request) {
   try {
@@ -23,6 +24,7 @@ export async function GET(request: Request) {
         createdAt: purchaseOrders.createdAt,
         vendorId: purchaseOrders.vendorId,
         vendorName: vendors.name,
+        vendorPreferredLanguage: vendors.preferredLanguage,
         orgName: organizations.name,
         paymentMethod: purchaseOrders.paymentMethod,
         cashierBillAmount: purchaseOrders.cashierBillAmount,
@@ -44,7 +46,11 @@ export async function GET(request: Request) {
         orderedQuantity: purchaseOrderLines.orderedQuantity,
         receivedQuantity: purchaseOrderLines.receivedQuantity,
         unitRate: purchaseOrderLines.unitRate,
-        itemName: items.nameEn, itemId: items.id,
+        itemName: items.nameEn,
+        nameEn: items.nameEn,
+        nameTa: items.nameTa,
+        nameHi: items.nameHi,
+        itemId: items.id,
         purchaseUnit: items.purchaseUnit,
         baseUnit: items.unit,
         lastRate: vendorItems.lastRate,
@@ -58,6 +64,7 @@ export async function GET(request: Request) {
 
     const mappedLines = lines.map(l => ({
       ...l,
+      itemName: getLocalizedItemName(l, po.vendorPreferredLanguage),
       unitOfMeasure: l.purchaseUnit || l.baseUnit
     }));
 

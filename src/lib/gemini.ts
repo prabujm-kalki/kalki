@@ -12,3 +12,6 @@ export function getGeminiClient(): GoogleGenAI {
 
 export const DEFAULT_GEMINI_MODEL =
   process.env.AI_MODEL || "gemini-4-hydrogen";
+
+export const FAST_GEMINI_MODEL =
+  process.env.AI_FAST_MODEL || "gemini-3.5-flash-lite";

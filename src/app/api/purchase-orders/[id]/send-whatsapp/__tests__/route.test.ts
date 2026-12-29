@@ -60,6 +60,8 @@ describe("POST /api/purchase-orders/[id]/send-whatsapp", () => {
   function setupDefaultDbMocks(options?: {
     templates?: any[];
     whatsappConfig?: Record<string, any> | null;
+    preferredLanguage?: string;
+    lines?: any[];
   }) {
     mockSelectQueue = [
       // 1. purchaseOrders
@@ -82,6 +84,7 @@ describe("POST /api/purchase-orders/[id]/send-whatsapp", () => {
           contactDetails: { phone: "9047354659" },
           poDeliveryMethod: "WHATSAPP",
           poWhatsappPreference: "TEXT_ONLY",
+          preferredLanguage: options?.preferredLanguage ?? "en",
         },
       ],
       // 3. organizations
@@ -97,9 +100,11 @@ describe("POST /api/purchase-orders/[id]/send-whatsapp", () => {
       // 4. locations
       [{ name: "Anakalpalayam" }],
       // 5. purchaseOrderLines
-      [
+      options?.lines ?? [
         {
-          itemName: "Tender Coconut (Elaneer)",
+          nameEn: "Tender Coconut (Elaneer)",
+          nameTa: "இளநீர்",
+          nameHi: "नारियल पानी",
           orderedQuantity: "100",
           purchaseUnit: "Piece",
           unit: "Piece",
@@ -145,7 +150,7 @@ describe("POST /api/purchase-orders/[id]/send-whatsapp", () => {
         "Kalki Fresh",
         "Kalki_Fresh-25_12_2026-01",
         "Kalki Groups - Anakalpalayam",
-        "Tender Coconut (Elaneer) - 100 Piece",
+        "1. Tender Coconut (Elaneer) - 100 Piece",
         expect.stringContaining("/public/po/tok-123"),
       ],
       "org-1",
@@ -218,7 +223,7 @@ describe("POST /api/purchase-orders/[id]/send-whatsapp", () => {
       [
         "Kalki Groups - Anakalpalayam",
         expect.stringMatching(/^\d{2}\.\d{2}\.\d{4}$/),
-        "Tender Coconut (Elaneer) - 100 Piece",
+        "1. Tender Coconut (Elaneer) - 100 Piece",
       ],
       "org-1",
       "en"
@@ -241,5 +246,94 @@ describe("POST /api/purchase-orders/[id]/send-whatsapp", () => {
     expect(data.success).toBe(false);
     expect(data.error).toContain("24-hour WhatsApp service window is closed");
     expect(mockSendWhatsAppTextMessage).not.toHaveBeenCalled();
+  });
+
+  it("uses Tamil item names when vendor preferredLanguage is 'ta' and summarizes >10 items", async () => {
+    const twelveLines = Array.from({ length: 12 }, (_, i) => ({
+      nameEn: `Item ${i + 1}`,
+      nameTa: `பொருள் ${i + 1}`,
+      nameHi: `वस्तु ${i + 1}`,
+      orderedQuantity: "5",
+      purchaseUnit: "Kg",
+      unit: "Kg",
+    }));
+
+    setupDefaultDbMocks({
+      preferredLanguage: "ta",
+      lines: twelveLines,
+      templates: [
+        {
+          name: "kalki_po_notification_v2",
+          language: "en",
+          variableCount: 6,
+          category: "UTILITY",
+        },
+      ],
+    });
+    mockIsWhatsApp24hWindowOpen.mockResolvedValue(false);
+    mockSendWhatsAppTemplate.mockResolvedValue({ success: true, messageId: "wamid.tpl.ta" });
+
+    const req = new NextRequest("http://localhost:3001/api/purchase-orders/po-1/send-whatsapp", {
+      method: "POST",
+      body: JSON.stringify({ customPhone: "919047354659", isDefaultMessage: true }),
+    });
+
+    const res = await POST(req, { params: Promise.resolve({ id: "po-1" }) });
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.templateName).toBe("kalki_po_notification_v2");
+    expect(mockSendWhatsAppTemplate).toHaveBeenCalledWith(
+      "919047354659",
+      "kalki_po_notification_v2",
+      [
+        "Kalki Fresh",
+        "Kalki_Fresh-25_12_2026-01",
+        expect.stringMatching(/^\d{2}\/\d{2}\/\d{4}$/),
+        "Kalki Groups - Anakalpalayam",
+        expect.stringContaining("/public/po/tok-123"),
+        "Total Items: 12 (Please open the link to view all items)",
+      ],
+      "org-1",
+      "en"
+    );
+  });
+
+  it("sends Tamil item names in 6-var template when <=10 items", async () => {
+    setupDefaultDbMocks({
+      preferredLanguage: "ta",
+      templates: [
+        {
+          name: "kalki_po_notification_v2",
+          language: "en",
+          variableCount: 6,
+          category: "UTILITY",
+        },
+      ],
+    });
+    mockIsWhatsApp24hWindowOpen.mockResolvedValue(false);
+    mockSendWhatsAppTemplate.mockResolvedValue({ success: true, messageId: "wamid.tpl.ta2" });
+
+    const req = new NextRequest("http://localhost:3001/api/purchase-orders/po-1/send-whatsapp", {
+      method: "POST",
+      body: JSON.stringify({ customPhone: "919047354659", isDefaultMessage: true }),
+    });
+
+    const res = await POST(req, { params: Promise.resolve({ id: "po-1" }) });
+    expect(res.status).toBe(200);
+    expect(mockSendWhatsAppTemplate).toHaveBeenCalledWith(
+      "919047354659",
+      "kalki_po_notification_v2",
+      [
+        "Kalki Fresh",
+        "Kalki_Fresh-25_12_2026-01",
+        expect.stringMatching(/^\d{2}\/\d{2}\/\d{4}$/),
+        "Kalki Groups - Anakalpalayam",
+        expect.stringContaining("/public/po/tok-123"),
+        "1. இளநீர் - 100 Piece",
+      ],
+      "org-1",
+      "en"
+    );
   });
 });
