@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { eq, and, desc } from 'drizzle-orm';
 import { db } from '@/db';
-import { items, vendorItems, vendors, itemCategories, itemSubcategories } from '@/db/schema';
+import { items, vendorItems, vendors, itemCategories, itemSubcategories, itemBarcodes } from '@/db/schema';
 import { generateNextBarcodeForItem } from '@/domains/inventory/barcode-reorder.service';
 import { requireAuthenticatedUser } from '@/lib/authorization';
 import { z } from 'zod';
@@ -44,6 +44,8 @@ const itemSchema = z.object({
   itemType: z.string().min(1).optional().default('PRODUCT'),
   categoryId: z.string().uuid().optional().nullable(),
   subcategoryId: z.string().uuid().optional().nullable(),
+  barcode: z.string().max(120).optional().nullable(),
+  barcodeLabel: z.string().max(80).optional().nullable(),
 });
 
 export async function GET(req: NextRequest) {
@@ -201,14 +203,32 @@ export async function POST(req: NextRequest) {
         await tx.insert(vendorItems).values(vendorLinks);
       }
 
-      const generatedBarcode = await generateNextBarcodeForItem(tx, {
-        organizationId,
-        locationId,
-        itemId: newItem.id,
-        onlyIfAutoEnabled: true,
-      });
+      const manualBarcode = parsed.barcode?.trim();
+      let assignedBarcode: string | null = null;
+      if (manualBarcode) {
+        const [createdBarcode] = await tx
+          .insert(itemBarcodes)
+          .values({
+            organizationId,
+            locationId,
+            itemId: newItem.id,
+            barcode: manualBarcode,
+            label: parsed.barcodeLabel?.trim() || null,
+          })
+          .returning();
+        assignedBarcode = createdBarcode?.barcode ?? manualBarcode;
+      } else {
+        const generatedBarcode = await generateNextBarcodeForItem(tx, {
+          organizationId,
+          locationId,
+          itemId: newItem.id,
+          label: parsed.barcodeLabel?.trim() || undefined,
+          onlyIfAutoEnabled: true,
+        });
+        assignedBarcode = generatedBarcode?.barcode ?? null;
+      }
 
-      return { ...newItem, barcode: generatedBarcode?.barcode ?? null };
+      return { ...newItem, barcode: assignedBarcode };
     });
 
     return NextResponse.json(result, { status: 201 });

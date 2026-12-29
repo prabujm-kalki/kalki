@@ -13,6 +13,7 @@ import { KalkiButton } from "@/components/ui/KalkiButton";
 import { KalkiSection } from "@/components/ui/KalkiSection";
 import { KalkiPageHeader } from "@/components/ui/KalkiPageHeader";
 import { KalkiActionBar } from "@/components/ui/KalkiActionBar";
+import { BarcodeSvg } from "@/components/inventory/BarcodeSvg";
 
 export default function CreateItemPage() {
   const [formData, setFormData] = useState({
@@ -43,6 +44,8 @@ export default function CreateItemPage() {
     fridaySurge: 25,
     saturdaySurge: 30,
     linkedVendors: [],
+    barcode: '',
+    barcodeLabel: '',
   });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -151,6 +154,8 @@ export default function CreateItemPage() {
           saturdaySurge: Number(formData.saturdaySurge),
           categoryId: formData.categoryId || undefined,
           subcategoryId: formData.subcategoryId || undefined,
+          barcode: formData.barcode.trim() || undefined,
+          barcodeLabel: formData.barcodeLabel.trim() || undefined,
           vendorIds: formData.linkedVendors.length > 0 ? formData.linkedVendors : ['00000000-0000-0000-0000-000000000000'],
         })
       });
@@ -592,6 +597,36 @@ export default function CreateItemPage() {
                 onChange={e => setFormData(p => ({ ...p, saturdaySurge: Number(e.target.value) }))} 
               />
             </div>
+          </div>
+        </KalkiSection>
+
+        <KalkiSection title="6. BARCODE (Optional)" icon="🏷️">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '1rem' }}>
+              <KalkiInput
+                label="Barcode / Manufacturer EAN (Optional)"
+                placeholder="Leave blank to auto-generate, or scan/enter code..."
+                value={formData.barcode}
+                onChange={e => setFormData(p => ({ ...p, barcode: e.target.value }))}
+              />
+              <KalkiInput
+                label="Barcode Label (Optional)"
+                placeholder="e.g. Case, Pack"
+                value={formData.barcodeLabel}
+                onChange={e => setFormData(p => ({ ...p, barcodeLabel: e.target.value }))}
+              />
+            </div>
+            {formData.barcode.trim() ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.5rem 0.75rem', borderRadius: '8px', border: '1px solid #e2e8f0', backgroundColor: '#f8fafc' }}>
+                <span style={{ fontSize: '0.8rem', color: '#475569', fontWeight: 600 }}>Preview:</span>
+                <BarcodeSvg value={formData.barcode.trim()} height={26} />
+                <code style={{ fontSize: '0.85rem', color: '#0f172a' }}>{formData.barcode.trim()}</code>
+              </div>
+            ) : (
+              <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                Leave blank to automatically assign the next sequential Code-128 barcode on save (when auto-generation is enabled in Inventory Settings).
+              </span>
+            )}
           </div>
         </KalkiSection>
         </>)}

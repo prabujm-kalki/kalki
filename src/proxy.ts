@@ -11,6 +11,7 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith("/static") ||
     pathname === "/privacy" ||
     pathname === "/terms" ||
+    pathname === "/forgot-password" ||
     pathname === "/favicon.ico" ||
     pathname.includes(".") // Exclude files
   ) {
