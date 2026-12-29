@@ -292,7 +292,7 @@ describe("POST /api/purchase-orders/[id]/send-whatsapp", () => {
         expect.stringMatching(/^\d{2}\/\d{2}\/\d{4}$/),
         "Kalki Groups - Anakalpalayam",
         expect.stringContaining("/public/po/tok-123"),
-        "Total Items: 12 (Please open the link to view all items)",
+        "Total Items: 12 (Please open the link below to view all items)",
       ],
       "org-1",
       "en"

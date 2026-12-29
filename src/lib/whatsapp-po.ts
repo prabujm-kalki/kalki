@@ -63,7 +63,7 @@ export function formatPoItemsSummary(
 
   if (activeLines.length > maxInlineItems) {
     return {
-      text: `Total Items: ${activeLines.length} (Please open the link to view all items)`,
+      text: `Total Items: ${activeLines.length} (Please open the link below to view all items)`,
       count: activeLines.length,
       isTruncated: true,
     };
@@ -181,6 +181,7 @@ export function buildPoWhatsappMessage(params: PoWhatsappParams): {
     : (params.orgName?.trim() || "");
 
   if (params.whatsappPoTemplate) {
+    const hasLinkPlaceholder = /{link}/i.test(params.whatsappPoTemplate);
     text = params.whatsappPoTemplate
       .replace(/{vendor}/g, params.vendorName?.trim() || "Vendor")
       .replace(/{poId}/g, poNum)
@@ -190,6 +191,9 @@ export function buildPoWhatsappMessage(params: PoWhatsappParams): {
       .replace(/{link}/g, publicUrl)
       .replace(/{date}/g, dateFormatted)
       .replace(/{location}|{branch}/g, params.locationName || "");
+    if (itemsSummary.isTruncated && !hasLinkPlaceholder && publicUrl) {
+      text = `${text}\n\nView all items: ${publicUrl}`;
+    }
   } else {
     const headerLines = [
       greeting,
@@ -209,6 +213,9 @@ export function buildPoWhatsappMessage(params: PoWhatsappParams): {
       if (itemsSummary.count > 0) {
         if (itemsSummary.isTruncated) {
           headerLines.push("", itemsList);
+          if (publicUrl) {
+            headerLines.push(`View all items: ${publicUrl}`);
+          }
         } else {
           headerLines.push("", `Order Items (${itemsSummary.count}):`, itemsList);
         }

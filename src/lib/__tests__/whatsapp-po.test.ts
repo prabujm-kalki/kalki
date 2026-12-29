@@ -36,7 +36,7 @@ describe("whatsapp-po formatting and localization", () => {
     const large = formatPoItemsSummary(twentyItems, { language: "en", multiline: true });
     expect(large.count).toBe(20);
     expect(large.isTruncated).toBe(true);
-    expect(large.text).toBe("Total Items: 20 (Please open the link to view all items)");
+    expect(large.text).toBe("Total Items: 20 (Please open the link below to view all items)");
   });
 
   it("builds structured multi-line PO message with greeting, store/location, date, and items", () => {
