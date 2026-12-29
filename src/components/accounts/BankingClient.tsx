@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import { Landmark, ArrowRightLeft, FileText, X, Search, RotateCcw, ChevronLeft, ChevronRight } from "lucide-react";
+import { Landmark, ArrowRightLeft, FileText, X, Search, RotateCcw, ChevronLeft, ChevronRight, EyeOff, SlidersHorizontal } from "lucide-react";
 import { useSessionView } from "@/components/AppShell";
-import { fetchBankAccounts, processContraTransfer, fetchAccountStatement } from "@/app/finance/banking-actions";
+import { fetchBankAccounts, fetchBankingAccountConfig, saveBankingAccountVisibility, processContraTransfer, fetchAccountStatement } from "@/app/finance/banking-actions";
 import { fetchLocations } from "@/app/finance/actions";
 
 export function BankingClient() {
@@ -18,6 +18,13 @@ export function BankingClient() {
   const [showTransferModal, setShowTransferModal] = useState(false);
   const [transfer, setTransfer] = useState({ fromAccountId: "", toAccountId: "", amount: "", narration: "" });
   const [submitting, setSubmitting] = useState(false);
+
+  // Account Visibility Configuration State
+  const [showConfigModal, setShowConfigModal] = useState(false);
+  const [configItems, setConfigItems] = useState<any[]>([]);
+  const [configLoading, setConfigLoading] = useState(false);
+  const [configSaving, setConfigSaving] = useState(false);
+  const [configSearch, setConfigSearch] = useState("");
 
   // Statement State
   const [selectedAccount, setSelectedAccount] = useState<any | null>(null);
@@ -176,6 +183,51 @@ export function BankingClient() {
     setSubmitting(false);
   };
 
+  const openConfigModal = async () => {
+    if (!selected) return;
+    const locId = selectedLocationId || selected.locationId;
+    setShowConfigModal(true);
+    setConfigSearch("");
+    setConfigLoading(true);
+    const res = await fetchBankingAccountConfig(selected.organizationId, locId);
+    if (res.success && res.data) {
+      setConfigItems(res.data);
+    }
+    setConfigLoading(false);
+  };
+
+  const handleHideAccount = async (e: React.MouseEvent, accId: string) => {
+    e.stopPropagation();
+    if (!selected) return;
+    const locId = selectedLocationId || selected.locationId;
+    setAccounts((prev) => prev.filter((a) => a.id !== accId));
+    if (selectedAccount?.id === accId) {
+      setSelectedAccount(null);
+      setStatement(null);
+    }
+    await saveBankingAccountVisibility(selected.organizationId, locId, [
+      { accountId: accId, visible: false },
+    ]);
+  };
+
+  const handleSaveConfig = async () => {
+    if (!selected) return;
+    const locId = selectedLocationId || selected.locationId;
+    setConfigSaving(true);
+    const updates = configItems.map((item) => ({
+      accountId: item.id,
+      visible: Boolean(item.isVisible),
+    }));
+    const res = await saveBankingAccountVisibility(selected.organizationId, locId, updates);
+    setConfigSaving(false);
+    if (res.success) {
+      setShowConfigModal(false);
+      loadAccounts();
+    } else {
+      alert("Failed to save configuration: " + res.error);
+    }
+  };
+
   if (!selected) return <div className="p-8 text-center">Please select an organization context.</div>;
 
   return (
@@ -188,7 +240,7 @@ export function BankingClient() {
           </h1>
           <p className="kalki-page-description">Manage vaults, petty cash, and internal bank transfers (Contra).</p>
         </div>
-        <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+        <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
           <select 
             value={selectedLocationId} 
             onChange={e => setSelectedLocationId(e.target.value)}
@@ -199,6 +251,9 @@ export function BankingClient() {
               <option key={l.id} value={l.id}>{l.name}</option>
             ))}
           </select>
+          <button type="button" onClick={openConfigModal} className="kalki-button kalki-button--secondary" style={{ height: "36px" }}>
+            <SlidersHorizontal size={15} style={{ marginRight: "6px" }} /> Configure Accounts
+          </button>
           <button onClick={() => setShowTransferModal(true)} className="kalki-button kalki-button--primary" style={{ height: "36px" }}>
             <ArrowRightLeft size={16} style={{ marginRight: "8px" }} /> Record Transfer
           </button>
@@ -234,9 +289,28 @@ export function BankingClient() {
               }}
             >
               <div className="kalki-section-content" style={{ paddingBottom: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "8px" }}>
                   <h3 style={{ fontWeight: 600, color: "var(--kalki-text-primary)", margin: 0 }}>{acc.name}</h3>
-                  <span style={{ fontSize: "12px", fontFamily: "monospace", color: "var(--kalki-text-secondary)" }}>{acc.code}</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <span style={{ fontSize: "12px", fontFamily: "monospace", color: "var(--kalki-text-secondary)" }}>{acc.code}</span>
+                    <button
+                      type="button"
+                      title="Hide from Bank & Cash Operations"
+                      onClick={(e) => handleHideAccount(e, acc.id)}
+                      style={{
+                        background: "transparent",
+                        border: "1px solid #e2e8f0",
+                        borderRadius: "4px",
+                        padding: "3px 5px",
+                        cursor: "pointer",
+                        color: "#64748b",
+                        display: "inline-flex",
+                        alignItems: "center",
+                      }}
+                    >
+                      <EyeOff size={13} />
+                    </button>
+                  </div>
                 </div>
                 {acc.description && <p style={{ fontSize: "13px", color: "var(--kalki-text-secondary)", margin: 0 }}>{acc.description}</p>}
               </div>
@@ -543,6 +617,108 @@ export function BankingClient() {
                 </div>
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {showConfigModal && (
+        <div className="kalki-modal-overlay">
+          <div className="kalki-modal" style={{ maxWidth: "560px", width: "95%" }}>
+            <div className="kalki-modal-header">
+              <h2 style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <SlidersHorizontal size={18} style={{ color: "var(--kalki-primary)" }} /> Configure Visible Accounts
+              </h2>
+              <button onClick={() => setShowConfigModal(false)} className="kalki-modal-close">&times;</button>
+            </div>
+            <div className="kalki-modal-content" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <p style={{ margin: 0, fontSize: "13px", color: "var(--kalki-text-secondary)" }}>
+                Choose which accounts to display on this page for the selected branch. You can hide unused cash/bank accounts or enable any other account (such as Owner&apos;s Drawings).
+              </p>
+              <div style={{ position: "relative" }}>
+                <Search size={14} style={{ position: "absolute", left: "10px", top: "50%", transform: "translateY(-50%)", color: "#64748b" }} />
+                <input
+                  type="text"
+                  value={configSearch}
+                  onChange={(e) => setConfigSearch(e.target.value)}
+                  placeholder="Search account by name or code..."
+                  className="kalki-input"
+                  style={{ paddingLeft: "30px" }}
+                />
+              </div>
+              <div style={{ maxHeight: "340px", overflowY: "auto", border: "1px solid var(--kalki-border)", borderRadius: "8px" }}>
+                {configLoading ? (
+                  <div style={{ padding: "24px", textAlign: "center", color: "var(--kalki-text-secondary)", fontSize: "13px" }}>
+                    Loading accounts...
+                  </div>
+                ) : (
+                  (() => {
+                    const q = configSearch.trim().toLowerCase();
+                    const filtered = configItems.filter((item) => {
+                      if (!q) return true;
+                      return (
+                        String(item.name || "").toLowerCase().includes(q) ||
+                        String(item.code || "").toLowerCase().includes(q) ||
+                        String(item.groupName || "").toLowerCase().includes(q)
+                      );
+                    });
+                    if (filtered.length === 0) {
+                      return (
+                        <div style={{ padding: "24px", textAlign: "center", color: "var(--kalki-text-secondary)", fontSize: "13px" }}>
+                          No matching accounts found.
+                        </div>
+                      );
+                    }
+                    return filtered.map((item) => (
+                      <label
+                        key={item.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "12px",
+                          padding: "10px 12px",
+                          borderBottom: "1px solid #f1f5f9",
+                          cursor: "pointer",
+                          backgroundColor: item.isVisible ? "#f8fafc" : "#ffffff",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(item.isVisible)}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setConfigItems((prev) =>
+                                prev.map((x) => (x.id === item.id ? { ...x, isVisible: checked } : x))
+                              );
+                            }}
+                          />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: "13px", fontWeight: 600, color: "#0f172a" }}>
+                              {item.code} - {item.name}
+                            </div>
+                            <div style={{ fontSize: "11px", color: "#64748b" }}>
+                              {item.groupName || item.accountType}
+                            </div>
+                          </div>
+                        </div>
+                        {item.isDefaultBankCash && (
+                          <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 6px", borderRadius: "999px", backgroundColor: "#dbeafe", color: "#1e40af", flexShrink: 0 }}>
+                            Bank/Cash
+                          </span>
+                        )}
+                      </label>
+                    ));
+                  })()
+                )}
+              </div>
+            </div>
+            <div className="kalki-modal-footer">
+              <button type="button" onClick={() => setShowConfigModal(false)} className="kalki-button kalki-button--secondary">Cancel</button>
+              <button type="button" onClick={handleSaveConfig} disabled={configSaving || configLoading} className="kalki-button kalki-button--primary">
+                {configSaving ? "Saving..." : "Save Configuration"}
+              </button>
+            </div>
           </div>
         </div>
       )}

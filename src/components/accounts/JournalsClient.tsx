@@ -306,6 +306,11 @@ export function JournalsClient() {
 
   useEffect(() => {
     if (!selected) return;
+    if (selected.locationId) {
+      setLines((prev) =>
+        prev.map((l) => (l.locationId ? l : { ...l, locationId: selected.locationId }))
+      );
+    }
     setLoading(true);
     Promise.all([
       fetchChartOfAccounts(selected.organizationId),
@@ -324,7 +329,7 @@ export function JournalsClient() {
   const isBalanced = Math.abs(totalDebit - totalCredit) < 0.01;
 
   const handleAddLine = () => {
-    setLines([...lines, { id: Date.now().toString(), accountId: "", locationId: "", debit: "", credit: "", narration: "" }]);
+    setLines([...lines, { id: Date.now().toString(), accountId: "", locationId: selected?.locationId || "", debit: "", credit: "", narration: "" }]);
   };
 
   const handleRemoveLine = (id: string) => {
@@ -385,8 +390,8 @@ export function JournalsClient() {
     if (res.success) {
       setSuccess("Journal entry posted successfully!");
       setLines([
-        { id: "1", accountId: "", locationId: "", debit: "", credit: "", narration: "" },
-        { id: "2", accountId: "", locationId: "", debit: "", credit: "", narration: "" },
+        { id: "1", accountId: "", locationId: selected.locationId || "", debit: "", credit: "", narration: "" },
+        { id: "2", accountId: "", locationId: selected.locationId || "", debit: "", credit: "", narration: "" },
       ]);
       setNarration("");
       fetchAccountBalances(selected.organizationId).then((balRes) => {

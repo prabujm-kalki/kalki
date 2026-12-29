@@ -3,8 +3,8 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/db";
-import { accounts, accountGroups, journalLineItems, journalEntries } from "@/db/schema";
-import { eq, and, sql, sum, inArray, asc } from "drizzle-orm";
+import { accounts, accountGroups, accountingMappings, journalLineItems, journalEntries } from "@/db/schema";
+import { eq, and, sql, sum, inArray, asc, like } from "drizzle-orm";
 import { postManualJournal } from "./actions";
 
 async function getAuthSession() {
@@ -45,10 +45,50 @@ export async function fetchBankAccounts(organizationId: string, locationId: stri
       );
     }
 
-    if (bankAccounts.length === 0) return { success: true, data: [] };
+    // 2. Load per-branch UI visibility overrides from accounting_mappings
+    const visibilityRows = await db
+      .select()
+      .from(accountingMappings)
+      .where(
+        and(
+          eq(accountingMappings.organizationId, organizationId),
+          eq(accountingMappings.sourceModule, "BANKING_UI"),
+          eq(accountingMappings.mappingType, "ACCOUNT_VISIBILITY"),
+          like(accountingMappings.sourceReferenceId, `${locationId}:%`)
+        )
+      );
+
+    const hiddenIds = new Set<string>();
+    const extraVisibleIds = new Set<string>();
+    const bankAccountIdSet = new Set(bankAccounts.map((a) => a.id));
+
+    for (const row of visibilityRows) {
+      if (!row.isActive) {
+        hiddenIds.add(row.accountId);
+      } else if (!bankAccountIdSet.has(row.accountId)) {
+        extraVisibleIds.add(row.accountId);
+      }
+    }
+
+    if (extraVisibleIds.size > 0) {
+      const extraAccounts = await db
+        .select()
+        .from(accounts)
+        .where(
+          and(
+            eq(accounts.organizationId, organizationId),
+            eq(accounts.isActive, true),
+            inArray(accounts.id, Array.from(extraVisibleIds))
+          )
+        );
+      bankAccounts = [...bankAccounts, ...extraAccounts];
+    }
+
+    const visibleAccounts = bankAccounts.filter((a) => !hiddenIds.has(a.id));
+    if (visibleAccounts.length === 0) return { success: true, data: [] };
 
     // 3. Get balances for these accounts at the specified location
-    const balances = await Promise.all(bankAccounts.map(async (acc) => {
+    const balances = await Promise.all(visibleAccounts.map(async (acc) => {
       const result = await db.select({
         totalDebit: sum(journalLineItems.debit),
         totalCredit: sum(journalLineItems.credit)
@@ -73,6 +113,99 @@ export async function fetchBankAccounts(organizationId: string, locationId: stri
     }));
 
     return { success: true, data: balances };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+}
+
+export async function fetchBankingAccountConfig(organizationId: string, locationId: string) {
+  const session = await getAuthSession();
+  if (!session?.user) throw new Error("Unauthorized");
+
+  try {
+    const [allGroups, allAccounts, visibilityRows] = await Promise.all([
+      db.select().from(accountGroups).where(eq(accountGroups.organizationId, organizationId)),
+      db.select().from(accounts).where(and(eq(accounts.organizationId, organizationId), eq(accounts.isActive, true))).orderBy(asc(accounts.code)),
+      db
+        .select()
+        .from(accountingMappings)
+        .where(
+          and(
+            eq(accountingMappings.organizationId, organizationId),
+            eq(accountingMappings.sourceModule, "BANKING_UI"),
+            eq(accountingMappings.mappingType, "ACCOUNT_VISIBILITY"),
+            like(accountingMappings.sourceReferenceId, `${locationId}:%`)
+          )
+        ),
+    ]);
+
+    const groupMap = new Map(allGroups.map((g) => [g.id, g]));
+    const bankGroupIds = new Set(
+      allGroups
+        .filter((g) => g.code === "1100" || g.code === "BANK_CASH" || g.systemCategory === "BANK_CASH")
+        .map((g) => g.id)
+    );
+    const overrideMap = new Map(visibilityRows.map((r) => [r.accountId, r.isActive]));
+
+    const items = allAccounts.map((acc) => {
+      const grp = groupMap.get(acc.accountGroupId);
+      const isDefaultBankCash =
+        bankGroupIds.size > 0
+          ? bankGroupIds.has(acc.accountGroupId)
+          : acc.code.startsWith("11") || acc.code.startsWith("BANK") || acc.code.startsWith("CASH");
+      const isVisible = overrideMap.has(acc.id) ? Boolean(overrideMap.get(acc.id)) : isDefaultBankCash;
+      return {
+        id: acc.id,
+        code: acc.code,
+        name: acc.name,
+        groupName: grp?.name || "",
+        accountType: grp?.systemCategory || "",
+        isDefaultBankCash,
+        isVisible,
+      };
+    });
+
+    return { success: true, data: items };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+}
+
+export async function saveBankingAccountVisibility(
+  organizationId: string,
+  locationId: string,
+  updates: { accountId: string; visible: boolean }[]
+) {
+  const session = await getAuthSession();
+  if (!session?.user) throw new Error("Unauthorized");
+
+  try {
+    for (const u of updates) {
+      const refId = `${locationId}:${u.accountId}`;
+      await db
+        .insert(accountingMappings)
+        .values({
+          organizationId,
+          sourceModule: "BANKING_UI",
+          mappingType: "ACCOUNT_VISIBILITY",
+          sourceReferenceId: refId,
+          accountId: u.accountId,
+          isActive: u.visible,
+        })
+        .onConflictDoUpdate({
+          target: [
+            accountingMappings.organizationId,
+            accountingMappings.sourceModule,
+            accountingMappings.mappingType,
+            accountingMappings.sourceReferenceId,
+          ],
+          set: {
+            isActive: u.visible,
+            updatedAt: new Date(),
+          },
+        });
+    }
+    return { success: true };
   } catch (error: any) {
     return { success: false, error: error.message };
   }
