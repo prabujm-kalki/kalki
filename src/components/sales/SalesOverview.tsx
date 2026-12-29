@@ -250,9 +250,9 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
   const orgLocQuery = selected ? `?organizationId=${selected.organizationId}&locationId=${selected.locationId}` : "";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1.125rem", width: "100%", maxWidth: "100%", padding: "1.25rem 1.5rem", boxSizing: "border-box", margin: "0 auto" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "1rem", width: "100%", maxWidth: "100%", padding: "1.25rem 1.5rem", boxSizing: "border-box", margin: "0 auto", backgroundColor: "#f8fafc", borderRadius: "0.75rem" }}>
       {/* Unified Top Action & Filter Bar */}
-      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "0.625rem", padding: "0.625rem 0.875rem", boxShadow: "0 1px 2px rgba(15, 23, 42, 0.03)" }}>
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem" }}>
           <Link
             href={`/sales/invoices${orgLocQuery}`}
@@ -405,10 +405,10 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
       {/* Single-Line 5-KPI Strip */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(168px, 1fr))", gap: "0.875rem", width: "100%" }}>
         {/* Card 1: Total Sales */}
-        <div className="card" style={{ padding: "0.875rem 1rem", borderRadius: "0.5rem", display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+        <div className="card" style={{ padding: "0.875rem 1rem", borderRadius: "0.625rem", display: "flex", flexDirection: "column", gap: "0.35rem", background: "linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%)", border: "1px solid #bbf7d0", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.02em" }}>Total Sales</span>
-            <div style={{ width: "26px", height: "26px", borderRadius: "6px", backgroundColor: "#dcfce7", display: "flex", alignItems: "center", justifyContent: "center", color: "#16a34a" }}>
+            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#166534", textTransform: "uppercase", letterSpacing: "0.02em" }}>Total Sales</span>
+            <div style={{ width: "26px", height: "26px", borderRadius: "6px", backgroundColor: "#16a34a", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff" }}>
               <ShoppingCart size={14} />
             </div>
           </div>
@@ -421,10 +421,10 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
         </div>
 
         {/* Card 2: Total Invoices */}
-        <div className="card" style={{ padding: "0.875rem 1rem", borderRadius: "0.5rem", display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+        <div className="card" style={{ padding: "0.875rem 1rem", borderRadius: "0.625rem", display: "flex", flexDirection: "column", gap: "0.35rem", background: "linear-gradient(135deg, #ffffff 0%, #eff6ff 100%)", border: "1px solid #dbeafe", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.02em" }}>Total Invoices</span>
-            <div style={{ width: "26px", height: "26px", borderRadius: "6px", backgroundColor: "#e0f2fe", display: "flex", alignItems: "center", justifyContent: "center", color: "#0284c7" }}>
+            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#1e40af", textTransform: "uppercase", letterSpacing: "0.02em" }}>Total Invoices</span>
+            <div style={{ width: "26px", height: "26px", borderRadius: "6px", backgroundColor: "#dbeafe", display: "flex", alignItems: "center", justifyContent: "center", color: "#0284c7" }}>
               <FileText size={14} />
             </div>
           </div>
@@ -439,15 +439,15 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
         {/* Card 3: Receivables */}
         <div 
           className="card" 
-          style={{ padding: "0.875rem 1rem", borderRadius: "0.5rem", display: "flex", flexDirection: "column", gap: "0.35rem", cursor: "pointer", transition: "transform 0.15s ease" }}
+          style={{ padding: "0.875rem 1rem", borderRadius: "0.625rem", display: "flex", flexDirection: "column", gap: "0.35rem", cursor: "pointer", transition: "transform 0.15s ease", background: "linear-gradient(135deg, #ffffff 0%, #fff7ed 100%)", border: "1px solid #fed7aa", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}
           onClick={() => selected && router.push(`/finance/sales-receivables/customer-balances?organizationId=${selected.organizationId}&locationId=${selected.locationId}`)}
           onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-2px)'}
           onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}
           title="View Customer Receivables & Balances"
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.02em", display: "inline-flex", alignItems: "center", gap: "0.2rem" }}>
-              Receivables <ArrowUpRight size={11} color="#94a3b8" />
+            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#9a3412", textTransform: "uppercase", letterSpacing: "0.02em", display: "inline-flex", alignItems: "center", gap: "0.2rem" }}>
+              Receivables <ArrowUpRight size={11} color="#ea580c" />
             </span>
             <div style={{ width: "26px", height: "26px", borderRadius: "6px", backgroundColor: "#ffedd5", display: "flex", alignItems: "center", justifyContent: "center", color: "#ea580c" }}>
               <Users size={14} />
@@ -464,15 +464,15 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
         {/* Card 4: Overdue */}
         <div 
           className="card" 
-          style={{ padding: "0.875rem 1rem", borderRadius: "0.5rem", display: "flex", flexDirection: "column", gap: "0.35rem", cursor: "pointer", transition: "transform 0.15s ease" }}
+          style={{ padding: "0.875rem 1rem", borderRadius: "0.625rem", display: "flex", flexDirection: "column", gap: "0.35rem", cursor: "pointer", transition: "transform 0.15s ease", background: "linear-gradient(135deg, #ffffff 0%, #fef2f2 100%)", border: "1px solid #fecaca", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}
           onClick={() => selected && router.push(`/finance/sales-receivables/invoices?organizationId=${selected.organizationId}&locationId=${selected.locationId}&filter=overdue`)}
           onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-2px)'}
           onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}
           title="View Overdue Invoices List"
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.02em", display: "inline-flex", alignItems: "center", gap: "0.2rem" }}>
-              Overdue <ArrowUpRight size={11} color="#94a3b8" />
+            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#991b1b", textTransform: "uppercase", letterSpacing: "0.02em", display: "inline-flex", alignItems: "center", gap: "0.2rem" }}>
+              Overdue <ArrowUpRight size={11} color="#dc2626" />
             </span>
             <div style={{ width: "26px", height: "26px", borderRadius: "6px", backgroundColor: "#fee2e2", display: "flex", alignItems: "center", justifyContent: "center", color: "#dc2626" }}>
               <Clock size={14} />
@@ -487,9 +487,9 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
         </div>
 
         {/* Card 5: Avg Order Value */}
-        <div className="card" style={{ padding: "0.875rem 1rem", borderRadius: "0.5rem", display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+        <div className="card" style={{ padding: "0.875rem 1rem", borderRadius: "0.625rem", display: "flex", flexDirection: "column", gap: "0.35rem", background: "linear-gradient(135deg, #ffffff 0%, #faf5ff 100%)", border: "1px solid #e9d5ff", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.02em" }}>Avg Order Value</span>
+            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#6b21a8", textTransform: "uppercase", letterSpacing: "0.02em" }}>Avg Order Value</span>
             <div style={{ width: "26px", height: "26px", borderRadius: "6px", backgroundColor: "#f3e8fd", display: "flex", alignItems: "center", justifyContent: "center", color: "#9333ea" }}>
               <TrendingUp size={14} />
             </div>
@@ -504,9 +504,9 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
       </div>
 
       {/* Charts Row */}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "1.5rem", width: "100%" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "1rem", width: "100%" }}>
         {/* Trend Chart */}
-        <div className="card" style={{ flex: "2 1 500px", padding: "1.5rem", borderRadius: "0.5rem" }}>
+        <div className="card" style={{ flex: "2 1 500px", padding: "1.25rem 1.5rem", borderRadius: "0.625rem", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
             <h3 style={{ fontSize: "1rem", fontWeight: "600" }}>Sales Trend</h3>
             <div style={{ display: "flex", gap: "0.5rem" }}>
@@ -568,7 +568,7 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
         </div>
 
         {/* Donut Chart */}
-        <div className="card" style={{ flex: "1 1 300px", padding: "1.5rem", borderRadius: "0.5rem", display: "flex", flexDirection: "column" }}>
+        <div className="card" style={{ flex: "1 1 300px", padding: "1.25rem 1.5rem", borderRadius: "0.625rem", display: "flex", flexDirection: "column", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}>
           <h3 style={{ fontSize: "1rem", fontWeight: "600", marginBottom: "0.5rem" }}>Sales by Category</h3>
           <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
             <div style={{ height: "150px", width: "100%", position: "relative" }}>
@@ -617,9 +617,9 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
       </div>
 
       {/* Tables Row */}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "1.5rem", width: "100%" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "1rem", width: "100%" }}>
         {/* Recent Sales Table */}
-        <div className="card" style={{ flex: "1.5 1 400px", padding: "1.25rem 1.5rem", borderRadius: "0.5rem", overflowY: 'auto' }}>
+        <div className="card" style={{ flex: "1.5 1 400px", padding: "1.25rem 1.5rem", borderRadius: "0.625rem", overflowY: 'auto', backgroundColor: "#ffffff", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
             <h3 style={{ fontSize: "1rem", fontWeight: "600" }}>Recent Sales</h3>
             <Link
@@ -681,7 +681,7 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
         </div>
 
         {/* Top Customers Table */}
-        <div className="card" style={{ flex: "1 1 300px", padding: "1.25rem 1.5rem", borderRadius: "0.5rem", overflowY: 'auto' }}>
+        <div className="card" style={{ flex: "1 1 300px", padding: "1.25rem 1.5rem", borderRadius: "0.625rem", overflowY: 'auto', backgroundColor: "#ffffff", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
             <h3 style={{ fontSize: "1rem", fontWeight: "600" }}>Top Customers</h3>
             <Link
