@@ -8,6 +8,7 @@ export async function proxy(request: NextRequest) {
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api") ||
+    pathname.startsWith("/public") ||
     pathname.startsWith("/static") ||
     pathname === "/privacy" ||
     pathname === "/terms" ||
