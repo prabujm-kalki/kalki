@@ -180,31 +180,58 @@ export async function saveBankingAccountVisibility(
   if (!session?.user) throw new Error("Unauthorized");
 
   try {
+    const existingRows = await db
+      .select({
+        id: accountingMappings.id,
+        sourceReferenceId: accountingMappings.sourceReferenceId,
+      })
+      .from(accountingMappings)
+      .where(
+        and(
+          eq(accountingMappings.organizationId, organizationId),
+          eq(accountingMappings.sourceModule, "BANKING_UI"),
+          eq(accountingMappings.mappingType, "ACCOUNT_VISIBILITY"),
+          like(accountingMappings.sourceReferenceId, `${locationId}:%`)
+        )
+      );
+
+    const existingByRef = new Map(existingRows.map((r) => [r.sourceReferenceId, r.id]));
+    const toInsert: {
+      organizationId: string;
+      sourceModule: string;
+      mappingType: string;
+      sourceReferenceId: string;
+      accountId: string;
+      isActive: boolean;
+    }[] = [];
+
     for (const u of updates) {
       const refId = `${locationId}:${u.accountId}`;
-      await db
-        .insert(accountingMappings)
-        .values({
+      const existingId = existingByRef.get(refId);
+      if (existingId) {
+        await db
+          .update(accountingMappings)
+          .set({
+            isActive: u.visible,
+            updatedAt: new Date(),
+          })
+          .where(eq(accountingMappings.id, existingId));
+      } else {
+        toInsert.push({
           organizationId,
           sourceModule: "BANKING_UI",
           mappingType: "ACCOUNT_VISIBILITY",
           sourceReferenceId: refId,
           accountId: u.accountId,
           isActive: u.visible,
-        })
-        .onConflictDoUpdate({
-          target: [
-            accountingMappings.organizationId,
-            accountingMappings.sourceModule,
-            accountingMappings.mappingType,
-            accountingMappings.sourceReferenceId,
-          ],
-          set: {
-            isActive: u.visible,
-            updatedAt: new Date(),
-          },
         });
+      }
     }
+
+    if (toInsert.length > 0) {
+      await db.insert(accountingMappings).values(toInsert);
+    }
+
     return { success: true };
   } catch (error: any) {
     return { success: false, error: error.message };
