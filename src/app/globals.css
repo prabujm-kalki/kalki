@@ -26,20 +26,20 @@
   display: flex; 
   height: 100vh; 
   overflow: hidden; 
-  background-color: var(--kalki-bg-app); 
+  background: linear-gradient(135deg, #f4f7fc 0%, #f1f5f9 42%, #faf6f1 74%, #f2f4fc 100%);
   font-family: 'Inter', system-ui, sans-serif; 
 }
 
 .kalki-sidebar { 
   width: 218px; 
-  background: linear-gradient(180deg, #211610 0%, #170f0b 55%, #120b08 100%);
-  border-right: 1px solid rgba(212, 175, 55, 0.22); 
+  background: linear-gradient(180deg, #252a36 0%, #1d222d 55%, #171b24 100%);
+  border-right: 1px solid rgba(255, 255, 255, 0.07); 
   display: flex; 
   flex-direction: column; 
   flex-shrink: 0; 
-  color: #e7dfd3;
+  color: #e2e8f0;
   transition: width 0.2s ease;
-  box-shadow: 2px 0 16px rgba(18, 11, 8, 0.14);
+  box-shadow: 2px 0 18px rgba(15, 23, 42, 0.14);
 }
 
 .kalki-sidebar--collapsed {
@@ -47,15 +47,37 @@
 }
 
 .kalki-topbar { 
-  height: 40px; 
-  background: linear-gradient(135deg, #2a1f1a, #1f1411);
-  border-bottom: 1px solid #d4af37;
-  color: #f3ede2; 
+  height: 46px; 
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid #e2e8f0;
+  color: #0f172a; 
   display: flex; 
   align-items: center; 
   justify-content: space-between; 
   padding: 0 var(--spacing-4); 
   flex-shrink: 0; 
+}
+
+.kalki-topbar-link {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #475569;
+  text-decoration: none;
+  padding: 4px 9px;
+  border-radius: 6px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+}
+
+.kalki-topbar-link:hover {
+  color: #0f172a;
+  background-color: #f1f5f9;
+}
+
+.kalki-topbar-link[data-active="true"] {
+  color: #0f172a;
+  background-color: #eef2ff;
 }
 
 .kalki-main-wrapper { 
@@ -78,15 +100,15 @@
 
 /* Sidebar Navigation */
 .kalki-sidebar-header {
-  min-height: 42px;
+  min-height: 46px;
   display: flex;
   align-items: center;
   padding: 5px 12px;
   font-weight: 700;
   font-size: 17px;
   background: transparent;
-  color: #f7f2e8;
-  border-bottom: 1px solid rgba(212, 175, 55, 0.14);
+  color: #f8fafc;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
   flex-shrink: 0;
   gap: 0.5rem;
 }
@@ -97,7 +119,7 @@
 }
 
 .kalki-sidebar-branch {
-  padding: 5px 10px 2px;
+  padding: 6px 10px 3px;
   flex-shrink: 0;
 }
 
@@ -106,15 +128,15 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(212, 175, 55, 0.22);
-  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
   padding: 4px 9px;
   transition: border-color 0.2s, background-color 0.2s;
 }
 
 .kalki-sidebar-branch-pill:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.1);
   border-color: rgba(212, 175, 55, 0.45);
 }
 
@@ -132,7 +154,7 @@
   -webkit-appearance: none;
   background: transparent;
   border: none;
-  color: #faf6ef;
+  color: #f8fafc;
   font-size: 13px;
   font-weight: 600;
   width: 100%;
@@ -143,8 +165,8 @@
 }
 
 .kalki-sidebar-branch-select option {
-  background: #1f1411;
-  color: #f5efe6;
+  background: #1d222d;
+  color: #f8fafc;
 }
 
 .kalki-sidebar-nav {
@@ -155,7 +177,7 @@
   gap: 1px;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(212, 175, 55, 0.22) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
 }
 
 .kalki-sidebar-group-label {
@@ -163,7 +185,7 @@
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #c8a86b;
+  color: #94a3b8;
   padding: 5px 10px 2px;
   line-height: 1.1;
   user-select: none;
@@ -171,7 +193,7 @@
 
 .kalki-sidebar-group-divider {
   height: 1px;
-  background: rgba(212, 175, 55, 0.14);
+  background: rgba(255, 255, 255, 0.08);
   margin: 5px 10px;
 }
 
@@ -181,7 +203,7 @@
   gap: 9px;
   padding: 4.5px 10px;
   border-radius: 7px;
-  color: #efe7da;
+  color: #cbd5e1;
   text-decoration: none;
   font-size: 14px;
   line-height: 1.15;
@@ -199,7 +221,7 @@
 }
 
 .kalki-sidebar-link-icon {
-  color: #cbb89d;
+  color: #94a3b8;
   flex-shrink: 0;
   transition: color 0.18s ease;
 }
@@ -214,12 +236,12 @@
 }
 
 .kalki-sidebar-link[data-active="true"] {
-  background: linear-gradient(90deg, rgba(212, 175, 55, 0.24) 0%, rgba(212, 175, 55, 0.06) 100%);
+  background: linear-gradient(90deg, rgba(212, 175, 55, 0.24) 0%, rgba(212, 175, 55, 0.07) 80%, transparent 100%);
   color: #ffffff;
   font-weight: 700;
   border-left: 3px solid #d4af37;
   border-radius: 0 7px 7px 0;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .kalki-sidebar-link[data-active="true"] .kalki-sidebar-link-icon {
@@ -228,12 +250,12 @@
 
 .kalki-sidebar-footer {
   padding: 4px 8px 5px;
-  border-top: 1px solid rgba(212, 175, 55, 0.16);
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
   display: flex;
   flex-direction: column;
   gap: 1px;
   flex-shrink: 0;
-  background: rgba(0, 0, 0, 0.14);
+  background: rgba(15, 19, 28, 0.35);
 }
 
 .kalki-sidebar-collapse-btn {
@@ -242,7 +264,7 @@
   gap: 9px;
   padding: 4.5px 10px;
   border-radius: 7px;
-  color: #cbb89d;
+  color: #94a3b8;
   background: transparent;
   border: none;
   font-size: 13.5px;
@@ -1447,3 +1469,150 @@ table.desktop-only {
     padding: 0 !important;
   }
 }
+
+/* =========================================================
+   Classy Dashboard Design System (Shared across Main, Sales, Purchasing, Finance)
+   ========================================================= */
+.kalki-glass-toolbar {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  border-radius: 14px;
+  padding: 10px 14px;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.kalki-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition: transform 0.14s ease, box-shadow 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+  white-space: nowrap;
+}
+
+.kalki-pill-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.kalki-pill-btn--primary {
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
+  color: #ffffff;
+  border: 1px solid transparent;
+  box-shadow: 0 3px 10px rgba(79, 70, 229, 0.28);
+}
+
+.kalki-pill-btn--primary:hover:not(:disabled) {
+  box-shadow: 0 5px 14px rgba(79, 70, 229, 0.36);
+}
+
+.kalki-pill-btn--mint {
+  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+
+.kalki-pill-btn--secondary {
+  background: #ffffff;
+  color: #334155;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.kalki-pill-btn--secondary:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+.kalki-surface-card {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  border-radius: 16px;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+}
+
+.kalki-kpi-card {
+  border-radius: 16px;
+  padding: 16px 18px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.kalki-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.07);
+}
+
+.kalki-kpi-card--mint {
+  background: linear-gradient(145deg, #ffffff 35%, #ecfdf5 100%);
+  border-color: #bbf7d0;
+}
+
+.kalki-kpi-card--sky {
+  background: linear-gradient(145deg, #ffffff 35%, #eff6ff 100%);
+  border-color: #bfdbfe;
+}
+
+.kalki-kpi-card--amber {
+  background: linear-gradient(145deg, #ffffff 35%, #fffbeb 100%);
+  border-color: #fde68a;
+}
+
+.kalki-kpi-card--rose {
+  background: linear-gradient(145deg, #ffffff 35%, #fff1f2 100%);
+  border-color: #fecdd3;
+}
+
+.kalki-kpi-card--lavender {
+  background: linear-gradient(145deg, #ffffff 35%, #f5f3ff 100%);
+  border-color: #ddd6fe;
+}
+
+.kalki-kpi-card--slate {
+  background: linear-gradient(145deg, #ffffff 35%, #f8fafc 100%);
+  border-color: #cbd5e1;
+}
+
+.kalki-kpi-icon-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.kalki-kpi-icon-badge--mint { background: #d1fae5; color: #059669; }
+.kalki-kpi-icon-badge--sky { background: #dbeafe; color: #2563eb; }
+.kalki-kpi-icon-badge--amber { background: #fef3c7; color: #d97706; }
+.kalki-kpi-icon-badge--rose { background: #ffe4e6; color: #e11d48; }
+.kalki-kpi-icon-badge--lavender { background: #ede9fe; color: #7c3aed; }
+.kalki-kpi-icon-badge--slate { background: #e2e8f0; color: #475569; }
+
+.kalki-trend-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.kalki-trend-pill--up { background: #dcfce7; color: #15803d; }
+.kalki-trend-pill--down { background: #ffe4e6; color: #be123c; }
+.kalki-trend-pill--neutral { background: #f1f5f9; color: #64748b; }

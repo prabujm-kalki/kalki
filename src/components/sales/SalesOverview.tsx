@@ -250,19 +250,13 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
   const orgLocQuery = selected ? `?organizationId=${selected.organizationId}&locationId=${selected.locationId}` : "";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1rem", width: "100%", maxWidth: "100%", padding: "1.25rem 1.5rem", boxSizing: "border-box", margin: "0 auto", backgroundColor: "#f8fafc", borderRadius: "0.75rem" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "1rem", width: "100%", maxWidth: "100%", padding: "1rem 1.25rem", boxSizing: "border-box", margin: "0 auto" }}>
       {/* Unified Top Action & Filter Bar */}
-      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "0.625rem", padding: "0.625rem 0.875rem", boxShadow: "0 1px 2px rgba(15, 23, 42, 0.03)" }}>
+      <div className="kalki-glass-toolbar">
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem" }}>
           <Link
             href={`/sales/orders/billing${orgLocQuery}`}
-            style={{
-              display: "inline-flex", alignItems: "center", gap: "0.375rem",
-              padding: "0.45rem 0.85rem", borderRadius: "0.375rem",
-              backgroundColor: "#2563eb", color: "#ffffff",
-              fontSize: "0.8rem", fontWeight: "600", textDecoration: "none",
-              boxShadow: "0 1px 2px rgba(37, 99, 235, 0.25)"
-            }}
+            className="kalki-pill-btn kalki-pill-btn--primary"
           >
             <Plus size={14} />
             <span>Create Invoice</span>
@@ -270,14 +264,8 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
 
           <Link
             href={`/finance/sales-receivables/customer-balances${orgLocQuery}`}
-            style={{
-              display: "inline-flex", alignItems: "center", gap: "0.375rem",
-              padding: "0.45rem 0.8rem", borderRadius: "0.375rem",
-              backgroundColor: "#ffffff", color: "#4f46e5",
-              border: "1px solid #e0e7ff",
-              fontSize: "0.8rem", fontWeight: "600", textDecoration: "none",
-              boxShadow: "0 1px 2px rgba(0, 0, 0, 0.04)"
-            }}
+            className="kalki-pill-btn kalki-pill-btn--secondary"
+            style={{ color: "#4338ca" }}
           >
             <IndianRupee size={14} />
             <span>Record Receipt</span>
@@ -285,14 +273,8 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
 
           <Link
             href={`/sales/returns/credit-notes${orgLocQuery}`}
-            style={{
-              display: "inline-flex", alignItems: "center", gap: "0.375rem",
-              padding: "0.45rem 0.8rem", borderRadius: "0.375rem",
-              backgroundColor: "#ffffff", color: "#7e22ce",
-              border: "1px solid #f3e8ff",
-              fontSize: "0.8rem", fontWeight: "600", textDecoration: "none",
-              boxShadow: "0 1px 2px rgba(0, 0, 0, 0.04)"
-            }}
+            className="kalki-pill-btn kalki-pill-btn--secondary"
+            style={{ color: "#6d28d9" }}
           >
             <Undo2 size={14} />
             <span>Credit Note</span>
@@ -300,14 +282,7 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
 
           <Link
             href={`/sales/day-close${orgLocQuery}`}
-            style={{
-              display: "inline-flex", alignItems: "center", gap: "0.375rem",
-              padding: "0.45rem 0.8rem", borderRadius: "0.375rem",
-              backgroundColor: "#f0fdf4", color: "#15803d",
-              border: "1px solid #bbf7d0",
-              fontSize: "0.8rem", fontWeight: "600", textDecoration: "none",
-              boxShadow: "0 1px 2px rgba(0, 0, 0, 0.04)"
-            }}
+            className="kalki-pill-btn kalki-pill-btn--mint"
           >
             <CalendarCheck size={14} />
             <span>EOD Close</span>
@@ -317,14 +292,7 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
             <button
               type="button"
               onClick={() => setMoreOpen((v) => !v)}
-              style={{
-                display: "inline-flex", alignItems: "center", gap: "0.25rem",
-                padding: "0.45rem 0.7rem", borderRadius: "0.375rem",
-                backgroundColor: "#ffffff", color: "#475569",
-                border: "1px solid #e2e8f0",
-                fontSize: "0.8rem", fontWeight: "500", cursor: "pointer",
-                boxShadow: "0 1px 2px rgba(0, 0, 0, 0.04)"
-              }}
+              className="kalki-pill-btn kalki-pill-btn--secondary"
             >
               <span>More</span>
               <ChevronDown size={13} />
@@ -403,16 +371,16 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
       </div>
 
       {/* Single-Line 5-KPI Strip */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(168px, 1fr))", gap: "0.875rem", width: "100%" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: "0.875rem", width: "100%" }}>
         {/* Card 1: Total Sales */}
-        <div className="card" style={{ padding: "0.875rem 1rem", borderRadius: "0.625rem", display: "flex", flexDirection: "column", gap: "0.35rem", background: "linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%)", border: "1px solid #bbf7d0", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}>
+        <div className="kalki-kpi-card kalki-kpi-card--mint" style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#166534", textTransform: "uppercase", letterSpacing: "0.02em" }}>Total Sales</span>
-            <div style={{ width: "26px", height: "26px", borderRadius: "6px", backgroundColor: "#16a34a", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff" }}>
-              <ShoppingCart size={14} />
+            <span style={{ fontSize: "0.72rem", fontWeight: "700", color: "#166534", textTransform: "uppercase", letterSpacing: "0.04em" }}>Total Sales</span>
+            <div className="kalki-kpi-icon-badge kalki-kpi-icon-badge--mint">
+              <ShoppingCart size={16} />
             </div>
           </div>
-          <div style={{ fontSize: "1.125rem", fontWeight: "700", color: "#0f172a", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
+          <div style={{ fontSize: "1.35rem", fontWeight: "800", color: "#0f172a", fontVariantNumeric: "tabular-nums", lineHeight: 1.15 }}>
             {formatCurrency(metrics.totalSales)}
           </div>
           <div>
@@ -421,14 +389,14 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
         </div>
 
         {/* Card 2: Total Invoices */}
-        <div className="card" style={{ padding: "0.875rem 1rem", borderRadius: "0.625rem", display: "flex", flexDirection: "column", gap: "0.35rem", background: "linear-gradient(135deg, #ffffff 0%, #eff6ff 100%)", border: "1px solid #dbeafe", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}>
+        <div className="kalki-kpi-card kalki-kpi-card--sky" style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#1e40af", textTransform: "uppercase", letterSpacing: "0.02em" }}>Total Invoices</span>
-            <div style={{ width: "26px", height: "26px", borderRadius: "6px", backgroundColor: "#dbeafe", display: "flex", alignItems: "center", justifyContent: "center", color: "#0284c7" }}>
-              <FileText size={14} />
+            <span style={{ fontSize: "0.72rem", fontWeight: "700", color: "#1e40af", textTransform: "uppercase", letterSpacing: "0.04em" }}>Total Invoices</span>
+            <div className="kalki-kpi-icon-badge kalki-kpi-icon-badge--sky">
+              <FileText size={16} />
             </div>
           </div>
-          <div style={{ fontSize: "1.125rem", fontWeight: "700", color: "#0f172a", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
+          <div style={{ fontSize: "1.35rem", fontWeight: "800", color: "#0f172a", fontVariantNumeric: "tabular-nums", lineHeight: 1.15 }}>
             {metrics.totalInvoices.toLocaleString('en-IN')}
           </div>
           <div>
@@ -438,22 +406,20 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
 
         {/* Card 3: Receivables */}
         <div 
-          className="card" 
-          style={{ padding: "0.875rem 1rem", borderRadius: "0.625rem", display: "flex", flexDirection: "column", gap: "0.35rem", cursor: "pointer", transition: "transform 0.15s ease", background: "linear-gradient(135deg, #ffffff 0%, #fff7ed 100%)", border: "1px solid #fed7aa", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}
+          className="kalki-kpi-card kalki-kpi-card--amber" 
+          style={{ display: "flex", flexDirection: "column", gap: "0.4rem", cursor: "pointer" }}
           onClick={() => selected && router.push(`/finance/sales-receivables/customer-balances?organizationId=${selected.organizationId}&locationId=${selected.locationId}`)}
-          onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-2px)'}
-          onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}
           title="View Customer Receivables & Balances"
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#9a3412", textTransform: "uppercase", letterSpacing: "0.02em", display: "inline-flex", alignItems: "center", gap: "0.2rem" }}>
-              Receivables <ArrowUpRight size={11} color="#ea580c" />
+            <span style={{ fontSize: "0.72rem", fontWeight: "700", color: "#b45309", textTransform: "uppercase", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: "0.2rem" }}>
+              Receivables <ArrowUpRight size={12} color="#d97706" />
             </span>
-            <div style={{ width: "26px", height: "26px", borderRadius: "6px", backgroundColor: "#ffedd5", display: "flex", alignItems: "center", justifyContent: "center", color: "#ea580c" }}>
-              <Users size={14} />
+            <div className="kalki-kpi-icon-badge kalki-kpi-icon-badge--amber">
+              <Users size={16} />
             </div>
           </div>
-          <div style={{ fontSize: "1.125rem", fontWeight: "700", color: "#0f172a", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
+          <div style={{ fontSize: "1.35rem", fontWeight: "800", color: "#0f172a", fontVariantNumeric: "tabular-nums", lineHeight: 1.15 }}>
             {formatCurrency(metrics.receivables)}
           </div>
           <div>
@@ -463,22 +429,20 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
 
         {/* Card 4: Overdue */}
         <div 
-          className="card" 
-          style={{ padding: "0.875rem 1rem", borderRadius: "0.625rem", display: "flex", flexDirection: "column", gap: "0.35rem", cursor: "pointer", transition: "transform 0.15s ease", background: "linear-gradient(135deg, #ffffff 0%, #fef2f2 100%)", border: "1px solid #fecaca", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}
+          className="kalki-kpi-card kalki-kpi-card--rose" 
+          style={{ display: "flex", flexDirection: "column", gap: "0.4rem", cursor: "pointer" }}
           onClick={() => selected && router.push(`/finance/sales-receivables/invoices?organizationId=${selected.organizationId}&locationId=${selected.locationId}&filter=overdue`)}
-          onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-2px)'}
-          onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}
           title="View Overdue Invoices List"
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#991b1b", textTransform: "uppercase", letterSpacing: "0.02em", display: "inline-flex", alignItems: "center", gap: "0.2rem" }}>
-              Overdue <ArrowUpRight size={11} color="#dc2626" />
+            <span style={{ fontSize: "0.72rem", fontWeight: "700", color: "#be123c", textTransform: "uppercase", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: "0.2rem" }}>
+              Overdue <ArrowUpRight size={12} color="#e11d48" />
             </span>
-            <div style={{ width: "26px", height: "26px", borderRadius: "6px", backgroundColor: "#fee2e2", display: "flex", alignItems: "center", justifyContent: "center", color: "#dc2626" }}>
-              <Clock size={14} />
+            <div className="kalki-kpi-icon-badge kalki-kpi-icon-badge--rose">
+              <Clock size={16} />
             </div>
           </div>
-          <div style={{ fontSize: "1.125rem", fontWeight: "700", color: metrics.overdue > 0 ? "#dc2626" : "#0f172a", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
+          <div style={{ fontSize: "1.35rem", fontWeight: "800", color: metrics.overdue > 0 ? "#be123c" : "#0f172a", fontVariantNumeric: "tabular-nums", lineHeight: 1.15 }}>
             {formatCurrency(metrics.overdue)}
           </div>
           <div>
@@ -487,14 +451,14 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
         </div>
 
         {/* Card 5: Avg Order Value */}
-        <div className="card" style={{ padding: "0.875rem 1rem", borderRadius: "0.625rem", display: "flex", flexDirection: "column", gap: "0.35rem", background: "linear-gradient(135deg, #ffffff 0%, #faf5ff 100%)", border: "1px solid #e9d5ff", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}>
+        <div className="kalki-kpi-card kalki-kpi-card--lavender" style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#6b21a8", textTransform: "uppercase", letterSpacing: "0.02em" }}>Avg Order Value</span>
-            <div style={{ width: "26px", height: "26px", borderRadius: "6px", backgroundColor: "#f3e8fd", display: "flex", alignItems: "center", justifyContent: "center", color: "#9333ea" }}>
-              <TrendingUp size={14} />
+            <span style={{ fontSize: "0.72rem", fontWeight: "700", color: "#6d28d9", textTransform: "uppercase", letterSpacing: "0.04em" }}>Avg Order Value</span>
+            <div className="kalki-kpi-icon-badge kalki-kpi-icon-badge--lavender">
+              <TrendingUp size={16} />
             </div>
           </div>
-          <div style={{ fontSize: "1.125rem", fontWeight: "700", color: "#0f172a", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
+          <div style={{ fontSize: "1.35rem", fontWeight: "800", color: "#0f172a", fontVariantNumeric: "tabular-nums", lineHeight: 1.15 }}>
             {formatCurrency(metrics.avgOrderValue)}
           </div>
           <div>
@@ -506,7 +470,7 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
       {/* Charts Row */}
       <div style={{ display: "flex", flexWrap: "wrap", gap: "1rem", width: "100%" }}>
         {/* Trend Chart */}
-        <div className="card" style={{ flex: "2 1 500px", padding: "1.25rem 1.5rem", borderRadius: "0.625rem", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}>
+        <div className="kalki-surface-card" style={{ flex: "2 1 500px", padding: "1.25rem 1.5rem" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
             <h3 style={{ fontSize: "1rem", fontWeight: "600" }}>Sales Trend</h3>
             <div style={{ display: "flex", gap: "0.5rem" }}>
@@ -532,12 +496,18 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
             {metrics.trendData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={metrics.trendData} margin={{ top: 10, right: 10, bottom: 0, left: -15 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
+                  <defs>
+                    <linearGradient id="salesBarGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#6366f1" stopOpacity={0.95} />
+                      <stop offset="100%" stopColor="#60a5fa" stopOpacity={0.75} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                   <XAxis
                     dataKey="name"
                     axisLine={false}
                     tickLine={false}
-                    tick={{ fontSize: 10, fill: "#6b7280" }}
+                    tick={{ fontSize: 10, fill: "#64748b" }}
                     dy={10}
                     tickFormatter={(val: string) => {
                       if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
@@ -547,16 +517,16 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
                       return val;
                     }}
                   />
-                  <YAxis yAxisId="left" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#6b7280" }} tickFormatter={(val) => val === 0 ? "0" : `${(val/1000).toFixed(0)}k`} />
+                  <YAxis yAxisId="left" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#64748b" }} tickFormatter={(val) => val === 0 ? "0" : `${(val/1000).toFixed(0)}k`} />
                   <YAxis yAxisId="right" orientation="right" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#16a34a" }} allowDecimals={false} />
                   <Tooltip 
                     formatter={(value: any, name: any) => [name === "sales" ? formatCurrency(Number(value || 0)) : value, name === "sales" ? "Sales" : "Orders"]}
-                    labelStyle={{ color: "#374151", fontWeight: "bold", marginBottom: "0.25rem", fontSize: "11px" }}
-                    contentStyle={{ borderRadius: "0.5rem", border: "none", boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)", fontSize: "11px" }}
+                    labelStyle={{ color: "#0f172a", fontWeight: "bold", marginBottom: "0.25rem", fontSize: "11px" }}
+                    contentStyle={{ borderRadius: "0.75rem", border: "1px solid #e2e8f0", boxShadow: "0 8px 20px -4px rgb(15 23 42 / 0.12)", fontSize: "11px" }}
                   />
-                  <Legend iconType="circle" wrapperStyle={{ fontSize: "11px", paddingTop: "10px" }} formatter={(value) => <span style={{ color: "#374151" }}>{value === "sales" ? "Sales" : "No. of Orders"}</span>}/>
-                  <Bar yAxisId="left" dataKey="sales" barSize={24} fill="#7cb3ff" radius={[4, 4, 0, 0]} />
-                  <Line yAxisId="right" type="monotone" dataKey="orders" stroke="#22c55e" strokeWidth={2} dot={{ r: 3, fill: "#22c55e", strokeWidth: 2, stroke: "#fff" }} activeDot={{ r: 5 }} />
+                  <Legend iconType="circle" wrapperStyle={{ fontSize: "11px", paddingTop: "10px" }} formatter={(value) => <span style={{ color: "#334155", fontWeight: 600 }}>{value === "sales" ? "Sales" : "No. of Orders"}</span>}/>
+                  <Bar yAxisId="left" dataKey="sales" barSize={22} fill="url(#salesBarGrad)" radius={[6, 6, 0, 0]} />
+                  <Line yAxisId="right" type="monotone" dataKey="orders" stroke="#22c55e" strokeWidth={2.5} dot={{ r: 3, fill: "#22c55e", strokeWidth: 2, stroke: "#fff" }} activeDot={{ r: 5 }} />
                 </ComposedChart>
               </ResponsiveContainer>
             ) : (
@@ -568,7 +538,7 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
         </div>
 
         {/* Donut Chart */}
-        <div className="card" style={{ flex: "1 1 300px", padding: "1.25rem 1.5rem", borderRadius: "0.625rem", display: "flex", flexDirection: "column", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}>
+        <div className="kalki-surface-card" style={{ flex: "1 1 300px", padding: "1.25rem 1.5rem", display: "flex", flexDirection: "column" }}>
           <h3 style={{ fontSize: "1rem", fontWeight: "600", marginBottom: "0.5rem" }}>Sales by Category</h3>
           <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
             <div style={{ height: "150px", width: "100%", position: "relative" }}>

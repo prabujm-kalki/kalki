@@ -80,87 +80,95 @@ export function FinanceDashboardClient() {
   };
 
   return (
-    <div className="kalki-main-content">
-      <div className="kalki-page-header" style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+    <div className="kalki-main-content" style={{ gap: "18px" }}>
+      <div className="kalki-glass-toolbar">
         <div>
-          <h1 className="kalki-page-title" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <Landmark size={24} style={{ color: "var(--kalki-primary)" }} />
+          <h1 style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "1.25rem", fontWeight: 700, color: "#0f172a", margin: 0 }}>
+            <Landmark size={20} style={{ color: "#4f46e5" }} />
             Central Finance Ledger
           </h1>
-          <p className="kalki-page-description">Real-time consolidated view of organizational finances.</p>
+          <p style={{ margin: "2px 0 0 0", fontSize: "0.8rem", color: "#64748b" }}>Real-time consolidated view of organizational finances.</p>
         </div>
-        <div style={{ display: "flex", gap: "12px" }}>
-          <button className="kalki-button kalki-button--secondary" onClick={() => window.location.reload()}>
-            <RefreshCw size={16} style={{ marginRight: "8px" }} /> Sync Ledgers
+        <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+          <button className="kalki-pill-btn kalki-pill-btn--secondary" onClick={() => window.location.reload()}>
+            <RefreshCw size={14} /> Sync Ledgers
           </button>
-          <button className="kalki-button kalki-button--primary">
-            <FileText size={16} style={{ marginRight: "8px" }} /> Export Tally Data
+          <button className="kalki-pill-btn kalki-pill-btn--primary">
+            <FileText size={14} /> Export Tally Data
           </button>
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "16px", marginBottom: "24px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "16px" }}>
         {/* Cash Position */}
-        <div className="kalki-section" style={{ position: "relative" }}>
-          <div className="kalki-section-content">
-            <div style={{ position: "absolute", top: "16px", right: "16px", opacity: 0.1 }}>
-              <Wallet size={64} color="var(--kalki-primary)" />
+        <div className="kalki-kpi-card kalki-kpi-card--mint" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <p style={{ fontSize: "12px", fontWeight: 700, color: "#166534", textTransform: "uppercase", letterSpacing: "0.04em", margin: 0 }}>Net Cash / Bank</p>
+            <div className="kalki-kpi-icon-badge kalki-kpi-icon-badge--mint">
+              <Wallet size={17} />
             </div>
-            <p style={{ fontSize: "12px", fontWeight: 600, color: "var(--kalki-text-secondary)", textTransform: "uppercase", marginBottom: "8px", margin: 0 }}>Net Cash / Bank</p>
-            <h3 style={{ fontSize: "28px", fontWeight: "bold", margin: "4px 0 16px 0", color: "var(--kalki-text-primary)" }}>{formatCurrency(cashBalance)}</h3>
-            <div style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "12px", fontWeight: 500, color: "#16a34a", background: "#dcfce7", padding: "4px 8px", borderRadius: "4px" }}>
-              <ArrowUpRight size={14} /> Positive Liquidity
-            </div>
+          </div>
+          <h3 style={{ fontSize: "24px", fontWeight: 800, margin: "4px 0", color: "#0f172a", fontVariantNumeric: "tabular-nums" }}>{formatCurrency(cashBalance)}</h3>
+          <div>
+            <span className="kalki-trend-pill kalki-trend-pill--up">
+              <ArrowUpRight size={13} /> Positive Liquidity
+            </span>
           </div>
         </div>
 
         {/* Total Payables */}
-        <div className="kalki-section" style={{ position: "relative" }}>
-          <div className="kalki-section-content">
-            <div style={{ position: "absolute", top: "16px", right: "16px", opacity: 0.1 }}>
-              <TrendingUp size={64} color="var(--kalki-danger)" />
+        <div className="kalki-kpi-card kalki-kpi-card--rose" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <p style={{ fontSize: "12px", fontWeight: 700, color: "#be123c", textTransform: "uppercase", letterSpacing: "0.04em", margin: 0 }}>Vendor Payables</p>
+            <div className="kalki-kpi-icon-badge kalki-kpi-icon-badge--rose">
+              <TrendingUp size={17} />
             </div>
-            <p style={{ fontSize: "12px", fontWeight: 600, color: "var(--kalki-text-secondary)", textTransform: "uppercase", marginBottom: "8px", margin: 0 }}>Vendor Payables</p>
-            <h3 style={{ fontSize: "28px", fontWeight: "bold", margin: "4px 0 16px 0", color: "var(--kalki-text-primary)" }}>{formatCurrency(payableBalance)}</h3>
-            <div style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "12px", fontWeight: 500, color: "var(--kalki-danger)", background: "#fee2e2", padding: "4px 8px", borderRadius: "4px" }}>
-              <ArrowDownRight size={14} /> Total Liability
-            </div>
+          </div>
+          <h3 style={{ fontSize: "24px", fontWeight: 800, margin: "4px 0", color: "#0f172a", fontVariantNumeric: "tabular-nums" }}>{formatCurrency(payableBalance)}</h3>
+          <div>
+            <span className="kalki-trend-pill kalki-trend-pill--down">
+              <ArrowDownRight size={13} /> Total Liability
+            </span>
           </div>
         </div>
 
         {/* Revenue */}
-        <div className="kalki-section" style={{ position: "relative" }}>
-          <div className="kalki-section-content">
-            <div style={{ position: "absolute", top: "16px", right: "16px", opacity: 0.1 }}>
-              <TrendingUp size={64} color="var(--kalki-primary)" />
+        <div className="kalki-kpi-card kalki-kpi-card--sky" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <p style={{ fontSize: "12px", fontWeight: 700, color: "#1e40af", textTransform: "uppercase", letterSpacing: "0.04em", margin: 0 }}>Sales Revenue</p>
+            <div className="kalki-kpi-icon-badge kalki-kpi-icon-badge--sky">
+              <TrendingUp size={17} />
             </div>
-            <p style={{ fontSize: "12px", fontWeight: 600, color: "var(--kalki-text-secondary)", textTransform: "uppercase", marginBottom: "8px", margin: 0 }}>Sales Revenue</p>
-            <h3 style={{ fontSize: "28px", fontWeight: "bold", margin: "4px 0 16px 0", color: "var(--kalki-text-primary)" }}>{formatCurrency(revenueBalance)}</h3>
-            <div style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "12px", fontWeight: 500, color: "var(--kalki-primary)", background: "#dbeafe", padding: "4px 8px", borderRadius: "4px" }}>
-              <ArrowUpRight size={14} /> Recognized Income
-            </div>
+          </div>
+          <h3 style={{ fontSize: "24px", fontWeight: 800, margin: "4px 0", color: "#0f172a", fontVariantNumeric: "tabular-nums" }}>{formatCurrency(revenueBalance)}</h3>
+          <div>
+            <span className="kalki-trend-pill" style={{ background: "#dbeafe", color: "#1d4ed8" }}>
+              <ArrowUpRight size={13} /> Recognized Income
+            </span>
           </div>
         </div>
 
         {/* Pending Approvals */}
-        <div className="kalki-section" style={{ position: "relative" }}>
-          <div className="kalki-section-content">
-            <div style={{ position: "absolute", top: "16px", right: "16px", opacity: 0.1 }}>
-              <AlertCircle size={64} color="#f59e0b" />
+        <div className="kalki-kpi-card kalki-kpi-card--amber" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <p style={{ fontSize: "12px", fontWeight: 700, color: "#b45309", textTransform: "uppercase", letterSpacing: "0.04em", margin: 0 }}>Pending Approvals</p>
+            <div className="kalki-kpi-icon-badge kalki-kpi-icon-badge--amber">
+              <AlertCircle size={17} />
             </div>
-            <p style={{ fontSize: "12px", fontWeight: 600, color: "var(--kalki-text-secondary)", textTransform: "uppercase", marginBottom: "8px", margin: 0 }}>Pending Approvals</p>
-            <h3 style={{ fontSize: "28px", fontWeight: "bold", margin: "4px 0 16px 0", color: "var(--kalki-text-primary)" }}>{pendingApprovals}</h3>
-            <div style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "12px", fontWeight: 500, color: "#d97706", background: "#fef3c7", padding: "4px 8px", borderRadius: "4px" }}>
+          </div>
+          <h3 style={{ fontSize: "24px", fontWeight: 800, margin: "4px 0", color: "#0f172a", fontVariantNumeric: "tabular-nums" }}>{pendingApprovals}</h3>
+          <div>
+            <span className="kalki-trend-pill" style={{ background: "#fef3c7", color: "#b45309" }}>
               Requires Maker/Checker
-            </div>
+            </span>
           </div>
         </div>
       </div>
 
-      <div className="kalki-section">
-        <div className="kalki-section-header">
-          <div className="kalki-section-title">
-            <RefreshCw size={16} style={{ color: "var(--kalki-primary)" }} />
+      <div className="kalki-surface-card" style={{ overflow: "hidden" }}>
+        <div className="kalki-section-header" style={{ padding: "14px 18px", borderBottom: "1px solid #f1f5f9" }}>
+          <div className="kalki-section-title" style={{ fontWeight: 700, color: "#0f172a" }}>
+            <RefreshCw size={16} style={{ color: "#4f46e5" }} />
             Live Ledger Stream
           </div>
         </div>

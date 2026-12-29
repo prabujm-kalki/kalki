@@ -401,13 +401,13 @@ function AppShellContent({ children }: { children: ReactNode }) {
                 <button 
                   className="kalki-mobile-only kalki-hamburger-btn"
                   onClick={() => setIsMobileMenuOpen(true)}
-                  style={{ background: 'none', border: 'none', color: 'white', padding: '4px', cursor: 'pointer', display: 'flex', alignItems: 'center', flexShrink: 0 }}
+                  style={{ background: 'none', border: 'none', color: '#334155', padding: '4px', cursor: 'pointer', display: 'flex', alignItems: 'center', flexShrink: 0 }}
                 >
                   <Menu size={24} />
                 </button>
                 <select
                   className="kalki-select"
-                  style={{ width: 'auto', minWidth: 0, flex: '0 1 250px', maxWidth: '250px', textOverflow: 'ellipsis', padding: '0.25rem 2rem 0.25rem 0.75rem', fontSize: '0.85rem', whiteSpace: 'nowrap' }}
+                  style={{ width: 'auto', minWidth: 0, flex: '0 1 250px', maxWidth: '250px', textOverflow: 'ellipsis', padding: '0.3rem 2rem 0.3rem 0.75rem', fontSize: '0.84rem', fontWeight: 600, whiteSpace: 'nowrap', borderRadius: '8px', borderColor: '#e2e8f0', backgroundColor: '#ffffff', color: '#0f172a' }}
                   value={selected ? scopeKey(selected) : ""}
                   onChange={(event) => changeScope(event.target.value)}
                 >
@@ -421,7 +421,8 @@ function AppShellContent({ children }: { children: ReactNode }) {
                 
                 <Link
                   href={selected ? `/work?organizationId=${selected.organizationId}&locationId=${selected.locationId}` : "/work"}
-                  style={{ fontSize: '0.85rem', color: 'rgba(255, 255, 255, 1)', textDecoration: 'none' }}
+                  className="kalki-topbar-link"
+                  data-active={pathname.startsWith("/work")}
                 >
                   Work
                 </Link>
@@ -429,7 +430,8 @@ function AppShellContent({ children }: { children: ReactNode }) {
                 {selected && (
                   <Link
                     href={`/approvals?organizationId=${selected.organizationId}&locationId=${selected.locationId}`}
-                    style={{ fontSize: '0.85rem', color: 'rgba(255, 255, 255, 1)', textDecoration: 'none' }}
+                    className="kalki-topbar-link"
+                    data-active={pathname.startsWith("/approvals")}
                   >
                     Approvals
                   </Link>
@@ -438,7 +440,8 @@ function AppShellContent({ children }: { children: ReactNode }) {
                 {selected && (
                   <Link
                     href={`/reports?organizationId=${selected.organizationId}&locationId=${selected.locationId}`}
-                    style={{ fontSize: '0.85rem', color: 'rgba(255, 255, 255, 1)', textDecoration: 'none' }}
+                    className="kalki-topbar-link"
+                    data-active={pathname.startsWith("/reports")}
                   >
                     Reports
                   </Link>
@@ -447,7 +450,8 @@ function AppShellContent({ children }: { children: ReactNode }) {
                 {session.isOwner && selected && (
                   <Link
                     href={`/audit?organizationId=${selected.organizationId}&locationId=${selected.locationId}`}
-                    style={{ fontSize: '0.85rem', color: 'rgba(255, 255, 255, 1)', textDecoration: 'none' }}
+                    className="kalki-topbar-link"
+                    data-active={pathname.startsWith("/audit")}
                   >
                     Audit
                   </Link>
@@ -463,18 +467,19 @@ function AppShellContent({ children }: { children: ReactNode }) {
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '6px',
-                    padding: '4px 10px',
-                    borderRadius: '6px',
-                    border: '1px solid rgba(212, 175, 55, 0.4)',
-                    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-                    color: '#f3ede2',
+                    padding: '5px 11px',
+                    borderRadius: '8px',
+                    border: '1px solid #e2e8f0',
+                    backgroundColor: '#f8fafc',
+                    color: '#475569',
                     fontSize: '0.78rem',
+                    fontWeight: 500,
                     cursor: 'pointer',
                   }}
                 >
                   <Search size={13} />
                   <span>Search</span>
-                  <span style={{ opacity: 0.7, fontSize: '0.7rem' }}>Ctrl+K</span>
+                  <span style={{ opacity: 0.8, fontSize: '0.68rem', backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '4px', padding: '1px 5px', color: '#64748b' }}>Ctrl+K</span>
                 </button>
                 {/* User Profile Avatar (Google-style round badge) */}
                 <button

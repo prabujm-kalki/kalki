@@ -158,10 +158,10 @@ export function ExecutiveCockpitClient({ pulse }: ExecutiveCockpitClientProps) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
       {/* 1. Header Context Indicator + Date Range Hub */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: "12px" }}>
+      <div className="kalki-glass-toolbar">
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <h1 style={{ fontSize: "1.75rem", fontWeight: 800, color: "var(--kalki-text-primary, #0f172a)", margin: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <h1 style={{ fontSize: "1.35rem", fontWeight: 800, color: "#0f172a", margin: 0 }}>
               Executive Operational Cockpit
             </h1>
             <span
@@ -178,7 +178,7 @@ export function ExecutiveCockpitClient({ pulse }: ExecutiveCockpitClientProps) {
               {scope.isAllLocations ? "🏢 All Locations (HQ Rollup)" : `📍 ${scope.locationName || "Single Branch"}`}
             </span>
           </div>
-          <p style={{ margin: "4px 0 0 0", fontSize: "0.875rem", color: "var(--kalki-text-secondary, #64748b)" }}>
+          <p style={{ margin: "3px 0 0 0", fontSize: "0.82rem", color: "#64748b" }}>
             Real-time multi-departmental bottlenecks, priority task tracking, and floor attendance.
           </p>
         </div>
@@ -187,22 +187,9 @@ export function ExecutiveCockpitClient({ pulse }: ExecutiveCockpitClientProps) {
         <div style={{ position: "relative" }}>
           <button
             onClick={() => setIsDateMenuOpen(!isDateMenuOpen)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-              background: "#ffffff",
-              border: "1px solid #cbd5e1",
-              padding: "8px 14px",
-              borderRadius: "8px",
-              fontSize: "0.85rem",
-              fontWeight: 700,
-              color: "#334155",
-              cursor: "pointer",
-              boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
-            }}
+            className="kalki-pill-btn kalki-pill-btn--secondary"
           >
-            <Calendar size={16} color="#d97706" />
+            <Calendar size={15} color="#4f46e5" />
             <span>Range: {getPresetLabel()}</span>
             <ChevronDown size={14} color="#64748b" />
           </button>
@@ -307,19 +294,19 @@ export function ExecutiveCockpitClient({ pulse }: ExecutiveCockpitClientProps) {
           href={buildFilteredUrl("/attendance/reports", { status: "PRESENT" }, currentScope)}
           style={{ textDecoration: "none", color: "inherit" }}
         >
-          <div className="card" style={{ padding: "16px", borderTop: "3px solid #10b981", transition: "transform 0.15s, box-shadow 0.15s", cursor: "pointer" }}>
-            <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>
+          <div className="kalki-kpi-card kalki-kpi-card--mint" style={{ cursor: "pointer" }}>
+            <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#166534", textTransform: "uppercase", letterSpacing: "0.04em" }}>
               Live Attendance
             </div>
             <div style={{ display: "flex", alignItems: "baseline", gap: "8px", margin: "6px 0" }}>
               <span style={{ fontSize: "1.6rem", fontWeight: 800, color: "#0f172a" }}>
                 {attendance.clockedIn} / {attendance.totalScheduled}
               </span>
-              <span style={{ fontSize: "0.75rem", fontWeight: 700, padding: "2px 8px", borderRadius: "12px", background: "#ecfdf5", color: "#047857" }}>
+              <span className="kalki-trend-pill kalki-trend-pill--up">
                 {attendance.presentRate}%
               </span>
             </div>
-            <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
+            <div style={{ fontSize: "0.75rem", color: "#475569", fontWeight: 500 }}>
               {attendance.lateArrivals} Late · {attendance.absentCount} Absent
             </div>
           </div>
@@ -330,19 +317,19 @@ export function ExecutiveCockpitClient({ pulse }: ExecutiveCockpitClientProps) {
           href={buildFilteredUrl("/tasks", { priority: "high", status: "overdue" }, currentScope)}
           style={{ textDecoration: "none", color: "inherit" }}
         >
-          <div className="card" style={{ padding: "16px", borderTop: "3px solid #ef4444", transition: "transform 0.15s, box-shadow 0.15s", cursor: "pointer" }}>
-            <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>
+          <div className="kalki-kpi-card kalki-kpi-card--rose" style={{ cursor: "pointer" }}>
+            <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#be123c", textTransform: "uppercase", letterSpacing: "0.04em" }}>
               High Priority Overdue
             </div>
             <div style={{ display: "flex", alignItems: "baseline", gap: "8px", margin: "6px 0" }}>
-              <span style={{ fontSize: "1.6rem", fontWeight: 800, color: highPriority.overdue > 0 ? "#dc2626" : "#0f172a" }}>
+              <span style={{ fontSize: "1.6rem", fontWeight: 800, color: highPriority.overdue > 0 ? "#be123c" : "#0f172a" }}>
                 {highPriority.overdue}
               </span>
-              <span style={{ fontSize: "0.75rem", fontWeight: 700, padding: "2px 8px", borderRadius: "12px", background: highPriority.overdue > 0 ? "#fef2f2" : "#f1f5f9", color: highPriority.overdue > 0 ? "#dc2626" : "#475569" }}>
+              <span className={`kalki-trend-pill ${highPriority.overdue > 0 ? "kalki-trend-pill--down" : "kalki-trend-pill--neutral"}`}>
                 {highPriority.inProgress} In-Progress
               </span>
             </div>
-            <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
+            <div style={{ fontSize: "0.75rem", color: "#475569", fontWeight: 500 }}>
               {highPriority.completed} of {highPriority.total} Completed
             </div>
           </div>
@@ -353,31 +340,31 @@ export function ExecutiveCockpitClient({ pulse }: ExecutiveCockpitClientProps) {
           href={buildFilteredUrl("/purchasing/purchase-orders", { status: "PENDING" }, currentScope)}
           style={{ textDecoration: "none", color: "inherit" }}
         >
-          <div className="card" style={{ padding: "16px", borderTop: "3px solid #f59e0b", transition: "transform 0.15s, box-shadow 0.15s", cursor: "pointer" }}>
-            <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>
+          <div className="kalki-kpi-card kalki-kpi-card--amber" style={{ cursor: "pointer" }}>
+            <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#b45309", textTransform: "uppercase", letterSpacing: "0.04em" }}>
               Pending PO Approvals
             </div>
             <div style={{ display: "flex", alignItems: "baseline", gap: "8px", margin: "6px 0" }}>
               <span style={{ fontSize: "1.6rem", fontWeight: 800, color: "#b45309" }}>
                 {purchasing.pendingPoCount}
               </span>
-              <span style={{ fontSize: "0.75rem", fontWeight: 700, padding: "2px 8px", borderRadius: "12px", background: "#fffbeb", color: "#b45309" }}>
+              <span className="kalki-trend-pill" style={{ background: "#fef3c7", color: "#b45309" }}>
                 Requires Auth
               </span>
             </div>
-            <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
+            <div style={{ fontSize: "0.75rem", color: "#475569", fontWeight: 500 }}>
               {purchasing.pendingSpotPurchasesCount} Spot Audits Pending
             </div>
           </div>
         </Link>
 
         {/* 48h Catering Orders Card */}
-        <div className="card" style={{ padding: "16px", borderTop: "3px solid #8b5cf6", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+        <div className="kalki-kpi-card kalki-kpi-card--lavender" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
           <div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <Link
                 href={buildFilteredUrl("/events", { timeframe: "48h" }, currentScope)}
-                style={{ textDecoration: "none", fontSize: "0.75rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}
+                style={{ textDecoration: "none", fontSize: "0.75rem", fontWeight: 700, color: "#6d28d9", textTransform: "uppercase", letterSpacing: "0.04em" }}
               >
                 Events (Next 48 Hours)
               </Link>
@@ -391,17 +378,11 @@ export function ExecutiveCockpitClient({ pulse }: ExecutiveCockpitClientProps) {
               </Link>
               <Link
                 href={buildFilteredUrl("/crm/leads", { stage: "NEW_ENQUIRY" }, currentScope)}
+                className="kalki-trend-pill"
                 style={{
                   textDecoration: "none",
-                  fontSize: "0.75rem",
-                  fontWeight: 700,
-                  padding: "2px 8px",
-                  borderRadius: "12px",
-                  background: "#f3e8ff",
+                  background: "#ede9fe",
                   color: "#6b21a8",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "3px"
                 }}
                 title="View Open Enquiries in CRM Leads"
               >
@@ -409,10 +390,10 @@ export function ExecutiveCockpitClient({ pulse }: ExecutiveCockpitClientProps) {
               </Link>
             </div>
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "0.75rem", color: "#64748b", marginTop: "4px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "0.75rem", color: "#475569", fontWeight: 500, marginTop: "4px" }}>
             <Link
               href={buildFilteredUrl("/events", { timeframe: "48h" }, currentScope)}
-              style={{ textDecoration: "none", color: "#64748b" }}
+              style={{ textDecoration: "none", color: "#475569" }}
             >
               Upcoming Banquets & Catering
             </Link>
@@ -429,7 +410,7 @@ export function ExecutiveCockpitClient({ pulse }: ExecutiveCockpitClientProps) {
         }}
       >
         {/* SEGMENT 1: 3-Tier Priority Tasks Matrix (High, Medium, Low) */}
-        <div className="card" style={{ padding: "20px", display: "flex", flexDirection: "column" }}>
+        <div className="kalki-surface-card" style={{ padding: "20px", display: "flex", flexDirection: "column" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", borderBottom: "1px solid #e2e8f0", paddingBottom: "12px" }}>
             <div style={{ fontWeight: 700, fontSize: "1.05rem", color: "#0f172a", display: "flex", alignItems: "center", gap: "8px" }}>
               <span>📋</span> Tasks & Shift Routines by Priority
@@ -497,7 +478,7 @@ export function ExecutiveCockpitClient({ pulse }: ExecutiveCockpitClientProps) {
         </div>
 
         {/* SEGMENT 2: People & Live Floor Attendance */}
-        <div className="card" style={{ padding: "20px", display: "flex", flexDirection: "column" }}>
+        <div className="kalki-surface-card" style={{ padding: "20px", display: "flex", flexDirection: "column" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", borderBottom: "1px solid #e2e8f0", paddingBottom: "12px" }}>
             <div style={{ fontWeight: 700, fontSize: "1.05rem", color: "#0f172a", display: "flex", alignItems: "center", gap: "8px" }}>
               <span>👥</span> People & Live Floor Attendance
@@ -592,7 +573,7 @@ export function ExecutiveCockpitClient({ pulse }: ExecutiveCockpitClientProps) {
         </div>
 
         {/* SEGMENT 3: Purchasing & Requisitions Queue */}
-        <div className="card" style={{ padding: "20px", display: "flex", flexDirection: "column" }}>
+        <div className="kalki-surface-card" style={{ padding: "20px", display: "flex", flexDirection: "column" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", borderBottom: "1px solid #e2e8f0", paddingBottom: "12px" }}>
             <div style={{ fontWeight: 700, fontSize: "1.05rem", color: "#0f172a", display: "flex", alignItems: "center", gap: "8px" }}>
               <span>🛒</span> Purchasing & Procurement Queue
@@ -635,7 +616,7 @@ export function ExecutiveCockpitClient({ pulse }: ExecutiveCockpitClientProps) {
         </div>
 
         {/* SEGMENT 4: Catering Orders & Upcoming Events (48h) */}
-        <div className="card" style={{ padding: "20px", display: "flex", flexDirection: "column" }}>
+        <div className="kalki-surface-card" style={{ padding: "20px", display: "flex", flexDirection: "column" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", borderBottom: "1px solid #e2e8f0", paddingBottom: "12px" }}>
             <div style={{ fontWeight: 700, fontSize: "1.05rem", color: "#0f172a", display: "flex", alignItems: "center", gap: "8px" }}>
               <span>🎉</span> Catering Orders & Banquets (Next 48 Hours)
@@ -706,7 +687,7 @@ export function ExecutiveCockpitClient({ pulse }: ExecutiveCockpitClientProps) {
 
       {/* 4. Branch Comparison Matrix (Visible when All Locations is Active) */}
       {scope.isAllLocations && branchComparison.length > 0 && (
-        <div className="card" style={{ padding: "20px" }}>
+        <div className="kalki-surface-card" style={{ padding: "20px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
             <div>
               <h3 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: "#0f172a" }}>
