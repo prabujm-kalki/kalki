@@ -16,7 +16,9 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Missing required query parameters" }, { status: 400 });
     }
 
-    const items = await listVendors(actor, { organizationId, locationId });
+    const includeInactive = searchParams.get("includeInactive") === "true";
+
+    const items = await listVendors(actor, { organizationId, locationId }, { includeInactive });
     return NextResponse.json({ items });
   } catch (error) {
     if (error instanceof InventoryServiceError) {

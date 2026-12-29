@@ -43,6 +43,9 @@ export default async function OrderStatusPage({
     if (paymentStatus === 'PAID') {
       return <span style={{ display: "flex", alignItems: "center", gap: "6px", color: "#16a34a", fontSize: "12px", fontWeight: "600" }}><Activity size={14} /> PAID</span>;
     }
+    if (paymentStatus === 'PARTIAL') {
+      return <span style={{ display: "flex", alignItems: "center", gap: "6px", color: "#d97706", fontSize: "12px", fontWeight: "600" }}><Activity size={14} /> PARTIAL</span>;
+    }
     return <span style={{ display: "flex", alignItems: "center", gap: "6px", color: "#ea580c", fontSize: "12px", fontWeight: "600" }}><Activity size={14} /> PENDING</span>;
   };
 

@@ -108,7 +108,7 @@ export function VendorProfile({ vendorId }: { vendorId: string }) {
     });
     
     Promise.all([
-      apiGet<{ items: VendorView[] }>(`/api/vendors?${query.toString()}`),
+      apiGet<{ items: VendorView[] }>(`/api/vendors?${query.toString()}&includeInactive=true`),
       apiGet<{ items: VendorItemView[] }>(`/api/vendor-items?${query.toString()}&vendorId=${vendorId}`),
       apiGet<{ items: PurchaseScheduleView[] }>(`/api/purchase-schedules?${query.toString()}&vendorId=${vendorId}`),
       apiGet<{ roles: RoleView[] }>(`/api/role-definitions?${query.toString()}`),

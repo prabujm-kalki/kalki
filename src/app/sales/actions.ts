@@ -1,11 +1,12 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { eq, and, or, ilike, sql, desc, inArray, gte, lte } from "drizzle-orm";
+import { eq, and, or, ne, ilike, sql, desc, inArray, gte, lte } from "drizzle-orm";
 import { items, customers, salesInvoices, salesInvoiceLines, salesReturns, salesReturnLines, organizations, creditNotes, creditNoteApplications, salesReceiptAllocations, refunds, salesInvoicePayments, eventFinancials, campaignAudiences, salesReceipts, salesCreditNotes, tmbillOrders, salesQuotations } from "@/db/schema";
 import crypto from "crypto";
 import { headers } from "next/headers";
 import { requireAuthenticatedUser, authorizeEmployeeOperation } from "@/lib/authorization";
+import { deductInventoryForSaleLines } from "@/domains/inventory/recipe-deduction.service";
 
 export async function fetchItems(
   organizationId: string, 
@@ -180,7 +181,34 @@ export async function createB2BInvoice(data: any) {
     await db.insert(salesInvoiceLines).values(linesToInsert);
   }
 
-  return { success: true, invoice: newInvoice };
+  // Deduct inventory (recipes / direct items) for Kalki POS / Billing sales
+  let stockDeduction = null;
+  if (linesToInsert.length > 0) {
+    try {
+      stockDeduction = await deductInventoryForSaleLines({
+        organizationId,
+        locationId,
+        referenceId: newInvoice.id,
+        saleTimestamp: newInvoice.invoiceDate ?? new Date(),
+        sourceType: "KALKI_POS",
+        providerName: "KALKI_POS",
+        notesPrefix: `Kalki POS Sale (${invoiceNumber})`,
+        lines: processedLines.map((line: any) => ({
+          itemId: line.itemId || null,
+          itemName: line.itemDescription,
+          quantity: parseFloat(line.quantity) || 0,
+        })),
+      });
+    } catch (err) {
+      console.error("[createB2BInvoice] Inventory deduction failed:", err);
+    }
+  }
+
+  revalidatePath('/sales/orders/status');
+  revalidatePath('/sales/orders/pending');
+  revalidatePath('/sales/orders/completed');
+
+  return { success: true, invoice: newInvoice, stockDeduction };
 }
 
 export async function fetchInvoices(organizationId: string, locationId: string, customerId?: string) {
@@ -979,12 +1007,15 @@ export async function fetchPendingOrders(organizationId: string, locationId: str
     paymentStatus: salesInvoices.paymentStatus,
     paymentMode: salesInvoices.paymentMode,
     grandTotal: salesInvoices.grandTotal,
+    advancePaid: salesInvoices.advancePaid,
+    balanceDue: salesInvoices.balanceDue,
   }).from(salesInvoices)
     .where(
       and(
         eq(salesInvoices.organizationId, organizationId),
         eq(salesInvoices.locationId, locationId),
-        eq(salesInvoices.paymentStatus, 'PENDING'),
+        inArray(salesInvoices.paymentStatus, ['PENDING', 'PARTIAL']),
+        ne(salesInvoices.status, 'CANCELLED'),
         ...(searchQuery
           ? [
               or(
@@ -1002,12 +1033,12 @@ export async function markInvoiceAsPaid(invoiceId: string) {
   if (!invoiceId) throw new Error("Invoice ID required");
   
   await db.update(salesInvoices)
-    .set({ paymentStatus: "PAID" })
+    .set({ paymentStatus: "PAID", balanceDue: "0.00" })
     .where(eq(salesInvoices.id, invoiceId));
     
   revalidatePath('/sales/orders/pending');
-  // Optional: revalidate completed route if it exists
-  // revalidatePath('/sales/orders/completed'); 
+  revalidatePath('/sales/orders/completed');
+  revalidatePath('/sales/orders/status');
   return { success: true };
 }
 

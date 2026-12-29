@@ -10,7 +10,18 @@ import { getPricingTierSettings, PricingTierSettingsConfig } from "@/app/setting
 export function B2BBilling() {
   const { selected: scope } = useSessionView();
   
-  const [itemsList, setItemsList] = useState([{ uid: 1, id: "", name: "", hsn: "", qty: 1, rate: 0, discountPercent: 0, taxRate: 18, amount: 0, unit: "PCS" }]);
+  const [itemsList, setItemsList] = useState<Array<{
+    uid: number;
+    id: string;
+    name: string;
+    hsn: string;
+    qty: number | "";
+    rate: number | "";
+    discountPercent: number | "";
+    taxRate: number;
+    amount: number;
+    unit: string;
+  }>>([{ uid: 1, id: "", name: "", hsn: "", qty: 1, rate: "", discountPercent: "", taxRate: 18, amount: 0, unit: "PCS" }]);
   const [customer, setCustomer] = useState({ id: "", name: "", gstin: "", address: "" });
   
   const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().split('T')[0]);
@@ -101,11 +112,11 @@ export function B2BBilling() {
       const dbI = dbItems.find(d => d.id === item.id);
       if (dbI) {
         const rate = getItemRateForTier(dbI, newTier);
-        const gross = (item.qty || 0) * rate;
-        const discountAmt = gross * ((item.discountPercent || 0) / 100);
+        const gross = Number(item.qty || 0) * rate;
+        const discountAmt = gross * (Number(item.discountPercent || 0) / 100);
         return {
           ...item,
-          rate,
+          rate: rate > 0 ? rate : "",
           amount: gross - discountAmt
         };
       }
@@ -115,7 +126,7 @@ export function B2BBilling() {
 
   const addItemLine = () => {
     const newUid = Date.now();
-    setItemsList([...itemsList, { uid: newUid, id: "", name: "", hsn: "", qty: 1, rate: 0, discountPercent: 0, taxRate: 18, amount: 0, unit: "PCS" }]);
+    setItemsList([...itemsList, { uid: newUid, id: "", name: "", hsn: "", qty: 1, rate: "", discountPercent: "", taxRate: 18, amount: 0, unit: "PCS" }]);
     setTimeout(() => {
       const el = document.getElementById("item-select-" + newUid);
       if (el) el.focus();
@@ -135,14 +146,15 @@ export function B2BBilling() {
         if (field === "id") {
           const selectedDbItem = dbItems.find(dbI => dbI.id === value);
           if (selectedDbItem) {
+            const tierRate = getItemRateForTier(selectedDbItem, selectedPricingTier);
             updated.name = selectedDbItem.nameEn;
-            updated.rate = getItemRateForTier(selectedDbItem, selectedPricingTier);
+            updated.rate = tierRate > 0 ? tierRate : "";
             updated.unit = selectedDbItem.unit;
           }
         }
         if (field === "qty" || field === "rate" || field === "id" || field === "discountPercent") {
-          const gross = (updated.qty || 0) * (updated.rate || 0);
-          const discountAmt = gross * ((updated.discountPercent || 0) / 100);
+          const gross = Number(updated.qty || 0) * Number(updated.rate || 0);
+          const discountAmt = gross * (Number(updated.discountPercent || 0) / 100);
           updated.amount = gross - discountAmt;
         }
         return updated;
@@ -161,12 +173,12 @@ export function B2BBilling() {
     }
   };
 
-  const subtotal = itemsList.reduce((sum, item) => sum + ((item.qty || 0) * (item.rate || 0)), 0);
+  const subtotal = itemsList.reduce((sum, item) => sum + (Number(item.qty || 0) * Number(item.rate || 0)), 0);
   const taxableAmount = itemsList.reduce((sum, item) => sum + item.amount, 0) - overallDiscount;
   
   const taxAmount = itemsList.reduce((sum, item) => {
-    const gross = (item.qty || 0) * (item.rate || 0);
-    const itemNet = gross - (gross * ((item.discountPercent || 0) / 100));
+    const gross = Number(item.qty || 0) * Number(item.rate || 0);
+    const itemNet = gross - (gross * (Number(item.discountPercent || 0) / 100));
     return sum + (itemNet * (item.taxRate / 100));
   }, 0);
   
@@ -186,7 +198,12 @@ export function B2BBilling() {
         locationId: scope.locationId,
         customerId: customer.id,
         customerName: customer.name,
-        items: itemsList.filter(i => i.id),
+        items: itemsList.filter(i => i.id).map(i => ({
+          ...i,
+          qty: Number(i.qty || 0),
+          rate: Number(i.rate || 0),
+          discountPercent: Number(i.discountPercent || 0),
+        })),
         paymentTerms,
         invoiceDate,
         dueDate,
@@ -196,7 +213,7 @@ export function B2BBilling() {
       const res = await createB2BInvoice(payload);
       if (res.success) {
         setInvoiceSuccess("Invoice generated successfully: " + res.invoice.invoiceNumber);
-        setItemsList([{ uid: Date.now(), id: "", name: "", hsn: "", qty: 1, rate: 0, discountPercent: 0, taxRate: 18, amount: 0, unit: "PCS" }]);
+        setItemsList([{ uid: Date.now(), id: "", name: "", hsn: "", qty: 1, rate: "", discountPercent: "", taxRate: 18, amount: 0, unit: "PCS" }]);
         setCustomer({ id: "", name: "", gstin: "", address: "" });
         setOverallDiscount(0);
         setTimeout(() => setInvoiceSuccess(""), 5000);
@@ -455,7 +472,9 @@ export function B2BBilling() {
                   <td style={{ padding: "0.75rem 1rem" }}>
                     <input 
                       type="number" 
+                      placeholder="1"
                       value={item.qty} 
+                      onFocus={e => e.target.select()}
                       onChange={e => updateItemLine(item.uid, 'qty', e.target.value === "" ? "" : parseFloat(e.target.value))}
                       style={{ width: "100%", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "0.25rem", padding: "0.375rem", textAlign: "center", outline: "none", boxSizing: "border-box" }} 
                     />
@@ -463,7 +482,9 @@ export function B2BBilling() {
                   <td style={{ padding: "0.75rem 1rem" }}>
                     <input 
                       type="number" 
+                      placeholder="0"
                       value={item.rate} 
+                      onFocus={e => e.target.select()}
                       onChange={e => updateItemLine(item.uid, 'rate', e.target.value === "" ? "" : parseFloat(e.target.value))}
                       style={{ width: "100%", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "0.25rem", padding: "0.375rem", textAlign: "right", outline: "none", boxSizing: "border-box" }} 
                     />
@@ -471,7 +492,9 @@ export function B2BBilling() {
                   <td style={{ padding: "0.75rem 1rem" }}>
                     <input 
                       type="number" 
+                      placeholder="0"
                       value={item.discountPercent} 
+                      onFocus={e => e.target.select()}
                       onChange={e => updateItemLine(item.uid, 'discountPercent', e.target.value === "" ? "" : parseFloat(e.target.value))}
                       style={{ width: "100%", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "0.25rem", padding: "0.375rem", textAlign: "center", outline: "none", boxSizing: "border-box" }} 
                     />

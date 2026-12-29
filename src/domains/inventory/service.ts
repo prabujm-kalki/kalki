@@ -170,7 +170,11 @@ export async function updateVendor(actor: Actor, input: UpdateVendorInput) {
   return vendor;
 }
 
-export async function listVendors(actor: Actor, scope: z.infer<typeof scopeSchema>) {
+export async function listVendors(
+  actor: Actor,
+  scope: z.infer<typeof scopeSchema>,
+  options?: { includeInactive?: boolean },
+) {
   requireActor(actor);
   if (!scopeSchema.safeParse(scope).success) throw new InventoryServiceError("Invalid scope", "INVALID_INPUT");
   const grants = await loadAuthorizationGrants(actor.id);
@@ -189,11 +193,15 @@ export async function listVendors(actor: Actor, scope: z.infer<typeof scopeSchem
   );
   if (!allowed) throw new InventoryServiceError("Access denied", "ACCESS_DENIED");
 
-  return db.select().from(vendors).where(and(
+  const conditions = [
     eq(vendors.organizationId, scope.organizationId),
     eq(vendors.locationId, scope.locationId),
-    eq(vendors.isActive, true)
-  ));
+  ];
+  if (!options?.includeInactive) {
+    conditions.push(eq(vendors.isActive, true));
+  }
+
+  return db.select().from(vendors).where(and(...conditions));
 }
 
 const addVendorItemSchema = scopeSchema.extend({

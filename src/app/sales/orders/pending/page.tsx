@@ -67,9 +67,19 @@ export default async function PendingOrdersPage({
                     <span style={{ display: "inline-block", backgroundColor: "#f1f5f9", color: "#475569", padding: "4px 8px", borderRadius: "9999px", fontSize: "12px", fontWeight: "500" }}>
                       {order.paymentMode || "CREDIT"}
                     </span>
+                    {order.paymentStatus === "PARTIAL" && (
+                      <div style={{ fontSize: "11px", color: "#d97706", fontWeight: "600", marginTop: "4px" }}>
+                        PARTIAL (Adv: ₹ {Number(order.advancePaid || 0).toFixed(2)})
+                      </div>
+                    )}
                   </td>
                   <td style={{ padding: "16px 24px", textAlign: "right", fontWeight: "600", color: "#0f172a" }}>
                     ₹ {Number(order.grandTotal).toFixed(2)}
+                    {order.paymentStatus === "PARTIAL" && Number(order.balanceDue || 0) > 0 && (
+                      <div style={{ fontSize: "12px", color: "#dc2626", fontWeight: "500", marginTop: "4px" }}>
+                        Due: ₹ {Number(order.balanceDue).toFixed(2)}
+                      </div>
+                    )}
                   </td>
                   <td style={{ padding: "16px 24px", textAlign: "center" }}>
                     <MarkAsPaidButton invoiceId={order.id} customerId={order.customerId} />
