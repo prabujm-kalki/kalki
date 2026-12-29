@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import * as XLSX from "xlsx";
-import { jsPDF } from "jspdf";
-import autoTable from "jspdf-autotable";
 import { requireAuthenticatedUser } from "@/lib/authorization";
-import { runCustomReport, type ReportEntityType } from "@/domains/platform/reports.service";
+import {
+  buildReportBuffer,
+  runCustomReport,
+  type ReportEntityType,
+} from "@/domains/platform/reports.service";
 import { PlatformServiceError } from "@/domains/platform/global-search.service";
 
 export async function POST(request: Request) {
@@ -22,21 +23,20 @@ export async function POST(request: Request) {
       columns: body.columns,
       dateFrom: body.dateFrom,
       dateTo: body.dateTo,
+      groupBy: body.groupBy,
+      statusFilter: body.statusFilter,
+      includeAllLocations: Boolean(body.includeAllLocations),
       limit: body.limit,
     });
 
     if (format === "xlsx") {
-      const sheetRows = result.rows.map((r) => {
-        const mapped: Record<string, unknown> = {};
-        for (const col of result.columns) {
-          mapped[col.label] = r[col.key] ?? "";
-        }
-        return mapped;
-      });
-      const wb = XLSX.utils.book_new();
-      const ws = XLSX.utils.json_to_sheet(sheetRows);
-      XLSX.utils.book_append_sheet(wb, ws, "Report");
-      const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+      const buf = buildReportBuffer(
+        "xlsx",
+        `Kalki BOS Report — ${body.entityType}`,
+        result.columns,
+        result.rows,
+        result.summary.totals,
+      );
       return new NextResponse(new Uint8Array(buf), {
         status: 200,
         headers: {
@@ -48,18 +48,14 @@ export async function POST(request: Request) {
     }
 
     if (format === "pdf") {
-      const doc = new jsPDF({ orientation: "landscape" });
-      doc.setFontSize(14);
-      doc.text(`Kalki BOS Report — ${body.entityType}`, 14, 16);
-      autoTable(doc, {
-        startY: 22,
-        head: [result.columns.map((c) => c.label)],
-        body: result.rows.map((r) =>
-          result.columns.map((c) => String(r[c.key] ?? "")),
-        ),
-      });
-      const pdfBytes = doc.output("arraybuffer");
-      return new NextResponse(pdfBytes, {
+      const buf = buildReportBuffer(
+        "pdf",
+        `Kalki BOS Report — ${body.entityType}`,
+        result.columns,
+        result.rows,
+        result.summary.totals,
+      );
+      return new NextResponse(new Uint8Array(buf), {
         status: 200,
         headers: {
           "Content-Type": "application/pdf",

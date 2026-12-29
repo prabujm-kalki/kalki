@@ -16,12 +16,17 @@ import {
   rolePermissions,
   roles,
   savedReports,
+  whatsappCommunications,
 } from "@/db/schema";
 import {
+  computeNextRunAt,
   createReportSchedule,
+  listReportRunLogs,
   processDueReportSchedules,
   runCustomReport,
+  runScheduleNow,
   saveReportDefinition,
+  toggleReportSchedule,
 } from "@/domains/platform/reports.service";
 import { PlatformServiceError } from "@/domains/platform/global-search.service";
 
@@ -101,6 +106,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await db.delete(whatsappCommunications).where(inArray(whatsappCommunications.organizationId, [orgA]));
   await db.delete(reportSchedules).where(inArray(reportSchedules.organizationId, [orgA]));
   await db.delete(savedReports).where(inArray(savedReports.organizationId, [orgA]));
   await db.delete(items).where(inArray(items.id, [itemA1Id, itemA2Id]));
@@ -173,11 +179,67 @@ describe("Phase 2: Custom Report Builder & Scheduled Digests", () => {
         frequency: "DAILY",
         channel: "WHATSAPP",
         recipients: ["+919999999999"],
+        sendTime: "08:30",
+        attachmentFormat: "PDF",
       },
     );
     expect(sched.frequency).toBe("DAILY");
+    expect(sched.sendTime).toBe("08:30");
+
+    // Pause & resume
+    const paused = await toggleReportSchedule(
+      { id: invUserId },
+      { organizationId: orgA, locationId: locA1, scheduleId: sched.id, isActive: false },
+    );
+    expect(paused.isActive).toBe(false);
+    const resumed = await toggleReportSchedule(
+      { id: invUserId },
+      { organizationId: orgA, locationId: locA1, scheduleId: sched.id, isActive: true },
+    );
+    expect(resumed.isActive).toBe(true);
+
+    // Run now & verify run log created
+    const runNowRes = await runScheduleNow(
+      { id: invUserId },
+      { organizationId: orgA, locationId: locA1, scheduleId: sched.id },
+    );
+    expect(runNowRes.rowCount).toBeGreaterThanOrEqual(1);
+    const logs = await listReportRunLogs(
+      { id: invUserId },
+      { organizationId: orgA, locationId: locA1 },
+    );
+    expect(logs.length).toBeGreaterThanOrEqual(1);
+
+    // GroupBy & All-Locations RBAC
+    const grouped = await runCustomReport(
+      { id: invUserId },
+      {
+        organizationId: orgA,
+        locationId: locA1,
+        entityType: "INVENTORY_ITEMS",
+        groupBy: "itemType",
+      },
+    );
+    expect(grouped.summary.rowCount).toBeGreaterThanOrEqual(1);
+    expect(grouped.columns.some((c) => c.key === "_count")).toBe(true);
+
+    await expect(
+      runCustomReport(
+        { id: invUserId },
+        {
+          organizationId: orgA,
+          locationId: locA1,
+          entityType: "INVENTORY_ITEMS",
+          includeAllLocations: true,
+        },
+      ),
+    ).rejects.toThrow(PlatformServiceError);
+
+    // Exact IST schedule time check (08:30 IST = 03:00 UTC)
+    const nextIst = computeNextRunAt("DAILY", new Date("2026-12-29T01:00:00Z"), { sendTime: "08:30" });
+    expect(nextIst.toISOString()).toBe("2026-12-29T03:00:00.000Z");
 
     const dueResult = await processDueReportSchedules(new Date(Date.now() + 86400000 * 2));
     expect(dueResult.processed).toBeGreaterThanOrEqual(1);
-  });
+  }, 15000);
 });

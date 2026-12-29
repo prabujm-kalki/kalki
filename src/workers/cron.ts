@@ -85,6 +85,16 @@ cron.schedule("*/5 * * * *", async () => {
   } catch (error) {
     logError("TMBill Auto Sync", error);
   }
+
+  try {
+    const { processDueReportSchedules } = await import("../domains/platform/reports.service");
+    const res = await processDueReportSchedules();
+    if (res.processed > 0) {
+      console.log(`[CRON] Dispatched ${res.processed} scheduled report digest(s).`);
+    }
+  } catch (error) {
+    logError("Scheduled Report Digests", error);
+  }
 });
 
 // 1. Monthly Accrual: Runs at 00:01 on the 1st of every month

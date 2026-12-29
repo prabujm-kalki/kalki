@@ -66,6 +66,14 @@ export const reportSchedules = pgTable(
     frequency: varchar("frequency", { length: 20 }).notNull().default("DAILY"),
     channel: varchar("channel", { length: 20 }).notNull().default("WHATSAPP"),
     recipientsJson: jsonb("recipients_json").$type<string[]>().notNull().default([]),
+    sendTime: varchar("send_time", { length: 5 }).notNull().default("09:00"),
+    dayOfWeek: integer("day_of_week"),
+    dayOfMonth: integer("day_of_month"),
+    timezone: varchar("timezone", { length: 50 }).notNull().default("Asia/Kolkata"),
+    attachmentFormat: varchar("attachment_format", { length: 10 }).notNull().default("PDF"),
+    includeAllLocations: boolean("include_all_locations").notNull().default(false),
+    lastStatus: varchar("last_status", { length: 20 }),
+    lastError: text("last_error"),
     isActive: boolean("is_active").notNull().default(true),
     lastRunAt: timestamp("last_run_at", { withTimezone: true }),
     nextRunAt: timestamp("next_run_at", { withTimezone: true }).notNull(),
@@ -74,6 +82,27 @@ export const reportSchedules = pgTable(
   (table) => [
     index("report_schedules_org_loc_idx").on(table.organizationId, table.locationId),
     index("report_schedules_due_idx").on(table.isActive, table.nextRunAt),
+  ],
+);
+
+export const reportRunLogs = pgTable(
+  "report_run_logs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    scheduleId: uuid("schedule_id")
+      .notNull()
+      .references(() => reportSchedules.id, { onDelete: "cascade" }),
+    status: varchar("status", { length: 20 }).notNull(), // SENT | PARTIAL | FAILED
+    rowCount: integer("row_count").notNull().default(0),
+    recipientsCount: integer("recipients_count").notNull().default(0),
+    errorMessage: text("error_message"),
+    executedAt: timestamp("executed_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("report_run_logs_sched_idx").on(table.scheduleId, table.executedAt),
   ],
 );
 
