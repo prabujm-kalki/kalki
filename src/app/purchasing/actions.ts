@@ -471,6 +471,8 @@ export async function executeQuickPurchase(
         code: accounts.code,
         name: accounts.name,
         category: accountTypes.category,
+        groupName: accountGroups.name,
+        systemCategory: accountGroups.systemCategory,
       })
       .from(accounts)
       .leftJoin(accountGroups, eq(accounts.accountGroupId, accountGroups.id))
@@ -506,12 +508,25 @@ export async function executeQuickPurchase(
           ) ||
           orgAccounts[0]);
 
-    // Debit account: Consumables / Food Cost / Expense
-    const debitAccount = orgAccounts.find(
-      a => a.code === "5100" || a.name.toLowerCase().includes("food cost") || a.name.toLowerCase().includes("consumables")
-    ) || orgAccounts.find(
-      a => a.category === "EXPENSE"
-    ) || orgAccounts[0];
+    // Debit account: route EXPENSE items to Operating Expenses, and RAW_MATERIAL / CONSUMABLE to COGS / Food Cost
+    const isOpExItem = item.itemType === "EXPENSE";
+    const debitAccount = (isOpExItem
+      ? orgAccounts.find(
+          a =>
+            a.systemCategory === "OPERATING_EXPENSE" ||
+            a.groupName?.toLowerCase().includes("operating expense") ||
+            a.code === "6200" ||
+            a.code === "6000"
+        )
+      : orgAccounts.find(
+          a =>
+            a.systemCategory === "COGS" ||
+            a.code === "5100" ||
+            a.name.toLowerCase().includes("food cost") ||
+            a.name.toLowerCase().includes("consumables")
+        )) ||
+      orgAccounts.find(a => a.category === "EXPENSE") ||
+      orgAccounts[0];
 
     if (creditAccount && debitAccount) {
       const entryNumber = `JE-SPOT-${dateStr}-${seqCount.toString().padStart(3, "0")}-${Date.now().toString().slice(-4)}`;

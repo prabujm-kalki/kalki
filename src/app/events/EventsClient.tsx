@@ -28,6 +28,8 @@ import {
   Receipt,
   Flame,
   Sparkles,
+  Calendar as CalendarIcon,
+  Users,
 } from "lucide-react";
 
 const TAMIL_MONTH_TA: Record<string, string> = {
@@ -179,6 +181,8 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
   const [show48hBanner, setShow48hBanner] = useState<boolean>(initialTimeframe === "48h");
 
   // View state
+  const [activeTab, setActiveTab] = useState<"calendar" | "marketing">("calendar");
+  const [selectedMobileDay, setSelectedMobileDay] = useState<number>(() => new Date().getDate());
   const [selectedEventDetail, setSelectedEventDetail] = useState<EventItemData | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<EventItemData | null>(null);
@@ -333,11 +337,27 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
   const lastDayOfMonth = new Date(year, month + 1, 0);
   const startingDayOfWeek = firstDayOfMonth.getDay(); // 0 is Sunday
   const daysInMonth = lastDayOfMonth.getDate();
+  const totalWeeks = Math.ceil((startingDayOfWeek + daysInMonth) / 7);
+  const trailingEmptyCells = totalWeeks * 7 - (startingDayOfWeek + daysInMonth);
 
   const monthName = currentDate.toLocaleString("default", { month: "long" });
 
-  const prevMonth = () => setCurrentDate(new Date(year, month - 1, 1));
-  const nextMonth = () => setCurrentDate(new Date(year, month + 1, 1));
+  const prevMonth = () => {
+    const next = new Date(year, month - 1, 1);
+    setCurrentDate(next);
+    const now = new Date();
+    setSelectedMobileDay(
+      next.getFullYear() === now.getFullYear() && next.getMonth() === now.getMonth() ? now.getDate() : 1
+    );
+  };
+  const nextMonth = () => {
+    const next = new Date(year, month + 1, 1);
+    setCurrentDate(next);
+    const now = new Date();
+    setSelectedMobileDay(
+      next.getFullYear() === now.getFullYear() && next.getMonth() === now.getMonth() ? now.getDate() : 1
+    );
+  };
 
   // Map events to day number
   // Auto-Hide: If the event is completed and event_financials shows ₹0 balance due, remove it from the active visual calendar.
@@ -614,12 +634,12 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+    <div className="kalki-events-page">
       {/* 48-Hour Order & Open Inquiries Info Banner */}
       {show48hBanner && (
         <div
           style={{
-            padding: "1rem 1.25rem",
+            padding: "0.65rem 1rem",
             borderRadius: "10px",
             backgroundColor: "#faf5ff",
             border: "1px solid #e9d5ff",
@@ -628,8 +648,9 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
             alignItems: "center",
             justifyContent: "space-between",
             flexWrap: "wrap",
-            gap: "1rem",
+            gap: "0.75rem",
             boxShadow: "0 2px 8px rgba(139, 92, 246, 0.08)",
+            flexShrink: 0,
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
@@ -687,42 +708,36 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
       {actionNotice && (
         <div
           style={{
-            padding: "0.85rem 1.25rem",
+            padding: "0.6rem 1rem",
             borderRadius: "8px",
             backgroundColor: "#ecfdf5",
             border: "1px solid #6ee7b7",
             color: "#065f46",
-            fontSize: "0.9rem",
+            fontSize: "0.85rem",
             display: "flex",
             alignItems: "center",
-            gap: "0.75rem",
+            gap: "0.6rem",
             fontWeight: 500,
+            flexShrink: 0,
           }}
         >
-          <CheckCircle2 size={18} />
+          <CheckCircle2 size={16} />
           {actionNotice}
         </div>
       )}
 
       {/* Top Controls: Calendar Header & Actions */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: "1rem",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
-          <h1 style={{ fontSize: "1.6rem", fontWeight: 700, color: "#18181b", margin: 0 }}>
+      <div className="kalki-events-header">
+        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+          <h1 className="kalki-events-title">
             {monthName} {year}
           </h1>
           <div style={{ display: "flex", gap: "0.25rem" }}>
             <button
               onClick={prevMonth}
+              aria-label="Previous month"
               style={{
-                padding: "0.4rem 0.6rem",
+                padding: "0.35rem 0.5rem",
                 borderRadius: "6px",
                 border: "1px solid #e4e4e7",
                 backgroundColor: "#ffffff",
@@ -731,12 +746,13 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                 alignItems: "center",
               }}
             >
-              <ChevronLeft size={16} />
+              <ChevronLeft size={15} />
             </button>
             <button
               onClick={nextMonth}
+              aria-label="Next month"
               style={{
-                padding: "0.4rem 0.6rem",
+                padding: "0.35rem 0.5rem",
                 borderRadius: "6px",
                 border: "1px solid #e4e4e7",
                 backgroundColor: "#ffffff",
@@ -745,30 +761,84 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                 alignItems: "center",
               }}
             >
-              <ChevronRight size={16} />
+              <ChevronRight size={15} />
+            </button>
+          </div>
+
+          {/* Segmented View Toggle: Calendar vs Marketing Hub */}
+          <div
+            style={{
+              display: "inline-flex",
+              backgroundColor: "#f4f4f5",
+              padding: "2px",
+              borderRadius: "7px",
+              border: "1px solid #e4e4e7",
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setActiveTab("calendar")}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.35rem",
+                padding: "0.3rem 0.65rem",
+                borderRadius: "5px",
+                border: "none",
+                cursor: "pointer",
+                fontSize: "0.78rem",
+                fontWeight: 600,
+                backgroundColor: activeTab === "calendar" ? "#ffffff" : "transparent",
+                color: activeTab === "calendar" ? "#18181b" : "#71717a",
+                boxShadow: activeTab === "calendar" ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+              }}
+            >
+              <CalendarIcon size={13} />
+              Calendar
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("marketing")}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.35rem",
+                padding: "0.3rem 0.65rem",
+                borderRadius: "5px",
+                border: "none",
+                cursor: "pointer",
+                fontSize: "0.78rem",
+                fontWeight: 600,
+                backgroundColor: activeTab === "marketing" ? "#ffffff" : "transparent",
+                color: activeTab === "marketing" ? "#18181b" : "#71717a",
+                boxShadow: activeTab === "marketing" ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+              }}
+            >
+              <Users size={13} />
+              Marketing Hub ({uniqueEventCustomers.length})
             </button>
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+        <div className="kalki-events-actions">
           {/* CRM Marketing Campaign trigger button */}
           <button
             onClick={() => setMarketingModalOpen(true)}
             style={{
               display: "flex",
               alignItems: "center",
-              gap: "0.5rem",
-              padding: "0.6rem 1.1rem",
+              gap: "0.4rem",
+              padding: "0.45rem 0.85rem",
               backgroundColor: "#f4f4f5",
               color: "#18181b",
               border: "1px solid #e4e4e7",
               borderRadius: "6px",
               cursor: "pointer",
               fontWeight: 600,
-              fontSize: "0.85rem",
+              fontSize: "0.8rem",
             }}
           >
-            <Megaphone size={16} color="#d97706" />
+            <Megaphone size={15} color="#d97706" />
             Market to Event Clients ({selectedCustomerIds.size})
           </button>
 
@@ -777,338 +847,515 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
             style={{
               display: "flex",
               alignItems: "center",
-              gap: "0.5rem",
-              padding: "0.6rem 1.25rem",
+              gap: "0.4rem",
+              padding: "0.45rem 0.95rem",
               backgroundColor: "#18181b",
               color: "#ffffff",
               border: "none",
               borderRadius: "6px",
               cursor: "pointer",
               fontWeight: 600,
-              fontSize: "0.85rem",
+              fontSize: "0.8rem",
             }}
           >
-            <Plus size={16} />
+            <Plus size={15} />
             Book Event / Catering
           </button>
         </div>
       </div>
 
-      {/* 7 Color Status Legend */}
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "0.6rem",
-          padding: "0.75rem 1rem",
-          backgroundColor: "#fafafa",
-          border: "1px solid #f4f4f5",
-          borderRadius: "8px",
-          alignItems: "center",
-        }}
-      >
-        <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "#71717a", textTransform: "uppercase" }}>
-          Legend:
-        </span>
-        {Object.entries(STATUS_COLORS).map(([key, item]) => (
-          <div
-            key={key}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.35rem",
-              fontSize: "0.78rem",
-              color: item.text,
-              backgroundColor: item.bg,
-              border: `1px solid ${item.border}`,
-              padding: "0.15rem 0.55rem",
-              borderRadius: "4px",
-              fontWeight: 500,
-            }}
-          >
-            <div
-              style={{
-                width: "8px",
-                height: "8px",
-                borderRadius: "50%",
-                backgroundColor: item.text,
-              }}
-            />
-            {item.label}
-          </div>
-        ))}
-      </div>
-
-      {/* Monthly Interactive Calendar Grid */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(7, 1fr)",
-          gap: "1px",
-          backgroundColor: "#e4e4e7",
-          border: "1px solid #e4e4e7",
-          borderRadius: "10px",
-          overflow: "hidden",
-        }}
-      >
-        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((dayName) => (
-          <div
-            key={dayName}
-            style={{
-              padding: "0.6rem",
-              textAlign: "center",
-              backgroundColor: "#f4f4f5",
-              fontWeight: 600,
-              fontSize: "0.82rem",
-              color: "#52525b",
-            }}
-          >
-            {dayName}
-          </div>
-        ))}
-
-        {/* Empty cells before start of month */}
-        {Array.from({ length: startingDayOfWeek }).map((_, idx) => (
-          <div
-            key={`empty-${idx}`}
-            style={{
-              minHeight: "110px",
-              backgroundColor: "#fafafa",
-              opacity: 0.5,
-            }}
-          />
-        ))}
-
-        {/* Calendar days */}
-        {Array.from({ length: daysInMonth }).map((_, idx) => {
-          const dayNum = idx + 1;
-          const dayDateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
-          const dayEvents = eventsByDay.get(dayNum) || [];
-          const tamilDay = tamilDaysMap.get(dayDateStr);
-          const isPeakOrHigh = tamilDay?.demandTier === "PEAK" || tamilDay?.demandTier === "HIGH";
-          const hasOpenHallSlot = dayEvents.length < Math.max(1, halls.length);
-          const isOpenPeakDate = Boolean(isPeakOrHigh && hasOpenHallSlot);
-
-          const isToday =
-            new Date().getDate() === dayNum &&
-            new Date().getMonth() === month &&
-            new Date().getFullYear() === year;
-          const isSunday = new Date(year, month, dayNum).getDay() === 0;
-          const thithiNorm = (tamilDay?.thithi || "").toLowerCase();
-          const isAmavasya = thithiNorm.includes("amavas");
-          const isPournami = thithiNorm.includes("purnim") || thithiNorm.includes("pournam");
-
-          return (
-            <div
-              key={`day-${dayNum}`}
-              onClick={() => {
-                if (dayEvents.length > 0) setSelectedEventDetail(dayEvents[0]);
-                else openNewEventModal(dayDateStr);
-              }}
-              style={{
-                minHeight: "110px",
-                backgroundColor: isToday ? "#fffbeb" : isSunday ? "#fff5f5" : "#ffffff",
-                padding: "0.5rem",
-                display: "flex",
-                flexDirection: "column",
-                cursor: "pointer",
-                transition: "background-color 0.15s ease",
-              }}
-            >
+      {activeTab === "calendar" && (
+        <>
+          {/* 7 Color Status Legend */}
+          <div className="kalki-events-legend">
+            <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "#71717a", textTransform: "uppercase" }}>
+              Legend:
+            </span>
+            {Object.entries(STATUS_COLORS).map(([key, item]) => (
               <div
+                key={key}
                 style={{
                   display: "flex",
-                  justifyContent: "space-between",
                   alignItems: "center",
-                  marginBottom: "0.35rem",
-                  gap: "0.25rem",
+                  gap: "0.3rem",
+                  fontSize: "0.72rem",
+                  color: item.text,
+                  backgroundColor: item.bg,
+                  border: `1px solid ${item.border}`,
+                  padding: "0.1rem 0.45rem",
+                  borderRadius: "4px",
+                  fontWeight: 500,
                 }}
               >
-                <span
+                <div
                   style={{
-                    fontSize: "0.85rem",
-                    fontWeight: isToday || isSunday ? 700 : 500,
-                    color: isToday ? "#b45309" : isSunday ? "#dc2626" : "#3f3f46",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "4px",
+                    width: "7px",
+                    height: "7px",
+                    borderRadius: "50%",
+                    backgroundColor: item.text,
+                  }}
+                />
+                {item.label}
+              </div>
+            ))}
+          </div>
+
+          {/* Monthly Interactive Calendar Grid */}
+          <div
+            className="kalki-events-calendar-grid"
+            style={{ "--calendar-weeks": totalWeeks } as React.CSSProperties}
+          >
+            {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((dayName) => (
+              <div key={dayName} className="kalki-events-weekday-header">
+                {dayName}
+              </div>
+            ))}
+
+            {/* Empty cells before start of month */}
+            {Array.from({ length: startingDayOfWeek }).map((_, idx) => (
+              <div key={`empty-start-${idx}`} className="kalki-events-day-cell--empty" />
+            ))}
+
+            {/* Calendar days */}
+            {Array.from({ length: daysInMonth }).map((_, idx) => {
+              const dayNum = idx + 1;
+              const dayDateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
+              const dayEvents = eventsByDay.get(dayNum) || [];
+              const tamilDay = tamilDaysMap.get(dayDateStr);
+              const isPeakOrHigh = tamilDay?.demandTier === "PEAK" || tamilDay?.demandTier === "HIGH";
+              const hasOpenHallSlot = dayEvents.length < Math.max(1, halls.length);
+              const isOpenPeakDate = Boolean(isPeakOrHigh && hasOpenHallSlot);
+
+              const isToday =
+                new Date().getDate() === dayNum &&
+                new Date().getMonth() === month &&
+                new Date().getFullYear() === year;
+              const isSunday = new Date(year, month, dayNum).getDay() === 0;
+              const isMobileSelected = selectedMobileDay === dayNum;
+              const thithiNorm = (tamilDay?.thithi || "").toLowerCase();
+              const isAmavasya = thithiNorm.includes("amavas");
+              const isPournami = thithiNorm.includes("purnim") || thithiNorm.includes("pournam");
+
+              return (
+                <div
+                  key={`day-${dayNum}`}
+                  className="kalki-events-day-cell"
+                  onClick={() => {
+                    if (typeof window !== "undefined" && window.innerWidth <= 768) {
+                      setSelectedMobileDay(dayNum);
+                      return;
+                    }
+                    if (dayEvents.length > 0) setSelectedEventDetail(dayEvents[0]);
+                    else openNewEventModal(dayDateStr);
+                  }}
+                  style={{
+                    backgroundColor: isToday ? "#fffbeb" : isSunday ? "#fff5f5" : "#ffffff",
+                    boxShadow: isMobileSelected ? "inset 0 0 0 2px #d97706" : undefined,
                   }}
                 >
-                  {dayNum}
-                  {isAmavasya && (
-                    <span
-                      title="Amavasya (அமாவாசை)"
+                  {/* Desktop Cell Content */}
+                  <div className="kalki-events-day-desktop-only">
+                    <div
                       style={{
-                        display: "inline-block",
-                        width: "9px",
-                        height: "9px",
-                        borderRadius: "50%",
-                        backgroundColor: "#18181b",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        marginBottom: "0.2rem",
+                        gap: "0.2rem",
+                        flexShrink: 0,
                       }}
-                    />
-                  )}
-                  {isPournami && (
+                    >
+                      <span
+                        style={{
+                          fontSize: "0.8rem",
+                          fontWeight: isToday || isSunday ? 700 : 500,
+                          color: isToday ? "#b45309" : isSunday ? "#dc2626" : "#3f3f46",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "3px",
+                        }}
+                      >
+                        {dayNum}
+                        {dayEvents.length > 0 && (
+                          <span
+                            style={{
+                              fontSize: "0.65rem",
+                              fontWeight: 600,
+                              backgroundColor: "#f4f4f5",
+                              color: "#71717a",
+                              padding: "0 0.3rem",
+                              borderRadius: "10px",
+                            }}
+                          >
+                            {dayEvents.length}
+                          </span>
+                        )}
+                        {isAmavasya && (
+                          <span
+                            title="Amavasya (அமாவாசை)"
+                            style={{
+                              display: "inline-block",
+                              width: "8px",
+                              height: "8px",
+                              borderRadius: "50%",
+                              backgroundColor: "#18181b",
+                            }}
+                          />
+                        )}
+                        {isPournami && (
+                          <span
+                            title="Pournami (பௌர்ணமி)"
+                            style={{
+                              display: "inline-block",
+                              width: "8px",
+                              height: "8px",
+                              borderRadius: "50%",
+                              border: "1.5px solid #52525b",
+                              backgroundColor: "#ffffff",
+                            }}
+                          />
+                        )}
+                      </span>
+                      {tamilDay && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedTamilDay(tamilDay);
+                          }}
+                          title={`${tamilDay.tamilMonth} ${tamilDay.tamilDay} • Demand: ${tamilDay.demandTier} (${tamilDay.demandScore})`}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "2px",
+                            fontSize: "0.62rem",
+                            fontWeight: 700,
+                            padding: "1px 4px",
+                            borderRadius: "4px",
+                            border: "none",
+                            cursor: "pointer",
+                            backgroundColor:
+                              tamilDay.demandTier === "PEAK"
+                                ? "#fef3c7"
+                                : tamilDay.demandTier === "HIGH"
+                                ? "#ffedd5"
+                                : "#f4f4f5",
+                            color:
+                              tamilDay.demandTier === "PEAK"
+                                ? "#92400e"
+                                : tamilDay.demandTier === "HIGH"
+                                ? "#9a3412"
+                                : "#52525b",
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            maxWidth: "100%",
+                          }}
+                        >
+                          {tamilDay.demandTier === "PEAK" && <Flame size={9} color="#d97706" />}
+                          {tamilDay.demandTier === "HIGH" && <Sparkles size={9} color="#ea580c" />}
+                          <span>{TAMIL_MONTH_TA[tamilDay.tamilMonth] || tamilDay.tamilMonth} {tamilDay.tamilDay}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {tamilDay && (tamilDay.isMuhurtham || isOpenPeakDate) && (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "2px", marginBottom: "0.2rem", flexShrink: 0 }}>
+                        {tamilDay.isMuhurtham && (
+                          <span
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedTamilDay(tamilDay);
+                            }}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "2px",
+                              fontSize: "0.58rem",
+                              fontWeight: 600,
+                              padding: "0 4px",
+                              borderRadius: "999px",
+                              backgroundColor: "#fef9c3",
+                              color: "#854d0e",
+                              border: "1px solid #fde047",
+                            }}
+                          >
+                            <MangalyamIcon size={10} />
+                            Muhurtham
+                          </span>
+                        )}
+                        {isOpenPeakDate && (
+                          <span
+                            style={{
+                              fontSize: "0.58rem",
+                              fontWeight: 600,
+                              padding: "0 4px",
+                              borderRadius: "999px",
+                              backgroundColor: "#dcfce7",
+                              color: "#166534",
+                              border: "1px solid #86efac",
+                            }}
+                          >
+                            Open Peak
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Day Event Badges */}
+                    <div style={{ display: "flex", flexDirection: "column", gap: "2px", overflow: "hidden", minHeight: 0 }}>
+                      {dayEvents.slice(0, 2).map((ev) => {
+                        const colorConfig = STATUS_COLORS[ev.status] || STATUS_COLORS.ENQUIRY;
+                        return (
+                          <div
+                            key={ev.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedEventDetail(ev);
+                            }}
+                            style={{
+                              padding: "0.12rem 0.35rem",
+                              borderRadius: "4px",
+                              backgroundColor: colorConfig.bg,
+                              border: `1px solid ${colorConfig.border}`,
+                              color: colorConfig.text,
+                              fontSize: "0.68rem",
+                              fontWeight: 600,
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              flexShrink: 0,
+                            }}
+                          >
+                            {ev.title}
+                          </div>
+                        );
+                      })}
+                      {dayEvents.length > 2 && (
+                        <span style={{ fontSize: "0.65rem", color: "#71717a", fontStyle: "italic" }}>
+                          +{dayEvents.length - 2} more
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Mobile Cell Content */}
+                  <div className="kalki-events-day-mobile-only">
                     <span
-                      title="Pournami (பௌர்ணமி)"
                       style={{
-                        display: "inline-block",
-                        width: "9px",
-                        height: "9px",
+                        width: "24px",
+                        height: "24px",
                         borderRadius: "50%",
-                        border: "1.5px solid #52525b",
-                        backgroundColor: "#ffffff",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontSize: "0.78rem",
+                        fontWeight: isToday || isSunday || isMobileSelected ? 700 : 500,
+                        backgroundColor: isMobileSelected ? "#d97706" : isToday ? "#fef3c7" : "transparent",
+                        color: isMobileSelected ? "#ffffff" : isToday ? "#b45309" : isSunday ? "#dc2626" : "#18181b",
                       }}
-                    />
-                  )}
-                </span>
-                {tamilDay && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedTamilDay(tamilDay);
-                    }}
-                    title={`${tamilDay.tamilMonth} ${tamilDay.tamilDay} • Demand: ${tamilDay.demandTier} (${tamilDay.demandScore})`}
+                    >
+                      {dayNum}
+                    </span>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "2px", minHeight: "8px", flexWrap: "wrap" }}>
+                      {tamilDay?.isMuhurtham && (
+                        <span
+                          title="Muhurtham"
+                          style={{
+                            width: "6px",
+                            height: "6px",
+                            borderRadius: "50%",
+                            backgroundColor: "#eab308",
+                          }}
+                        />
+                      )}
+                      {dayEvents.slice(0, 3).map((ev) => {
+                        const colorConfig = STATUS_COLORS[ev.status] || STATUS_COLORS.ENQUIRY;
+                        return (
+                          <span
+                            key={ev.id}
+                            style={{
+                              width: "6px",
+                              height: "6px",
+                              borderRadius: "50%",
+                              backgroundColor: colorConfig.text,
+                            }}
+                          />
+                        );
+                      })}
+                      {dayEvents.length > 3 && (
+                        <span style={{ fontSize: "0.55rem", fontWeight: 700, color: "#71717a" }}>+</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Trailing empty cells to complete the last week row */}
+            {Array.from({ length: trailingEmptyCells }).map((_, idx) => (
+              <div key={`empty-end-${idx}`} className="kalki-events-day-cell--empty" />
+            ))}
+          </div>
+
+          {/* Mobile Selected Day Agenda */}
+          {(() => {
+            const safeDay = Math.min(selectedMobileDay, daysInMonth);
+            const selectedDateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(safeDay).padStart(2, "0")}`;
+            const selectedDayEvents = eventsByDay.get(safeDay) || [];
+            const selectedDayTamil = tamilDaysMap.get(selectedDateStr);
+            const selectedDateObj = new Date(year, month, safeDay);
+            const formattedSelectedDate = selectedDateObj.toLocaleDateString("en-IN", {
+              weekday: "short",
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+            });
+
+            return (
+              <div className="kalki-events-mobile-agenda">
+                <div
+                  style={{
+                    backgroundColor: "#ffffff",
+                    border: "1px solid #e4e4e7",
+                    borderRadius: "10px",
+                    padding: "0.85rem",
+                    boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
+                  }}
+                >
+                  <div
                     style={{
-                      display: "inline-flex",
+                      display: "flex",
+                      justifyContent: "space-between",
                       alignItems: "center",
-                      gap: "3px",
-                      fontSize: "0.65rem",
-                      fontWeight: 700,
-                      padding: "1px 5px",
-                      borderRadius: "4px",
-                      border: "none",
-                      cursor: "pointer",
-                      backgroundColor:
-                        tamilDay.demandTier === "PEAK"
-                          ? "#fef3c7"
-                          : tamilDay.demandTier === "HIGH"
-                          ? "#ffedd5"
-                          : "#f4f4f5",
-                      color:
-                        tamilDay.demandTier === "PEAK"
-                          ? "#92400e"
-                          : tamilDay.demandTier === "HIGH"
-                          ? "#9a3412"
-                          : "#52525b",
+                      gap: "0.5rem",
+                      marginBottom: "0.6rem",
+                      flexWrap: "wrap",
                     }}
                   >
-                    {tamilDay.demandTier === "PEAK" && <Flame size={10} color="#d97706" />}
-                    {tamilDay.demandTier === "HIGH" && <Sparkles size={10} color="#ea580c" />}
-                    <span>{TAMIL_MONTH_TA[tamilDay.tamilMonth] || tamilDay.tamilMonth} {tamilDay.tamilDay}</span>
-                  </button>
-                )}
-              </div>
-              {tamilDay && (tamilDay.isMuhurtham || isOpenPeakDate) && (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "3px", marginBottom: "0.3rem" }}>
-                  {tamilDay.isMuhurtham && (
-                    <span
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedTamilDay(tamilDay);
-                      }}
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: "0.95rem", color: "#18181b" }}>
+                        {formattedSelectedDate}
+                      </div>
+                      {selectedDayTamil && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTamilDay(selectedDayTamil)}
+                          style={{
+                            marginTop: "0.2rem",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px",
+                            fontSize: "0.72rem",
+                            fontWeight: 600,
+                            padding: "2px 6px",
+                            borderRadius: "4px",
+                            border: "none",
+                            cursor: "pointer",
+                            backgroundColor: "#fef3c7",
+                            color: "#92400e",
+                          }}
+                        >
+                          {selectedDayTamil.isMuhurtham && <MangalyamIcon size={11} />}
+                          {TAMIL_MONTH_TA[selectedDayTamil.tamilMonth] || selectedDayTamil.tamilMonth}{" "}
+                          {selectedDayTamil.tamilDay} • {selectedDayTamil.demandTier}
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => openNewEventModal(selectedDateStr)}
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
-                        gap: "3px",
-                        fontSize: "0.62rem",
+                        gap: "0.3rem",
+                        padding: "0.4rem 0.75rem",
+                        backgroundColor: "#18181b",
+                        color: "#ffffff",
+                        border: "none",
+                        borderRadius: "6px",
+                        fontSize: "0.78rem",
                         fontWeight: 600,
-                        padding: "1px 5px",
-                        borderRadius: "999px",
-                        backgroundColor: "#fef9c3",
-                        color: "#854d0e",
-                        border: "1px solid #fde047",
+                        cursor: "pointer",
                       }}
                     >
-                      <MangalyamIcon size={11} />
-                      Muhurtham
-                    </span>
-                  )}
-                  {isOpenPeakDate && (
-                    <span
-                      style={{
-                        fontSize: "0.62rem",
-                        fontWeight: 600,
-                        padding: "1px 5px",
-                        borderRadius: "999px",
-                        backgroundColor: "#dcfce7",
-                        color: "#166534",
-                        border: "1px solid #86efac",
-                      }}
-                    >
-                      Open Peak Date
-                    </span>
+                      <Plus size={14} />
+                      Book Date
+                    </button>
+                  </div>
+
+                  {selectedDayEvents.length === 0 ? (
+                    <div style={{ fontSize: "0.82rem", color: "#71717a", padding: "0.5rem 0" }}>
+                      No events scheduled for this date. Tap &ldquo;Book Date&rdquo; to add one.
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                      {selectedDayEvents.map((ev) => {
+                        const colorConfig = STATUS_COLORS[ev.status] || STATUS_COLORS.ENQUIRY;
+                        return (
+                          <div
+                            key={ev.id}
+                            onClick={() => setSelectedEventDetail(ev)}
+                            style={{
+                              padding: "0.65rem 0.75rem",
+                              borderRadius: "8px",
+                              backgroundColor: colorConfig.bg,
+                              border: `1px solid ${colorConfig.border}`,
+                              color: colorConfig.text,
+                              cursor: "pointer",
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: "0.5rem",
+                            }}
+                          >
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontWeight: 700, fontSize: "0.86rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                {ev.title}
+                              </div>
+                              <div style={{ fontSize: "0.74rem", opacity: 0.9 }}>
+                                {ev.timeSlot} • {ev.hallName || "Hall TBD"} • {ev.expectedPax} Pax
+                              </div>
+                            </div>
+                            <span
+                              style={{
+                                fontSize: "0.68rem",
+                                fontWeight: 700,
+                                padding: "0.15rem 0.45rem",
+                                borderRadius: "999px",
+                                border: `1px solid ${colorConfig.border}`,
+                                backgroundColor: "#ffffff",
+                                flexShrink: 0,
+                              }}
+                            >
+                              {colorConfig.label}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
-              )}
-                {dayEvents.length > 0 && (
-                  <span
-                    style={{
-                      fontSize: "0.7rem",
-                      fontWeight: 600,
-                      backgroundColor: "#f4f4f5",
-                      color: "#71717a",
-                      padding: "0.05rem 0.35rem",
-                      borderRadius: "10px",
-                    }}
-                  >
-                    {dayEvents.length}
-                  </span>
-                )}
-
-              {/* Day Event Badges */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", overflow: "hidden" }}>
-                {dayEvents.slice(0, 3).map((ev) => {
-                  const colorConfig = STATUS_COLORS[ev.status] || STATUS_COLORS.ENQUIRY;
-                  return (
-                    <div
-                      key={ev.id}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedEventDetail(ev);
-                      }}
-                      style={{
-                        padding: "0.2rem 0.4rem",
-                        borderRadius: "4px",
-                        backgroundColor: colorConfig.bg,
-                        border: `1px solid ${colorConfig.border}`,
-                        color: colorConfig.text,
-                        fontSize: "0.72rem",
-                        fontWeight: 600,
-                        whiteSpace: "nowrap",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "0.25rem",
-                      }}
-                    >
-                      <span>{ev.title}</span>
-                    </div>
-                  );
-                })}
-                {dayEvents.length > 3 && (
-                  <span style={{ fontSize: "0.7rem", color: "#a1a1aa", fontStyle: "italic" }}>
-                    +{dayEvents.length - 3} more
-                  </span>
-                )}
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })()}
+        </>
+      )}
 
       {/* CRM Client Selection Table for Targeted Marketing */}
-      <div
-        className="card"
-        style={{
-          border: "1px solid #e4e4e7",
-          borderRadius: "10px",
-          padding: "1.25rem",
-          backgroundColor: "#ffffff",
-          boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
-        }}
-      >
+      {activeTab === "marketing" && (
+        <div
+          className="card"
+          style={{
+            border: "1px solid #e4e4e7",
+            borderRadius: "10px",
+            padding: "1.1rem",
+            backgroundColor: "#ffffff",
+            boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
+            overflowY: "auto",
+          }}
+        >
         <div
           style={{
             display: "flex",
@@ -1174,7 +1421,7 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
           </div>
         </div>
 
-        <div style={{ overflowX: "auto" }}>
+        <div className="desktop-only" style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
             <thead>
               <tr style={{ borderBottom: "1px solid #e4e4e7", textAlign: "left", color: "#71717a" }}>
@@ -1237,7 +1484,54 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
             </tbody>
           </table>
         </div>
-      </div>
+
+        <div className="mobile-only">
+          {uniqueEventCustomers.length === 0 ? (
+            <div style={{ padding: "1.5rem", textAlign: "center", color: "#a1a1aa", fontSize: "0.85rem" }}>
+              No event customers registered yet.
+            </div>
+          ) : (
+            uniqueEventCustomers.map((cust) => {
+              const isSelected = selectedCustomerIds.has(cust.id);
+              return (
+                <div
+                  key={cust.id}
+                  onClick={() => toggleCustomerSelection(cust.id)}
+                  className="kalki-mobile-card"
+                  style={{
+                    backgroundColor: isSelected ? "#fefce8" : "#ffffff",
+                    borderColor: isSelected ? "#fde047" : "#e2e8f0",
+                    cursor: "pointer",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      {isSelected ? <CheckSquare size={16} color="#d97706" /> : <Square size={16} color="#a1a1aa" />}
+                      <span style={{ fontWeight: 700, color: "#18181b", fontSize: "0.9rem" }}>{cust.name}</span>
+                    </div>
+                    <span
+                      style={{
+                        backgroundColor: "#fef3c7",
+                        color: "#92400e",
+                        fontSize: "0.68rem",
+                        fontWeight: 600,
+                        padding: "0.1rem 0.4rem",
+                        borderRadius: "4px",
+                      }}
+                    >
+                      {cust.eventsCount} Events
+                    </span>
+                  </div>
+                  <div style={{ fontSize: "0.8rem", color: "#52525b", marginTop: "0.35rem", paddingLeft: "1.5rem" }}>
+                    {cust.phone}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+        </div>
+      )}
 
       {/* MODAL: EVENT DETAILS & KUAB / INVOICE CONTROLS */}
       {selectedEventDetail && (

@@ -30,7 +30,7 @@ export default function EditItemPage({ params }: { params: Promise<{ id: string 
     nameTa: '',
     nameHi: '',
     imageUrl: '',
-    itemType: 'PRODUCT' as 'RAW_MATERIAL' | 'EXPENSE' | 'MENU_ITEM' | 'PRODUCT',
+    itemType: 'PRODUCT' as 'RAW_MATERIAL' | 'CONSUMABLE' | 'EXPENSE' | 'MENU_ITEM' | 'PRODUCT',
     categoryId: '',
     subcategoryId: '',
     isActive: true,
@@ -326,7 +326,22 @@ export default function EditItemPage({ params }: { params: Promise<{ id: string 
             <KalkiSelect
               label="Item Type"
               value={formData.itemType}
-              onChange={e => setFormData(p => ({ ...p, itemType: e.target.value as any, categoryId: '', subcategoryId: '' }))}
+              onChange={e => {
+                const nextType = e.target.value as any;
+                const getCatType = (code: string) => {
+                  const matched = itemTypesList.find(t => t.code === code);
+                  if (matched) return matched.categoryType;
+                  return (code === 'PRODUCT' || code === 'MENU_ITEM') ? 'MENU' : 'PROCUREMENT';
+                };
+                const categoryTypeChanged = getCatType(formData.itemType) !== getCatType(nextType);
+                setFormData(p => ({
+                  ...p,
+                  itemType: nextType,
+                  categoryId: categoryTypeChanged ? '' : p.categoryId,
+                  subcategoryId: categoryTypeChanged ? '' : p.subcategoryId,
+                  isTrackable: nextType === 'EXPENSE' || nextType === 'CONSUMABLE' ? false : p.isTrackable,
+                }));
+              }}
             >
               {itemTypesList.length > 0 ? (
                 itemTypesList.map(t => (
@@ -369,6 +384,7 @@ export default function EditItemPage({ params }: { params: Promise<{ id: string 
               ))}
             </KalkiSelect>
           </div>
+          {formData.itemType !== 'EXPENSE' && formData.itemType !== 'CONSUMABLE' && (
           <div className="kalki-field" style={{ marginTop: '1rem' }}>
             <label className="row" style={{ cursor: 'pointer', gap: '0.5rem', fontWeight: 600 }}>
               <input 
@@ -383,6 +399,7 @@ export default function EditItemPage({ params }: { params: Promise<{ id: string 
               Uncheck for items (like Salt, Tamarind) that are ordered and received, but their daily POS consumption is NOT strictly tracked.
             </p>
           </div>
+          )}
         </KalkiSection>
 
         <KalkiSection title="2. PRICING & MEASUREMENT" icon="💰">

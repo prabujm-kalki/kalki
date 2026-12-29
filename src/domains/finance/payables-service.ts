@@ -1,5 +1,5 @@
 import { db } from "@/db";
-import { vendors, purchaseBills, supplierInvoices, payments, purchasePayments, purchaseDebitNotes, journalEntries, journalLineItems, accounts, purchasePaymentAllocations } from "@/db/schema";
+import { vendors, purchaseBills, supplierInvoices, payments, purchasePayments, purchaseDebitNotes, journalEntries, journalLineItems, accounts, accountGroups, accountTypes, purchasePaymentAllocations } from "@/db/schema";
 import { eq, sql, and } from "drizzle-orm";
 import { v4 as uuidv4 } from 'uuid';
 
@@ -170,6 +170,7 @@ export async function createPurchaseBill(input: {
   subtotal: number;
   dueDate: Date;
   createdById: string;
+  expenseCategory?: 'COGS' | 'OPERATING_EXPENSE';
 }) {
   return await db.transaction(async (tx) => {
     // 1. Create Bill Record
@@ -187,14 +188,46 @@ export async function createPurchaseBill(input: {
       status: 'open'
     }).returning();
 
-    // 2. Find System Accounts
-    const systemAccounts = await tx.select().from(accounts).where(and(
-      eq(accounts.organizationId, input.organizationId),
-      eq(accounts.isSystemAccount, true)
-    ));
+    // 2. Find System & Expense/COGS Accounts
+    const orgAccounts = await tx
+      .select({
+        id: accounts.id,
+        code: accounts.code,
+        name: accounts.name,
+        isSystemAccount: accounts.isSystemAccount,
+        controlAccountType: accounts.controlAccountType,
+        systemCategory: accountGroups.systemCategory,
+        groupName: accountGroups.name,
+        typeCategory: accountTypes.category,
+      })
+      .from(accounts)
+      .leftJoin(accountGroups, eq(accounts.accountGroupId, accountGroups.id))
+      .leftJoin(accountTypes, eq(accountGroups.accountTypeId, accountTypes.id))
+      .where(and(eq(accounts.organizationId, input.organizationId), eq(accounts.isActive, true)));
 
-    const apAccount = systemAccounts.find(a => a.controlAccountType === 'ACCOUNTS_PAYABLE');
-    const expenseAccount = systemAccounts.find(a => a.controlAccountType === 'COGS' || a.controlAccountType === 'EXPENSE');
+    const apAccount = orgAccounts.find(
+      a => a.controlAccountType === 'ACCOUNTS_PAYABLE' || a.controlAccountType === 'VENDOR_PAYABLE' || a.code === '2110'
+    );
+
+    const targetCategory = input.expenseCategory || 'COGS';
+    const expenseAccount =
+      (targetCategory === 'OPERATING_EXPENSE'
+        ? orgAccounts.find(
+            a =>
+              a.systemCategory === 'OPERATING_EXPENSE' ||
+              a.groupName?.toLowerCase().includes('operating expense') ||
+              a.code === '6200' ||
+              a.code === '6000'
+          )
+        : orgAccounts.find(
+            a =>
+              a.controlAccountType === 'COGS' ||
+              a.systemCategory === 'COGS' ||
+              a.groupName?.toLowerCase().includes('cost of goods sold') ||
+              a.code === '5100'
+          )) ||
+      orgAccounts.find(a => a.controlAccountType === 'COGS' || a.controlAccountType === 'EXPENSE') ||
+      orgAccounts.find(a => a.typeCategory === 'EXPENSE');
 
     if (!apAccount || !expenseAccount) {
       throw new Error("Critical system accounts (AP or COGS/EXPENSE) are not configured.");

@@ -7,7 +7,7 @@ export default function EventsLayout({ children }: { children: ReactNode }) {
     <AppShell>
       <div className="kalki-module-layout">
         <EventsNav />
-        <main className="kalki-module-content">
+        <main className="kalki-module-content kalki-events-main">
           {children}
         </main>
       </div>
