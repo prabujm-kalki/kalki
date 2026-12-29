@@ -39,7 +39,7 @@ import { GlobalSearchModal } from "./GlobalSearchModal";
 const SIDEBAR_COLLAPSE_KEY = "kalki_sidebar_collapsed";
 
 function getModuleIcon(moduleKey: string) {
-  const props = { size: 16, strokeWidth: 1.85, className: "kalki-sidebar-link-icon" };
+  const props = { size: 17, strokeWidth: 2, className: "kalki-sidebar-link-icon" };
   switch (moduleKey) {
     case "command-center":
       return <LayoutGrid {...props} />;
