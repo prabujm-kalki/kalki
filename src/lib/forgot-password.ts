@@ -191,22 +191,29 @@ export async function requestPasswordResetOtp(rawIdentifier: string) {
     updatedAt: now,
   });
 
-  const otpTemplateName = process.env.WHATSAPP_OTP_TEMPLATE_NAME?.trim();
+  const otpTemplateName =
+    process.env.WHATSAPP_OTP_TEMPLATE_NAME?.trim() || "kalki_password_reset_otp";
   const otpTemplateLang = process.env.WHATSAPP_OTP_TEMPLATE_LANG?.trim() || "en";
 
-  const waResult = otpTemplateName
-    ? await sendWhatsAppTemplate(
-        target.phone,
-        otpTemplateName,
-        [otp],
-        target.organizationId,
-        otpTemplateLang,
-      )
-    : await sendWhatsAppTextMessage(
-        target.phone,
-        `Your Kalki BOS password reset OTP is: *${otp}*\n\nThis code is valid for 10 minutes. Do not share it with anyone.`,
-        target.organizationId,
-      );
+  let waResult = await sendWhatsAppTemplate(
+    target.phone,
+    otpTemplateName,
+    [otp],
+    target.organizationId,
+    otpTemplateLang,
+    undefined,
+    {
+      buttonParams: [{ index: 0, subType: "copy_code", text: otp }],
+    },
+  );
+
+  if (!waResult.success && !process.env.WHATSAPP_OTP_TEMPLATE_NAME?.trim()) {
+    waResult = await sendWhatsAppTextMessage(
+      target.phone,
+      `Your Kalki BOS password reset OTP is: *${otp}*\n\nThis code is valid for 10 minutes. Do not share it with anyone.`,
+      target.organizationId,
+    );
+  }
 
   if (!waResult.success) {
     await db.delete(authVerifications).where(eq(authVerifications.id, verificationId));

@@ -118,23 +118,39 @@ describe("WhatsApp Forgot Password", () => {
     expect(mockSendWhatsAppTextMessage).not.toHaveBeenCalled();
   });
 
-  it("stores hashed OTP and sends WhatsApp message for valid account", async () => {
+  it("stores hashed OTP and sends WhatsApp template for valid account", async () => {
     mockTargetAccountSelects({ userFound: true });
-    mockSendWhatsAppTextMessage.mockResolvedValue({ success: true, messageId: "wamid.1" });
+    mockSendWhatsAppTemplate.mockResolvedValue({ success: true, messageId: "wamid.1" });
 
     const res = await requestPasswordResetOtp("9944193739");
     expect(res.success).toBe(true);
     expect(res.maskedPhone).toBe("******3739");
     expect(mockInsert).toHaveBeenCalledTimes(1);
-    expect(mockSendWhatsAppTextMessage).toHaveBeenCalledWith(
+    expect(mockSendWhatsAppTemplate).toHaveBeenCalledWith(
       "9944193739",
-      expect.stringContaining("Your Kalki BOS password reset OTP is:"),
+      "kalki_password_reset_otp",
+      [expect.stringMatching(/^\d{6}$/)],
       "org-1",
+      "en",
+      undefined,
+      {
+        buttonParams: [
+          {
+            index: 0,
+            subType: "copy_code",
+            text: expect.stringMatching(/^\d{6}$/),
+          },
+        ],
+      },
     );
   });
 
   it("cleans up verification and throws 502 if WhatsApp delivery fails", async () => {
     mockTargetAccountSelects({ userFound: true });
+    mockSendWhatsAppTemplate.mockResolvedValue({
+      success: false,
+      error: "Template error",
+    });
     mockSendWhatsAppTextMessage.mockResolvedValue({
       success: false,
       error: "Credentials missing",
@@ -206,9 +222,8 @@ describe("WhatsApp Forgot Password", () => {
   it("verifies OTP, hashes new password, revokes sessions, and records audit event", async () => {
     let capturedOtp = "";
     mockTargetAccountSelects({ userFound: true });
-    mockSendWhatsAppTextMessage.mockImplementation(async (_phone, text: string) => {
-      const match = text.match(/\*(\d{6})\*/);
-      capturedOtp = match?.[1] ?? "";
+    mockSendWhatsAppTemplate.mockImplementation(async (_phone, _tpl, params: string[]) => {
+      capturedOtp = params[0] ?? "";
       return { success: true, messageId: "wamid.1" };
     });
 
