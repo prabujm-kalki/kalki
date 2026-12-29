@@ -12,6 +12,8 @@ import {
   RefreshCw,
   CalendarCheck,
   Lock,
+  Plus,
+  ArrowUpRight,
 } from "lucide-react";
 import {
   ComposedChart,
@@ -27,7 +29,7 @@ import {
   Pie,
   Cell
 } from "recharts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchSalesDashboardMetrics } from "@/app/sales/dashboard-actions";
 import { useSessionView } from "@/components/AppShell";
 import Link from "next/link";
@@ -36,29 +38,103 @@ import Link from "next/link";
 
 import { useRouter } from 'next/navigation';
 
+type SalesMetricsState = {
+  totalSales: number;
+  totalInvoices: number;
+  receivables: number;
+  overdue: number;
+  avgOrderValue: number;
+  recentSales: any[];
+  topCustomers: any[];
+  trendData: any[];
+  categoryData: any[];
+  deltas: { totalSales: number; totalInvoices: number; receivables: number; overdue: number; avgOrderValue: number };
+};
+
+const EMPTY_METRICS: SalesMetricsState = {
+  totalSales: 0,
+  totalInvoices: 0,
+  receivables: 0,
+  overdue: 0,
+  avgOrderValue: 0,
+  recentSales: [],
+  topCustomers: [],
+  trendData: [],
+  categoryData: [],
+  deltas: { totalSales: 0, totalInvoices: 0, receivables: 0, overdue: 0, avgOrderValue: 0 }
+};
+
+// Module-level + sessionStorage SWR cache so revisiting Overview renders in <1ms
+const salesOverviewMemoryCache = new Map<string, { data: SalesMetricsState; fetchedAt: number }>();
+const CACHE_PREFIX = "kalki:sales-overview:v1:";
+
+function readCachedMetrics(key: string): { data: SalesMetricsState; fetchedAt: number } | null {
+  const mem = salesOverviewMemoryCache.get(key);
+  if (mem) return mem;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(`${CACHE_PREFIX}${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { data: SalesMetricsState; fetchedAt: number };
+    if (parsed && parsed.data) {
+      salesOverviewMemoryCache.set(key, parsed);
+      return parsed;
+    }
+  } catch {
+    // Ignore storage parse/quota errors
+  }
+  return null;
+}
+
+function writeCachedMetrics(key: string, data: SalesMetricsState) {
+  const entry = { data, fetchedAt: Date.now() };
+  salesOverviewMemoryCache.set(key, entry);
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(`${CACHE_PREFIX}${key}`, JSON.stringify(entry));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' | 'billing' | 'config') => void }) {
   const router = useRouter();
   const { session, selected } = useSessionView();
-  const [loading, setLoading] = useState(true);
   const [dateRange, setDateRange] = useState<'Last 7 Days' | 'Last 30 Days' | 'This Month' | 'Last Month' | 'Last 3 Months' | 'Last 6 Months' | 'Last 12 Months' | 'This Year'>('Last 30 Days');
   const [grouping, setGrouping] = useState<'Daily' | 'Weekly' | 'Monthly'>('Daily');
-  
-  const [metrics, setMetrics] = useState({
-    totalSales: 0,
-    totalInvoices: 0,
-    receivables: 0,
-    overdue: 0,
-    avgOrderValue: 0,
-    recentSales: [] as any[],
-    topCustomers: [] as any[],
-    trendData: [] as any[],
-    categoryData: [] as any[],
-    deltas: { totalSales: 0, totalInvoices: 0, receivables: 0, overdue: 0, avgOrderValue: 0 }
-  });
+
+  const cacheKey = selected ? `${selected.organizationId}:${selected.locationId}:${dateRange}:${grouping}` : "";
+  const initialCached = cacheKey ? readCachedMetrics(cacheKey) : null;
+
+  const [loading, setLoading] = useState(!initialCached);
+  const [revalidating, setRevalidating] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement | null>(null);
+  const [metrics, setMetrics] = useState<SalesMetricsState>(initialCached ? initialCached.data : EMPTY_METRICS);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
+        setMoreOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   useEffect(() => {
     if (!selected) return;
-    setLoading(true);
+    let cancelled = false;
+
+    const cached = readCachedMetrics(cacheKey);
+    if (cached) {
+      setMetrics(cached.data);
+      setLoading(false);
+      setRevalidating(true);
+    } else {
+      setLoading(true);
+    }
 
     const today = new Date();
     let startDate = new Date();
@@ -76,7 +152,7 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
 
     if (dateRange === 'Last 7 Days') {
       setRanges(7);
-      if(grouping === 'Monthly') setGrouping('Daily');
+      if (grouping === 'Monthly') setGrouping('Daily');
     } else if (dateRange === 'Last 30 Days') {
       setRanges(30);
     } else if (dateRange === 'Last 3 Months') {
@@ -85,7 +161,7 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
       setRanges(180);
     } else if (dateRange === 'Last 12 Months') {
       setRanges(365);
-      if(grouping === 'Daily') setGrouping('Monthly');
+      if (grouping === 'Daily') setGrouping('Monthly');
     } else if (dateRange === 'This Month') {
       startDate = new Date(today.getFullYear(), today.getMonth(), 1);
       prevEndDate = new Date(startDate);
@@ -94,7 +170,7 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
     } else if (dateRange === 'Last Month') {
       endDate = new Date(today.getFullYear(), today.getMonth(), 0); // Last day of prev month
       startDate = new Date(endDate.getFullYear(), endDate.getMonth(), 1);
-      
+
       prevEndDate = new Date(startDate);
       prevEndDate.setDate(0);
       prevStartDate = new Date(prevEndDate.getFullYear(), prevEndDate.getMonth(), 1);
@@ -103,7 +179,7 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
       prevEndDate = new Date(startDate);
       prevEndDate.setDate(0);
       prevStartDate = new Date(prevEndDate.getFullYear(), 0, 1);
-      if(grouping === 'Daily') setGrouping('Monthly');
+      if (grouping === 'Daily') setGrouping('Monthly');
     }
 
     const toLocalDateString = (d: Date) => {
@@ -120,24 +196,45 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
       prevEndDate: toLocalDateString(prevEndDate),
       viewType: grouping
     }).then((res) => {
+      if (cancelled) return;
       if (res.success && res.data) {
-        setMetrics({ ...metrics, ...res.data });
+        const nextMetrics = { ...EMPTY_METRICS, ...res.data };
+        setMetrics(nextMetrics);
+        writeCachedMetrics(cacheKey, nextMetrics);
       }
       setLoading(false);
+      setRevalidating(false);
+    }).catch(() => {
+      if (cancelled) return;
+      setLoading(false);
+      setRevalidating(false);
     });
-  }, [selected, dateRange, grouping]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selected, dateRange, grouping, cacheKey, refreshTick]);
 
   const formatCurrency = (val: number) => 
     new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(val);
 
   const DeltaBadge = ({ delta }: { delta: number }) => {
-    if (delta === 0) return null;
+    if (delta === 0) {
+      return (
+        <span style={{ fontSize: "0.65rem", color: "#94a3b8", fontWeight: "500" }}>
+          — vs prev
+        </span>
+      );
+    }
     const isPositive = delta > 0;
     const color = isPositive ? "#16a34a" : "#dc2626";
     const bg = isPositive ? "#dcfce7" : "#fee2e2";
     return (
-      <span style={{ fontSize: "0.7rem", padding: "2px 6px", borderRadius: "10px", backgroundColor: bg, color: color, fontWeight: "600", marginLeft: "8px" }}>
-        {isPositive ? "↑" : "↓"} {Math.abs(delta).toFixed(1)}%
+      <span style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", fontSize: "0.65rem", color: "#64748b", fontWeight: "500" }}>
+        <span style={{ padding: "1px 5px", borderRadius: "9999px", backgroundColor: bg, color, fontWeight: "600" }}>
+          {isPositive ? "↑" : "↓"} {Math.abs(delta).toFixed(1)}%
+        </span>
+        <span>vs prev</span>
       </span>
     );
   };
@@ -150,109 +247,258 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
     );
   }
 
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem", width: "100%", maxWidth: "100%", padding: "1.5rem", boxSizing: "border-box", margin: "0 auto" }}>
-      {/* Dashboard Header */}
-      <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", marginBottom: "-0.5rem" }}>
-        <select 
-          value={dateRange}
-          onChange={(e) => setDateRange(e.target.value as any)}
-          style={{ padding: "0.4rem 0.8rem", borderRadius: "0.375rem", border: "1px solid #e5e7eb", backgroundColor: "#fff", fontSize: "0.875rem", fontWeight: "500", color: "#374151", cursor: "pointer", outline: "none", boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.05)" }}
-        >
-          <option>Last 7 Days</option>
-          <option>Last 30 Days</option>
-          <option>This Month</option>
-          <option>Last Month</option>
-          <option>Last 3 Months</option>
-          <option>Last 6 Months</option>
-          <option>Last 12 Months</option>
-          <option>This Year</option>
-        </select>
-      </div>
+  const orgLocQuery = selected ? `?organizationId=${selected.organizationId}&locationId=${selected.locationId}` : "";
 
-      {/* Metrics Row */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1.5rem", width: "100%" }}>
-        {/* Card 1 */}
-        <div className="card" style={{ padding: "1rem", borderRadius: "0.5rem", display: "flex", alignItems: "center", gap: "0.75rem" }}>
-          <div style={{ width: "36px", height: "36px", borderRadius: "8px", backgroundColor: "#dcfce7", display: "flex", alignItems: "center", justifyContent: "center", color: "#16a34a" }}>
-            <ShoppingCart size={18} />
-          </div>
-          <div>
-            <div style={{ fontSize: "0.75rem", color: "#6b7280" }}>Total Sales</div>
-            <div style={{ fontSize: "1.125rem", fontWeight: "bold", display: "flex", alignItems: "center" }}>
-              {formatCurrency(metrics.totalSales)}
-              {metrics.deltas && <DeltaBadge delta={metrics.deltas.totalSales} />}
-            </div>
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "1.125rem", width: "100%", maxWidth: "100%", padding: "1.25rem 1.5rem", boxSizing: "border-box", margin: "0 auto" }}>
+      {/* Unified Top Action & Filter Bar */}
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem" }}>
+          <Link
+            href={`/sales/invoices${orgLocQuery}`}
+            style={{
+              display: "inline-flex", alignItems: "center", gap: "0.375rem",
+              padding: "0.45rem 0.85rem", borderRadius: "0.375rem",
+              backgroundColor: "#2563eb", color: "#ffffff",
+              fontSize: "0.8rem", fontWeight: "600", textDecoration: "none",
+              boxShadow: "0 1px 2px rgba(37, 99, 235, 0.25)"
+            }}
+          >
+            <Plus size={14} />
+            <span>Create Invoice</span>
+          </Link>
+
+          <Link
+            href={`/finance/sales-receivables/receipts${orgLocQuery}`}
+            style={{
+              display: "inline-flex", alignItems: "center", gap: "0.375rem",
+              padding: "0.45rem 0.8rem", borderRadius: "0.375rem",
+              backgroundColor: "#ffffff", color: "#4f46e5",
+              border: "1px solid #e0e7ff",
+              fontSize: "0.8rem", fontWeight: "600", textDecoration: "none",
+              boxShadow: "0 1px 2px rgba(0, 0, 0, 0.04)"
+            }}
+          >
+            <IndianRupee size={14} />
+            <span>Record Receipt</span>
+          </Link>
+
+          <Link
+            href={`/sales/returns/credit-notes${orgLocQuery}`}
+            style={{
+              display: "inline-flex", alignItems: "center", gap: "0.375rem",
+              padding: "0.45rem 0.8rem", borderRadius: "0.375rem",
+              backgroundColor: "#ffffff", color: "#7e22ce",
+              border: "1px solid #f3e8ff",
+              fontSize: "0.8rem", fontWeight: "600", textDecoration: "none",
+              boxShadow: "0 1px 2px rgba(0, 0, 0, 0.04)"
+            }}
+          >
+            <Undo2 size={14} />
+            <span>Credit Note</span>
+          </Link>
+
+          <Link
+            href={`/sales/day-close${orgLocQuery}`}
+            style={{
+              display: "inline-flex", alignItems: "center", gap: "0.375rem",
+              padding: "0.45rem 0.8rem", borderRadius: "0.375rem",
+              backgroundColor: "#f0fdf4", color: "#15803d",
+              border: "1px solid #bbf7d0",
+              fontSize: "0.8rem", fontWeight: "600", textDecoration: "none",
+              boxShadow: "0 1px 2px rgba(0, 0, 0, 0.04)"
+            }}
+          >
+            <CalendarCheck size={14} />
+            <span>EOD Close</span>
+          </Link>
+
+          <div ref={moreRef} style={{ position: "relative" }}>
+            <button
+              type="button"
+              onClick={() => setMoreOpen((v) => !v)}
+              style={{
+                display: "inline-flex", alignItems: "center", gap: "0.25rem",
+                padding: "0.45rem 0.7rem", borderRadius: "0.375rem",
+                backgroundColor: "#ffffff", color: "#475569",
+                border: "1px solid #e2e8f0",
+                fontSize: "0.8rem", fontWeight: "500", cursor: "pointer",
+                boxShadow: "0 1px 2px rgba(0, 0, 0, 0.04)"
+              }}
+            >
+              <span>More</span>
+              <ChevronDown size={13} />
+            </button>
+            {moreOpen && (
+              <div
+                style={{
+                  position: "absolute", top: "calc(100% + 4px)", left: 0, zIndex: 30,
+                  minWidth: "180px", backgroundColor: "#ffffff",
+                  border: "1px solid #e2e8f0", borderRadius: "0.5rem",
+                  boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.1)",
+                  padding: "0.25rem", display: "flex", flexDirection: "column"
+                }}
+              >
+                <Link
+                  href={`/sales/quotations/new${orgLocQuery}`}
+                  onClick={() => setMoreOpen(false)}
+                  style={{ padding: "0.45rem 0.75rem", fontSize: "0.8rem", color: "#334155", textDecoration: "none", borderRadius: "0.375rem" }}
+                >
+                  New Quotation
+                </Link>
+                <Link
+                  href={`/sales/import${orgLocQuery}`}
+                  onClick={() => setMoreOpen(false)}
+                  style={{ padding: "0.45rem 0.75rem", fontSize: "0.8rem", color: "#334155", textDecoration: "none", borderRadius: "0.375rem" }}
+                >
+                  Import POS Sales
+                </Link>
+                <Link
+                  href={`/finance/sales-receivables/ageing${orgLocQuery}`}
+                  onClick={() => setMoreOpen(false)}
+                  style={{ padding: "0.45rem 0.75rem", fontSize: "0.8rem", color: "#334155", textDecoration: "none", borderRadius: "0.375rem" }}
+                >
+                  Receivables Ageing
+                </Link>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Card 2 */}
-        <div className="card" style={{ padding: "1rem", borderRadius: "0.5rem", display: "flex", alignItems: "center", gap: "0.75rem" }}>
-          <div style={{ width: "36px", height: "36px", borderRadius: "8px", backgroundColor: "#e0f2fe", display: "flex", alignItems: "center", justifyContent: "center", color: "#0284c7" }}>
-            <FileText size={18} />
+        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          <button
+            type="button"
+            onClick={() => setRefreshTick((t) => t + 1)}
+            title={revalidating ? "Syncing latest sales..." : "Refresh dashboard"}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "0.45rem",
+              borderRadius: "0.375rem",
+              border: "1px solid #e5e7eb",
+              backgroundColor: "#fff",
+              color: revalidating ? "#2563eb" : "#6b7280",
+              cursor: "pointer",
+              boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.05)"
+            }}
+          >
+            <RefreshCw size={15} className={revalidating ? "lucide-spin" : undefined} />
+          </button>
+          <select 
+            value={dateRange}
+            onChange={(e) => setDateRange(e.target.value as any)}
+            style={{ padding: "0.4rem 0.75rem", borderRadius: "0.375rem", border: "1px solid #e5e7eb", backgroundColor: "#fff", fontSize: "0.8125rem", fontWeight: "500", color: "#374151", cursor: "pointer", outline: "none", boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.05)" }}
+          >
+            <option>Last 7 Days</option>
+            <option>Last 30 Days</option>
+            <option>This Month</option>
+            <option>Last Month</option>
+            <option>Last 3 Months</option>
+            <option>Last 6 Months</option>
+            <option>Last 12 Months</option>
+            <option>This Year</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Single-Line 5-KPI Strip */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(168px, 1fr))", gap: "0.875rem", width: "100%" }}>
+        {/* Card 1: Total Sales */}
+        <div className="card" style={{ padding: "0.875rem 1rem", borderRadius: "0.5rem", display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.02em" }}>Total Sales</span>
+            <div style={{ width: "26px", height: "26px", borderRadius: "6px", backgroundColor: "#dcfce7", display: "flex", alignItems: "center", justifyContent: "center", color: "#16a34a" }}>
+              <ShoppingCart size={14} />
+            </div>
+          </div>
+          <div style={{ fontSize: "1.125rem", fontWeight: "700", color: "#0f172a", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
+            {formatCurrency(metrics.totalSales)}
           </div>
           <div>
-            <div style={{ fontSize: "0.75rem", color: "#6b7280" }}>Total Invoices</div>
-            <div style={{ fontSize: "1.125rem", fontWeight: "bold", display: "flex", alignItems: "center" }}>
-              {metrics.totalInvoices}
-              {metrics.deltas && <DeltaBadge delta={metrics.deltas.totalInvoices} />}
+            <DeltaBadge delta={metrics.deltas?.totalSales || 0} />
+          </div>
+        </div>
+
+        {/* Card 2: Total Invoices */}
+        <div className="card" style={{ padding: "0.875rem 1rem", borderRadius: "0.5rem", display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.02em" }}>Total Invoices</span>
+            <div style={{ width: "26px", height: "26px", borderRadius: "6px", backgroundColor: "#e0f2fe", display: "flex", alignItems: "center", justifyContent: "center", color: "#0284c7" }}>
+              <FileText size={14} />
             </div>
+          </div>
+          <div style={{ fontSize: "1.125rem", fontWeight: "700", color: "#0f172a", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
+            {metrics.totalInvoices.toLocaleString('en-IN')}
+          </div>
+          <div>
+            <DeltaBadge delta={metrics.deltas?.totalInvoices || 0} />
           </div>
         </div>
 
         {/* Card 3: Receivables */}
         <div 
           className="card" 
-          style={{ padding: "1rem", borderRadius: "0.5rem", display: "flex", alignItems: "center", gap: "0.75rem", cursor: "pointer", transition: "all 0.2s" }}
+          style={{ padding: "0.875rem 1rem", borderRadius: "0.5rem", display: "flex", flexDirection: "column", gap: "0.35rem", cursor: "pointer", transition: "transform 0.15s ease" }}
           onClick={() => selected && router.push(`/finance/sales-receivables/customer-balances?organizationId=${selected.organizationId}&locationId=${selected.locationId}`)}
           onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-2px)'}
           onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}
           title="View Customer Receivables & Balances"
         >
-          <div style={{ width: "36px", height: "36px", borderRadius: "8px", backgroundColor: "#ffedd5", display: "flex", alignItems: "center", justifyContent: "center", color: "#ea580c" }}>
-            <Users size={18} />
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.02em", display: "inline-flex", alignItems: "center", gap: "0.2rem" }}>
+              Receivables <ArrowUpRight size={11} color="#94a3b8" />
+            </span>
+            <div style={{ width: "26px", height: "26px", borderRadius: "6px", backgroundColor: "#ffedd5", display: "flex", alignItems: "center", justifyContent: "center", color: "#ea580c" }}>
+              <Users size={14} />
+            </div>
+          </div>
+          <div style={{ fontSize: "1.125rem", fontWeight: "700", color: "#0f172a", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
+            {formatCurrency(metrics.receivables)}
           </div>
           <div>
-            <div style={{ fontSize: "0.75rem", color: "#6b7280" }}>Receivables</div>
-            <div style={{ fontSize: "1.125rem", fontWeight: "bold", display: "flex", alignItems: "center" }}>
-              {formatCurrency(metrics.receivables)}
-              {metrics.deltas && <DeltaBadge delta={metrics.deltas.receivables} />}
-            </div>
+            <DeltaBadge delta={metrics.deltas?.receivables || 0} />
           </div>
         </div>
 
         {/* Card 4: Overdue */}
         <div 
           className="card" 
-          style={{ padding: "1rem", borderRadius: "0.5rem", display: "flex", alignItems: "center", gap: "0.75rem", cursor: "pointer", transition: "all 0.2s" }}
+          style={{ padding: "0.875rem 1rem", borderRadius: "0.5rem", display: "flex", flexDirection: "column", gap: "0.35rem", cursor: "pointer", transition: "transform 0.15s ease" }}
           onClick={() => selected && router.push(`/finance/sales-receivables/invoices?organizationId=${selected.organizationId}&locationId=${selected.locationId}&filter=overdue`)}
           onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-2px)'}
           onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}
           title="View Overdue Invoices List"
         >
-          <div style={{ width: "36px", height: "36px", borderRadius: "8px", backgroundColor: "#fee2e2", display: "flex", alignItems: "center", justifyContent: "center", color: "#dc2626" }}>
-            <Clock size={18} />
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.02em", display: "inline-flex", alignItems: "center", gap: "0.2rem" }}>
+              Overdue <ArrowUpRight size={11} color="#94a3b8" />
+            </span>
+            <div style={{ width: "26px", height: "26px", borderRadius: "6px", backgroundColor: "#fee2e2", display: "flex", alignItems: "center", justifyContent: "center", color: "#dc2626" }}>
+              <Clock size={14} />
+            </div>
+          </div>
+          <div style={{ fontSize: "1.125rem", fontWeight: "700", color: metrics.overdue > 0 ? "#dc2626" : "#0f172a", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
+            {formatCurrency(metrics.overdue)}
           </div>
           <div>
-            <div style={{ fontSize: "0.75rem", color: "#6b7280" }}>Overdue</div>
-            <div style={{ fontSize: "1.125rem", fontWeight: "bold", color: "#dc2626", display: "flex", alignItems: "center" }}>
-              {formatCurrency(metrics.overdue)}
-              {metrics.deltas && <DeltaBadge delta={metrics.deltas.overdue} />}
-            </div>
+            <DeltaBadge delta={metrics.deltas?.overdue || 0} />
           </div>
         </div>
 
-        {/* Card 5 */}
-        <div className="card" style={{ padding: "1rem", borderRadius: "0.5rem", display: "flex", alignItems: "center", gap: "0.75rem" }}>
-          <div style={{ width: "36px", height: "36px", borderRadius: "8px", backgroundColor: "#f3e8fd", display: "flex", alignItems: "center", justifyContent: "center", color: "#9333ea" }}>
-            <TrendingUp size={18} />
+        {/* Card 5: Avg Order Value */}
+        <div className="card" style={{ padding: "0.875rem 1rem", borderRadius: "0.5rem", display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontSize: "0.7rem", fontWeight: "600", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.02em" }}>Avg Order Value</span>
+            <div style={{ width: "26px", height: "26px", borderRadius: "6px", backgroundColor: "#f3e8fd", display: "flex", alignItems: "center", justifyContent: "center", color: "#9333ea" }}>
+              <TrendingUp size={14} />
+            </div>
+          </div>
+          <div style={{ fontSize: "1.125rem", fontWeight: "700", color: "#0f172a", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
+            {formatCurrency(metrics.avgOrderValue)}
           </div>
           <div>
-            <div style={{ fontSize: "0.75rem", color: "#6b7280" }}>Avg Order Value</div>
-            <div style={{ fontSize: "1.125rem", fontWeight: "bold", display: "flex", alignItems: "center" }}>
-              {formatCurrency(metrics.avgOrderValue)}
-              {metrics.deltas && <DeltaBadge delta={metrics.deltas.avgOrderValue} />}
-            </div>
+            <DeltaBadge delta={metrics.deltas?.avgOrderValue || 0} />
           </div>
         </div>
       </div>
@@ -287,8 +533,22 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={metrics.trendData} margin={{ top: 10, right: 10, bottom: 0, left: -15 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
-                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#6b7280" }} dy={10} />
+                  <XAxis
+                    dataKey="name"
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fontSize: 10, fill: "#6b7280" }}
+                    dy={10}
+                    tickFormatter={(val: string) => {
+                      if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+                        const d = new Date(val + 'T00:00:00');
+                        return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+                      }
+                      return val;
+                    }}
+                  />
                   <YAxis yAxisId="left" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#6b7280" }} tickFormatter={(val) => val === 0 ? "0" : `${(val/1000).toFixed(0)}k`} />
+                  <YAxis yAxisId="right" orientation="right" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#16a34a" }} allowDecimals={false} />
                   <Tooltip 
                     formatter={(value: any, name: any) => [name === "sales" ? formatCurrency(Number(value || 0)) : value, name === "sales" ? "Sales" : "Orders"]}
                     labelStyle={{ color: "#374151", fontWeight: "bold", marginBottom: "0.25rem", fontSize: "11px" }}
@@ -296,7 +556,7 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
                   />
                   <Legend iconType="circle" wrapperStyle={{ fontSize: "11px", paddingTop: "10px" }} formatter={(value) => <span style={{ color: "#374151" }}>{value === "sales" ? "Sales" : "No. of Orders"}</span>}/>
                   <Bar yAxisId="left" dataKey="sales" barSize={24} fill="#7cb3ff" radius={[4, 4, 0, 0]} />
-                  <Line yAxisId="left" type="monotone" dataKey="orders" stroke="#22c55e" strokeWidth={2} dot={{ r: 4, fill: "#22c55e", strokeWidth: 2, stroke: "#fff" }} activeDot={{ r: 5 }} />
+                  <Line yAxisId="right" type="monotone" dataKey="orders" stroke="#22c55e" strokeWidth={2} dot={{ r: 3, fill: "#22c55e", strokeWidth: 2, stroke: "#fff" }} activeDot={{ r: 5 }} />
                 </ComposedChart>
               </ResponsiveContainer>
             ) : (
@@ -346,8 +606,8 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
                     <div style={{ width: "6px", height: "6px", borderRadius: "50%", backgroundColor: cat.color }}></div>
                     <span style={{ color: "#374151" }}>{cat.name}</span>
                   </div>
-                  <span style={{ fontWeight: "500", color: "#1f2937" }}>
-                    {Math.round((cat.value / metrics.totalSales) * 100)}%
+                  <span style={{ fontWeight: "600", color: "#1f2937", fontVariantNumeric: "tabular-nums" }}>
+                    {formatCurrency(cat.value)} ({Math.round((cat.value / metrics.totalSales) * 100)}%)
                   </span>
                 </div>
               ))}
@@ -356,71 +616,18 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
         </div>
       </div>
 
-      {/* Quick Actions Row */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "1.5rem", width: "100%" }}>
-        <Link 
-          href={`/sales/day-close?organizationId=${selected?.organizationId}&locationId=${selected?.locationId}`}
-          className="card hover:shadow-md transition-shadow" 
-          style={{ textDecoration: "none", padding: "0.75rem", borderRadius: "0.5rem", display: "flex", alignItems: "center", gap: "0.75rem", backgroundColor: "#f0fdf4", border: "none", cursor: "pointer", textAlign: "left" }}
-        >
-          <div style={{ width: "32px", height: "32px", borderRadius: "8px", backgroundColor: "#16a34a", display: "flex", alignItems: "center", justifyContent: "center", color: "white" }}>
-            <CalendarCheck size={16} />
-          </div>
-          <div>
-            <div style={{ fontWeight: "600", color: "#166534", fontSize: "0.875rem" }}>End of Day Close</div>
-            <div style={{ fontSize: "0.65rem", color: "#166534", opacity: 0.8 }}>Blind Cash & Lock</div>
-          </div>
-        </Link>
-
-        <Link 
-          href={`/sales/invoices?organizationId=${selected?.organizationId}&locationId=${selected?.locationId}`}
-          className="card hover:shadow-md transition-shadow" 
-          style={{ textDecoration: "none", padding: "0.75rem", borderRadius: "0.5rem", display: "flex", alignItems: "center", gap: "0.75rem", backgroundColor: "#eff6ff", border: "none", cursor: "pointer", textAlign: "left" }}
-        >
-          <div style={{ width: "32px", height: "32px", borderRadius: "8px", backgroundColor: "#3b82f6", display: "flex", alignItems: "center", justifyContent: "center", color: "white" }}>
-            <FileText size={16} />
-          </div>
-          <div>
-            <div style={{ fontWeight: "600", color: "#1e40af", fontSize: "0.875rem" }}>Create Invoice</div>
-            <div style={{ fontSize: "0.65rem", color: "#1e40af", opacity: 0.8 }}>Customer Invoice</div>
-          </div>
-        </Link>
-
-        <Link 
-          href={`/sales/invoices?organizationId=${selected?.organizationId}&locationId=${selected?.locationId}`}
-          className="card hover:shadow-md transition-shadow" 
-          style={{ textDecoration: "none", padding: "0.75rem", borderRadius: "0.5rem", display: "flex", alignItems: "center", gap: "0.75rem", backgroundColor: "#f5f3ff", border: "none", cursor: "pointer", textAlign: "left" }}
-        >
-          <div style={{ width: "32px", height: "32px", borderRadius: "8px", backgroundColor: "#8b5cf6", display: "flex", alignItems: "center", justifyContent: "center", color: "white" }}>
-            <IndianRupee size={16} />
-          </div>
-          <div>
-            <div style={{ fontWeight: "600", color: "#5b21b6", fontSize: "0.875rem" }}>Record Receipt</div>
-            <div style={{ fontSize: "0.65rem", color: "#5b21b6", opacity: 0.8 }}>Customer Payment</div>
-          </div>
-        </Link>
-
-        <Link 
-          href={`/sales/returns/credit-notes?organizationId=${selected?.organizationId}&locationId=${selected?.locationId}`}
-          className="card hover:shadow-md transition-shadow" 
-          style={{ textDecoration: "none", padding: "0.75rem", borderRadius: "0.5rem", display: "flex", alignItems: "center", gap: "0.75rem", backgroundColor: "#faf5ff", border: "none", cursor: "pointer", textAlign: "left" }}
-        >
-          <div style={{ width: "32px", height: "32px", borderRadius: "8px", backgroundColor: "#a855f7", display: "flex", alignItems: "center", justifyContent: "center", color: "white" }}>
-            <Undo2 size={16} />
-          </div>
-          <div>
-            <div style={{ fontWeight: "600", color: "#6b21a8", fontSize: "0.875rem" }}>Credit Note</div>
-            <div style={{ fontSize: "0.65rem", color: "#6b21a8", opacity: 0.8 }}>Refund / Return</div>
-          </div>
-        </Link>
-      </div>
-
       {/* Tables Row */}
       <div style={{ display: "flex", flexWrap: "wrap", gap: "1.5rem", width: "100%" }}>
         {/* Recent Sales Table */}
-        <div className="card" style={{ flex: "1.5 1 400px", padding: "1.5rem", borderRadius: "0.5rem", overflowY: 'auto' }}>
+        <div className="card" style={{ flex: "1.5 1 400px", padding: "1.25rem 1.5rem", borderRadius: "0.5rem", overflowY: 'auto' }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
             <h3 style={{ fontSize: "1rem", fontWeight: "600" }}>Recent Sales</h3>
+            <Link
+              href={`/sales/invoices${orgLocQuery}`}
+              style={{ fontSize: "0.75rem", fontWeight: "500", color: "#2563eb", textDecoration: "none" }}
+            >
+              View all →
+            </Link>
           </div>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.75rem" }}>
             <thead>
@@ -429,8 +636,8 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
                 <th style={{ paddingBottom: "0.5rem", fontWeight: "500" }}>Date</th>
                 <th style={{ paddingBottom: "0.5rem", fontWeight: "500" }}>Customer</th>
                 <th style={{ paddingBottom: "0.5rem", fontWeight: "500" }}>Type</th>
-                <th style={{ paddingBottom: "0.5rem", fontWeight: "500" }}>Amount</th>
-                <th style={{ paddingBottom: "0.5rem", fontWeight: "500" }}>Status</th>
+                <th style={{ paddingBottom: "0.5rem", fontWeight: "500", textAlign: "right" }}>Amount</th>
+                <th style={{ paddingBottom: "0.5rem", fontWeight: "500", textAlign: "right" }}>Status</th>
               </tr>
             </thead>
             <tbody>
@@ -443,14 +650,21 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
               )}
               {metrics.recentSales.map((sale: any, i: number) => (
                 <tr key={i} style={{ borderBottom: i !== metrics.recentSales.length - 1 ? "1px solid #f3f4f6" : "none" }}>
-                  <td style={{ padding: "0.75rem 0", color: "#2563eb" }}>{sale.id}</td>
-                  <td style={{ padding: "0.75rem 0", color: "#374151" }}>{sale.date}</td>
-                  <td style={{ padding: "0.75rem 0", color: "#374151" }}>{sale.customer}</td>
-                  <td style={{ padding: "0.75rem 0", color: "#6b7280" }}>{sale.type}</td>
-                  <td style={{ padding: "0.75rem 0", color: "#374151" }}>₹ {sale.amount}</td>
-                  <td style={{ padding: "0.75rem 0" }}>
+                  <td style={{ padding: "0.65rem 0" }}>
+                    <Link
+                      href={`/sales/invoices${orgLocQuery}`}
+                      style={{ color: "#2563eb", textDecoration: "none", fontWeight: "500" }}
+                    >
+                      {sale.id}
+                    </Link>
+                  </td>
+                  <td style={{ padding: "0.65rem 0", color: "#374151" }}>{sale.date}</td>
+                  <td style={{ padding: "0.65rem 0", color: "#374151" }}>{sale.customer}</td>
+                  <td style={{ padding: "0.65rem 0", color: "#6b7280" }}>{sale.type}</td>
+                  <td style={{ padding: "0.65rem 0", color: "#374151", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>₹ {sale.amount}</td>
+                  <td style={{ padding: "0.65rem 0", textAlign: "right" }}>
                     <span style={{
-                      padding: "0.2rem 0.4rem",
+                      padding: "0.2rem 0.45rem",
                       borderRadius: "9999px",
                       fontSize: "0.65rem",
                       fontWeight: "500",
@@ -467,9 +681,15 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
         </div>
 
         {/* Top Customers Table */}
-        <div className="card" style={{ flex: "1 1 300px", padding: "1.5rem", borderRadius: "0.5rem", overflowY: 'auto' }}>
+        <div className="card" style={{ flex: "1 1 300px", padding: "1.25rem 1.5rem", borderRadius: "0.5rem", overflowY: 'auto' }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
             <h3 style={{ fontSize: "1rem", fontWeight: "600" }}>Top Customers</h3>
+            <Link
+              href={`/finance/sales-receivables/customer-balances${orgLocQuery}`}
+              style={{ fontSize: "0.75rem", fontWeight: "500", color: "#2563eb", textDecoration: "none" }}
+            >
+              View all →
+            </Link>
           </div>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.75rem" }}>
             <thead>
@@ -493,10 +713,10 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
                     <div style={{ width: "24px", height: "24px", borderRadius: "50%", backgroundColor: cust.bg, color: cust.color, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.65rem", fontWeight: "600" }}>
                       {cust.initials}
                     </div>
-                    <span style={{ color: "#374151", maxWidth: '120px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{cust.name}</span>
+                    <span style={{ color: "#374151", maxWidth: '140px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{cust.name}</span>
                   </td>
-                  <td style={{ padding: "0.5rem 0", color: "#374151", textAlign: "right" }}>₹ {cust.amount}</td>
-                  <td style={{ padding: "0.5rem 0", color: "#6b7280", textAlign: "right" }}>{cust.orders}</td>
+                  <td style={{ padding: "0.5rem 0", color: "#374151", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>₹ {cust.amount}</td>
+                  <td style={{ padding: "0.5rem 0", color: "#6b7280", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{cust.orders}</td>
                 </tr>
               ))}
             </tbody>
