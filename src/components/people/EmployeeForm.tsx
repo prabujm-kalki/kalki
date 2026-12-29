@@ -637,6 +637,7 @@ export function EmployeeForm({ organizationId, locationId, initialData, isPropos
                       <label className="kalki-label">Login Username</label>
                       <div style={{ padding: '0.5rem', background: 'var(--kalki-bg)', border: '1px solid var(--kalki-border)', borderRadius: 'var(--radius-sm)', color: 'var(--kalki-foreground-muted)' }}>
                         {formData.phone || "Please enter Primary Mobile"}
+                        {formData.email?.trim() ? ` (or ${formData.email.trim()})` : ""}
                       </div>
                     </div>
                     <KalkiInput label="Initial Password" required type="password" minLength={8} value={provisionPassword} onChange={e => {setProvisionPassword(e.target.value); setIsDirty(true);}} disabled={pending} />

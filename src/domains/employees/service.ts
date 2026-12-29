@@ -266,6 +266,12 @@ async function selectEmployee(
   return rows[0] ?? null;
 }
 
+function normalizeEmail(email?: string | null): string | null {
+  if (!email) return null;
+  const trimmed = email.trim().toLowerCase();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 export async function createEmployee(actor: Actor, input: CreateEmployeeInput) {
   requireActor(actor);
   const parsed = employeeInputSchema.safeParse(input);
@@ -292,6 +298,8 @@ export async function createEmployee(actor: Actor, input: CreateEmployeeInput) {
       throw new EmployeeServiceError("Mobile number is already registered to another employee", "INVALID_INPUT");
     }
   }
+
+  const normalizedEmail = normalizeEmail(parsed.data.person.email);
 
   let createdUserId: string | null = null;
   let authEmailToUse: string | null = null;
@@ -359,7 +367,7 @@ export async function createEmployee(actor: Actor, input: CreateEmployeeInput) {
           lastName: parsed.data.person.lastName ?? null,
           displayName: parsed.data.person.displayName,
           phone: parsed.data.person.phone ?? null,
-          email: parsed.data.person.email ?? null,
+          email: normalizedEmail,
           dateOfBirth: parsed.data.person.dateOfBirth ?? null,
         })
         .returning({ id: people.id });
@@ -767,12 +775,15 @@ export async function updateEmployee(
       await validateReportingAssignment(tx, current.id, parsed.data.reportingEmployeeId, current.organizationId);
     }
 
-    const personChanges = parsed.data.person;
+    const personChanges = parsed.data.person ? { ...parsed.data.person } : undefined;
     if (personChanges?.phone && personChanges.phone !== current.person.phone) {
       const existingPhone = await tx.select({ id: people.id }).from(people).where(eq(people.phone, personChanges.phone));
       if (existingPhone.length > 0) {
         throw new EmployeeServiceError("Mobile number is already registered to another employee", "INVALID_INPUT");
       }
+    }
+    if (personChanges && personChanges.email !== undefined) {
+      personChanges.email = normalizeEmail(personChanges.email);
     }
     if (personChanges) {
       await tx
@@ -1312,7 +1323,9 @@ export async function approveEmployeeChange(
       if (payload.person.lastName !== undefined) personChanges.lastName = payload.person.lastName;
       if (payload.person.displayName !== undefined) personChanges.displayName = payload.person.displayName;
       if (payload.person.phone !== undefined) personChanges.phone = payload.person.phone;
-      if (payload.person.email !== undefined) personChanges.email = payload.person.email;
+      if (payload.person.email !== undefined) {
+        personChanges.email = normalizeEmail(payload.person.email);
+      }
       if (payload.person.dateOfBirth !== undefined) personChanges.dateOfBirth = payload.person.dateOfBirth;
       hasPersonChanges = Object.keys(personChanges).length > 1;
     }

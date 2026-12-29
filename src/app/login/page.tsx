@@ -227,7 +227,7 @@ function LoginForm() {
                 <label>
                   <input type="checkbox" style={{ accentColor: "#a4814d" }} /> Remember me
                 </label>
-                <Link href="#">Forgot password?</Link>
+                <Link href="/forgot-password">Forgot password?</Link>
               </div>
 
               <button type="submit" className="kalki-login-btn" disabled={pending}>
