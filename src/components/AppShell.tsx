@@ -37,6 +37,7 @@ import { NotificationPoller } from "./NotificationPoller";
 import { GlobalSearchModal } from "./GlobalSearchModal";
 
 const SIDEBAR_COLLAPSE_KEY = "kalki_sidebar_collapsed";
+const LAST_SCOPE_KEY = "kalki_last_scope";
 
 function getModuleIcon(moduleKey: string) {
   const props = { size: 19, strokeWidth: 2.2, className: "kalki-sidebar-link-icon" };
@@ -195,24 +196,44 @@ function AppShellContent({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    if (!session || selected || session.scopes.length !== 1) return;
+    if (!selected) return;
+    try {
+      window.localStorage.setItem(LAST_SCOPE_KEY, scopeKey(selected));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [selected]);
+
+  useEffect(() => {
+    if (!session || selected || session.scopes.length === 0) return;
+
+    let targetScope = session.scopes[0];
+    if (session.scopes.length > 1) {
+      try {
+        const savedKey = window.localStorage.getItem(LAST_SCOPE_KEY);
+        if (savedKey) {
+          const matched = session.scopes.find((scope) => scopeKey(scope) === savedKey);
+          if (matched) targetScope = matched;
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+
     const next = new URLSearchParams(searchParams.toString());
-    next.set("organizationId", session.scopes[0].organizationId);
-    next.set("locationId", session.scopes[0].locationId);
+    next.set("organizationId", targetScope.organizationId);
+    next.set("locationId", targetScope.locationId);
     router.replace(`${pathname}?${next.toString()}`);
   }, [pathname, router, searchParams, selected, session]);
 
   function changeScope(value: string) {
-    if (!value) {
-      // User selected "Select Location..." (reset scope)
-      const next = new URLSearchParams(searchParams.toString());
-      next.delete("organizationId");
-      next.delete("locationId");
-      const qs = next.toString();
-      router.push(`${pathname}${qs ? `?${qs}` : ""}`);
-      return;
-    }
+    if (!value) return;
     const [nextOrganizationId, nextLocationId] = value.split(":");
+    try {
+      window.localStorage.setItem(LAST_SCOPE_KEY, value);
+    } catch {
+      // Ignore storage errors
+    }
     const next = new URLSearchParams(searchParams.toString());
     next.set("organizationId", nextOrganizationId);
     next.set("locationId", nextLocationId);
@@ -294,8 +315,8 @@ function AppShellContent({ children }: { children: ReactNode }) {
               </button>
             </div>
 
-            {/* Branch / Location Switcher Pill */}
-            {!isSidebarCollapsed && session.scopes.length > 0 && (
+            {/* Branch / Location Switcher Pill (only shown when user has access to multiple locations) */}
+            {!isSidebarCollapsed && session.scopes.length > 1 && (
               <div className="kalki-sidebar-branch">
                 <div className="kalki-sidebar-branch-pill">
                   <span className="kalki-sidebar-branch-dot" />
@@ -305,7 +326,7 @@ function AppShellContent({ children }: { children: ReactNode }) {
                     onChange={(event) => changeScope(event.target.value)}
                     aria-label="Select branch location"
                   >
-                    <option value="">Select Location...</option>
+                    {!selected && <option value="">Select Location...</option>}
                     {session.scopes.map((scope) => (
                       <option key={scopeKey(scope)} value={scopeKey(scope)}>
                         {scope.locationName || scope.organizationName}
@@ -405,19 +426,6 @@ function AppShellContent({ children }: { children: ReactNode }) {
                 >
                   <Menu size={24} />
                 </button>
-                <select
-                  className="kalki-select"
-                  style={{ width: 'auto', minWidth: 0, flex: '0 1 250px', maxWidth: '250px', textOverflow: 'ellipsis', padding: '0.3rem 2rem 0.3rem 0.75rem', fontSize: '0.84rem', fontWeight: 600, whiteSpace: 'nowrap', borderRadius: '8px', borderColor: '#e2e8f0', backgroundColor: '#ffffff', color: '#0f172a' }}
-                  value={selected ? scopeKey(selected) : ""}
-                  onChange={(event) => changeScope(event.target.value)}
-                >
-                  <option value="">Select Location...</option>
-                  {session.scopes.map((scope) => (
-                    <option key={scopeKey(scope)} value={scopeKey(scope)}>
-                      {scope.organizationName} / {scope.locationName}
-                    </option>
-                  ))}
-                </select>
                 
                 <Link
                   href={selected ? `/work?organizationId=${selected.organizationId}&locationId=${selected.locationId}` : "/work"}
