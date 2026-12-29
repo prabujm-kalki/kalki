@@ -1,16 +1,296 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { BookOpen, Plus, Trash2, AlertTriangle, CheckCircle, Save } from "lucide-react";
+import React, { useState, useEffect, useRef } from "react";
+import { BookOpen, Plus, Trash2, AlertTriangle, CheckCircle, Save, ChevronDown, Search } from "lucide-react";
 import { useSessionView } from "@/components/AppShell";
-import { fetchChartOfAccounts, fetchLocations, postManualJournal } from "@/app/finance/actions";
+import { fetchChartOfAccounts, fetchAccountBalances, fetchLocations, postManualJournal } from "@/app/finance/actions";
 import { ManualJournalCategory } from "@/domains/finance/types";
+
+interface BalanceMap {
+  byAccountLocation: Record<string, { debit: number; credit: number }>;
+  byAccount: Record<string, { debit: number; credit: number }>;
+}
+
+function formatLedgerBalance(bal?: { debit: number; credit: number }): { text: string; side: "Dr" | "Cr" | "Zero" } {
+  if (!bal) return { text: "₹0.00", side: "Zero" };
+  const net = bal.debit - bal.credit;
+  if (Math.abs(net) < 0.005) return { text: "₹0.00", side: "Zero" };
+  const formatted = Math.abs(net).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return net > 0
+    ? { text: `₹${formatted} Dr`, side: "Dr" }
+    : { text: `₹${formatted} Cr`, side: "Cr" };
+}
+
+function AccountSearchSelect({
+  accounts,
+  value,
+  locationId,
+  balances,
+  onChange,
+}: {
+  accounts: any[];
+  value: string;
+  locationId: string;
+  balances: BalanceMap;
+  onChange: (accountId: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [highlightIndex, setHighlightIndex] = useState(0);
+  const [dropdownRect, setDropdownRect] = useState<{ top: number; left: number; width: number } | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const selectedAccount = accounts.find((a) => a.id === value);
+
+  const getBalanceForAccount = (accountId: string) => {
+    if (locationId && balances.byAccountLocation[`${accountId}:${locationId}`]) {
+      return balances.byAccountLocation[`${accountId}:${locationId}`];
+    }
+    return locationId ? undefined : balances.byAccount[accountId];
+  };
+
+  const filtered = accounts.filter((a) => {
+    if (!query.trim()) return true;
+    const q = query.trim().toLowerCase();
+    return (
+      String(a.name || "").toLowerCase().includes(q) ||
+      String(a.code || "").toLowerCase().includes(q)
+    );
+  });
+
+  const openDropdown = () => {
+    if (containerRef.current) {
+      const rect = containerRef.current.getBoundingClientRect();
+      setDropdownRect({
+        top: rect.bottom + 4,
+        left: rect.left,
+        width: Math.max(rect.width, 320),
+      });
+    }
+    setOpen(true);
+    setHighlightIndex(0);
+    setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        const dropdownEl = document.getElementById(`acc-dd-${value || "empty"}`);
+        if (dropdownEl && dropdownEl.contains(e.target as Node)) return;
+        setOpen(false);
+      }
+    };
+    const handleScrollOrResize = () => {
+      if (containerRef.current) {
+        const rect = containerRef.current.getBoundingClientRect();
+        setDropdownRect({
+          top: rect.bottom + 4,
+          left: rect.left,
+          width: Math.max(rect.width, 320),
+        });
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    window.addEventListener("scroll", handleScrollOrResize, true);
+    window.addEventListener("resize", handleScrollOrResize);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("scroll", handleScrollOrResize, true);
+      window.removeEventListener("resize", handleScrollOrResize);
+    };
+  }, [open, value]);
+
+  const selectedBal = value ? formatLedgerBalance(getBalanceForAccount(value)) : null;
+
+  return (
+    <div ref={containerRef} style={{ position: "relative" }}>
+      <button
+        type="button"
+        onClick={() => (open ? setOpen(false) : openDropdown())}
+        className="kalki-select"
+        style={{
+          width: "100%",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "6px",
+          textAlign: "left",
+          backgroundColor: "#ffffff",
+          cursor: "pointer",
+        }}
+      >
+        <span
+          style={{
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+            color: selectedAccount ? "#0f172a" : "#64748b",
+          }}
+        >
+          {selectedAccount ? `${selectedAccount.code} - ${selectedAccount.name}` : "Search or select account..."}
+        </span>
+        <ChevronDown size={14} style={{ flexShrink: 0, color: "#64748b" }} />
+      </button>
+
+      {selectedAccount && selectedBal && (
+        <div
+          style={{
+            marginTop: "4px",
+            fontSize: "11px",
+            fontWeight: 600,
+            color:
+              selectedBal.side === "Dr"
+                ? "#1d4ed8"
+                : selectedBal.side === "Cr"
+                ? "#15803d"
+                : "#64748b",
+          }}
+        >
+          Bal: {selectedBal.text}
+        </div>
+      )}
+
+      {open && dropdownRect && (
+        <div
+          id={`acc-dd-${value || "empty"}`}
+          onMouseDown={(e) => e.stopPropagation()}
+          style={{
+            position: "fixed",
+            top: dropdownRect.top,
+            left: dropdownRect.left,
+            width: dropdownRect.width,
+            zIndex: 9999,
+            backgroundColor: "#ffffff",
+            border: "1px solid #cbd5e1",
+            borderRadius: "8px",
+            boxShadow: "0 10px 25px rgba(15, 23, 42, 0.14)",
+            overflow: "hidden",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "8px 10px",
+              borderBottom: "1px solid #e2e8f0",
+              backgroundColor: "#f8fafc",
+            }}
+          >
+            <Search size={14} color="#64748b" />
+            <input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setHighlightIndex(0);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setHighlightIndex((i) => Math.min(i + 1, Math.max(0, filtered.length - 1)));
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setHighlightIndex((i) => Math.max(0, i - 1));
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  const item = filtered[highlightIndex];
+                  if (item) {
+                    onChange(item.id);
+                    setQuery("");
+                    setOpen(false);
+                  }
+                } else if (e.key === "Escape") {
+                  setOpen(false);
+                }
+              }}
+              placeholder="Type name or code (e.g. Owner, 3050, Bank)..."
+              style={{
+                border: "none",
+                outline: "none",
+                background: "transparent",
+                width: "100%",
+                fontSize: "12.5px",
+                color: "#0f172a",
+              }}
+            />
+          </div>
+
+          <div style={{ maxHeight: "240px", overflowY: "auto" }}>
+            {filtered.length === 0 ? (
+              <div style={{ padding: "12px", fontSize: "12px", color: "#64748b", textAlign: "center" }}>
+                No matching accounts
+              </div>
+            ) : (
+              filtered.map((a, idx) => {
+                const isHighlighted = idx === highlightIndex;
+                const isSelected = a.id === value;
+                const bal = formatLedgerBalance(getBalanceForAccount(a.id));
+                return (
+                  <div
+                    key={a.id}
+                    onMouseEnter={() => setHighlightIndex(idx)}
+                    onClick={() => {
+                      onChange(a.id);
+                      setQuery("");
+                      setOpen(false);
+                    }}
+                    style={{
+                      padding: "8px 10px",
+                      cursor: "pointer",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "8px",
+                      fontSize: "12.5px",
+                      backgroundColor: isSelected
+                        ? "#eff6ff"
+                        : isHighlighted
+                        ? "#f1f5f9"
+                        : "#ffffff",
+                      color: isSelected ? "#1d4ed8" : "#0f172a",
+                      fontWeight: isSelected ? 600 : 400,
+                      borderBottom: "1px solid #f1f5f9",
+                    }}
+                  >
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      <span style={{ color: "#64748b", fontWeight: 600 }}>{a.code}</span> - {a.name}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: "11px",
+                        fontWeight: 600,
+                        flexShrink: 0,
+                        color:
+                          bal.side === "Dr"
+                            ? "#1d4ed8"
+                            : bal.side === "Cr"
+                            ? "#15803d"
+                            : "#94a3b8",
+                      }}
+                    >
+                      {bal.text}
+                    </span>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function JournalsClient() {
   const { selected } = useSessionView();
   const [loading, setLoading] = useState(false);
   const [accounts, setAccounts] = useState<any[]>([]);
   const [locations, setLocations] = useState<any[]>([]);
+  const [balances, setBalances] = useState<BalanceMap>({ byAccountLocation: {}, byAccount: {} });
   
   const [category, setCategory] = useState<ManualJournalCategory>("AUDIT_CORRECTION");
   const [entryDate, setEntryDate] = useState(new Date().toISOString().split('T')[0]);
@@ -29,10 +309,12 @@ export function JournalsClient() {
     setLoading(true);
     Promise.all([
       fetchChartOfAccounts(selected.organizationId),
-      fetchLocations(selected.organizationId)
-    ]).then(([accRes, locRes]) => {
+      fetchLocations(selected.organizationId),
+      fetchAccountBalances(selected.organizationId),
+    ]).then(([accRes, locRes, balRes]) => {
       if (accRes.success) setAccounts((accRes.data as any).accounts);
       if (locRes.success) setLocations(locRes.data as any[]);
+      if (balRes.success && balRes.data) setBalances(balRes.data);
       setLoading(false);
     });
   }, [selected]);
@@ -107,6 +389,9 @@ export function JournalsClient() {
         { id: "2", accountId: "", locationId: "", debit: "", credit: "", narration: "" },
       ]);
       setNarration("");
+      fetchAccountBalances(selected.organizationId).then((balRes) => {
+        if (balRes.success && balRes.data) setBalances(balRes.data);
+      });
     } else {
       setError(res.error || "Failed to post journal entry.");
     }
@@ -166,10 +451,13 @@ export function JournalsClient() {
                   {lines.map((line) => (
                     <tr key={line.id}>
                       <td>
-                        <select required value={line.accountId} onChange={e => handleChange(line.id, "accountId", e.target.value)} className="kalki-select">
-                          <option value="">Select...</option>
-                          {accounts.map(a => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}
-                        </select>
+                        <AccountSearchSelect
+                          accounts={accounts}
+                          value={line.accountId}
+                          locationId={line.locationId}
+                          balances={balances}
+                          onChange={(accId) => handleChange(line.id, "accountId", accId)}
+                        />
                       </td>
                       <td>
                         <select required value={line.locationId} onChange={e => handleChange(line.id, "locationId", e.target.value)} className="kalki-select">

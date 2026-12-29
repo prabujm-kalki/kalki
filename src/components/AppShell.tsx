@@ -31,8 +31,10 @@ import {
   ChevronsUpDown,
   PanelLeftClose,
   PanelLeftOpen,
+  Search,
 } from "lucide-react";
 import { NotificationPoller } from "./NotificationPoller";
+import { GlobalSearchModal } from "./GlobalSearchModal";
 
 const SIDEBAR_COLLAPSE_KEY = "kalki_sidebar_collapsed";
 
@@ -94,6 +96,7 @@ function AppShellContent({ children }: { children: ReactNode }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -173,6 +176,17 @@ function AppShellContent({ children }: { children: ReactNode }) {
     return () => {
       window.removeEventListener("keydown", handleGlobalEscapeFallback);
     };
+  }, []);
+
+  useEffect(() => {
+    const handleGlobalSearchShortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setIsSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", handleGlobalSearchShortcut);
+    return () => window.removeEventListener("keydown", handleGlobalSearchShortcut);
   }, []);
 
   const selected = useMemo(
@@ -411,6 +425,24 @@ function AppShellContent({ children }: { children: ReactNode }) {
                 >
                   Work
                 </Link>
+
+                {selected && (
+                  <Link
+                    href={`/approvals?organizationId=${selected.organizationId}&locationId=${selected.locationId}`}
+                    style={{ fontSize: '0.85rem', color: 'rgba(255, 255, 255, 1)', textDecoration: 'none' }}
+                  >
+                    Approvals
+                  </Link>
+                )}
+
+                {selected && (
+                  <Link
+                    href={`/reports?organizationId=${selected.organizationId}&locationId=${selected.locationId}`}
+                    style={{ fontSize: '0.85rem', color: 'rgba(255, 255, 255, 1)', textDecoration: 'none' }}
+                  >
+                    Reports
+                  </Link>
+                )}
                 
                 {session.isOwner && selected && (
                   <Link
@@ -423,6 +455,27 @@ function AppShellContent({ children }: { children: ReactNode }) {
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', position: 'relative' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsSearchOpen(true)}
+                  title="Global Search (Ctrl+K)"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '4px 10px',
+                    borderRadius: '6px',
+                    border: '1px solid rgba(212, 175, 55, 0.4)',
+                    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                    color: '#f3ede2',
+                    fontSize: '0.78rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Search size={13} />
+                  <span>Search</span>
+                  <span style={{ opacity: 0.7, fontSize: '0.7rem' }}>Ctrl+K</span>
+                </button>
                 {/* User Profile Avatar (Google-style round badge) */}
                 <button
                   type="button"
@@ -664,6 +717,12 @@ function AppShellContent({ children }: { children: ReactNode }) {
           </div>
 
         </div>
+        <GlobalSearchModal
+          isOpen={isSearchOpen}
+          onClose={() => setIsSearchOpen(false)}
+          organizationId={selected?.organizationId}
+          locationId={selected?.locationId}
+        />
       </ToastProvider>
     </SessionViewContext.Provider>
   );

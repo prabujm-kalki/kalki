@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { BankingClient } from "@/components/accounts/BankingClient";
+import { BankReconPanel } from "@/components/finance/BankReconPanel";
 
 export const metadata = {
   title: "Bank & Cash Operations | Kalki BOS",
@@ -18,5 +19,10 @@ export default async function BankingPage() {
     );
   }
 
-  return <BankingClient />;
+  return (
+    <>
+      <BankingClient />
+      <BankReconPanel />
+    </>
+  );
 }

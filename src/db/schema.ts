@@ -4769,3 +4769,4 @@ export const purchaseCategoryBenchmarks = pgTable(
 
 export * from "./schema/tamilCalendar";
 export * from "./schema/inventory";
+export * from "./schema/platformExtensions";

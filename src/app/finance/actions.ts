@@ -6,8 +6,8 @@ import { getChartOfAccounts, createAccount, getAccountingMappings, createAccount
 import { processManualJournalEntry } from "@/domains/finance/event-engine";
 import { ManualJournalPayload } from "@/domains/finance/types";
 import { db } from "@/db";
-import { locations, salesTransactions, items as itemsTable, tmbillOrderItems } from "@/db/schema";
-import { eq, and, sql } from "drizzle-orm";
+import { locations, salesTransactions, items as itemsTable, tmbillOrderItems, journalLineItems, journalEntries } from "@/db/schema";
+import { eq, and, sql, sum } from "drizzle-orm";
 
 async function getAuthSession() {
   const reqHeaders = await headers();
@@ -32,6 +32,50 @@ export async function fetchChartOfAccounts(organizationId: string) {
   try {
     const data = await getChartOfAccounts(organizationId);
     return { success: true, data };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+}
+
+export async function fetchAccountBalances(organizationId: string) {
+  const session = await getAuthSession();
+  if (!session?.user) throw new Error("Unauthorized");
+
+  try {
+    const rows = await db
+      .select({
+        accountId: journalLineItems.accountId,
+        locationId: journalLineItems.locationId,
+        totalDebit: sum(journalLineItems.debit),
+        totalCredit: sum(journalLineItems.credit),
+      })
+      .from(journalLineItems)
+      .innerJoin(journalEntries, eq(journalEntries.id, journalLineItems.journalEntryId))
+      .where(
+        and(
+          eq(journalEntries.organizationId, organizationId),
+          eq(journalEntries.status, "POSTED")
+        )
+      )
+      .groupBy(journalLineItems.accountId, journalLineItems.locationId);
+
+    const byAccountLocation: Record<string, { debit: number; credit: number }> = {};
+    const byAccount: Record<string, { debit: number; credit: number }> = {};
+
+    for (const r of rows) {
+      const d = parseFloat((r.totalDebit as string) || "0");
+      const c = parseFloat((r.totalCredit as string) || "0");
+      if (r.locationId) {
+        byAccountLocation[`${r.accountId}:${r.locationId}`] = { debit: d, credit: c };
+      }
+      if (!byAccount[r.accountId]) {
+        byAccount[r.accountId] = { debit: 0, credit: 0 };
+      }
+      byAccount[r.accountId].debit += d;
+      byAccount[r.accountId].credit += c;
+    }
+
+    return { success: true, data: { byAccountLocation, byAccount } };
   } catch (error: any) {
     return { success: false, error: error.message };
   }
