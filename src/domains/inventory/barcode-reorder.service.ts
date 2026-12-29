@@ -1,7 +1,8 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   inventoryLedger,
+  inventorySettings,
   itemBarcodes,
   itemReorderRules,
   items,
@@ -12,6 +13,128 @@ import {
 } from "@/db/schema";
 import { authorizeInventoryOperation } from "@/lib/authorization";
 import { PlatformServiceError } from "@/domains/platform/global-search.service";
+
+export function formatBarcodeCode(
+  prefix: string,
+  separator: string,
+  digits: number,
+  seq: number,
+): string {
+  const padded = String(Math.max(1, seq)).padStart(Math.max(1, digits), "0");
+  const cleanPrefix = prefix.trim();
+  return cleanPrefix ? `${cleanPrefix}${separator}${padded}` : padded;
+}
+
+type DbExecutor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function getOrCreateBarcodeSettingsRow(
+  executor: DbExecutor,
+  organizationId: string,
+  locationId: string,
+) {
+  const [locRow] = await executor
+    .select()
+    .from(inventorySettings)
+    .where(
+      and(
+        eq(inventorySettings.organizationId, organizationId),
+        eq(inventorySettings.locationId, locationId),
+      ),
+    )
+    .limit(1);
+  if (locRow) return locRow;
+
+  const [orgRow] = await executor
+    .select()
+    .from(inventorySettings)
+    .where(
+      and(
+        eq(inventorySettings.organizationId, organizationId),
+        isNull(inventorySettings.locationId),
+      ),
+    )
+    .limit(1);
+  if (orgRow) return orgRow;
+
+  const [created] = await executor
+    .insert(inventorySettings)
+    .values({
+      organizationId,
+      locationId: null,
+    })
+    .returning();
+  return created;
+}
+
+/**
+ * Allocates the next collision-free sequential barcode for an item and advances barcode_next_number.
+ * Can be called inside an existing transaction (e.g., item creation) or standalone.
+ */
+export async function generateNextBarcodeForItem(
+  executor: DbExecutor,
+  input: {
+    organizationId: string;
+    locationId: string;
+    itemId: string;
+    label?: string;
+    onlyIfAutoEnabled?: boolean;
+  },
+) {
+  const settingsRow = await getOrCreateBarcodeSettingsRow(
+    executor,
+    input.organizationId,
+    input.locationId,
+  );
+  if (input.onlyIfAutoEnabled && !settingsRow.autoGenerateBarcode) {
+    return null;
+  }
+
+  const existingCodes = await executor
+    .select({ barcode: itemBarcodes.barcode })
+    .from(itemBarcodes)
+    .where(
+      and(
+        eq(itemBarcodes.organizationId, input.organizationId),
+        eq(itemBarcodes.locationId, input.locationId),
+      ),
+    );
+  const usedSet = new Set(existingCodes.map((r) => r.barcode));
+
+  let seq = Math.max(1, Number(settingsRow.barcodeNextNumber ?? 1));
+  let code = formatBarcodeCode(
+    settingsRow.barcodePrefix ?? "ITM",
+    settingsRow.barcodeSeparator ?? "-",
+    Number(settingsRow.barcodeDigits ?? 5),
+    seq,
+  );
+  while (usedSet.has(code)) {
+    seq += 1;
+    code = formatBarcodeCode(
+      settingsRow.barcodePrefix ?? "ITM",
+      settingsRow.barcodeSeparator ?? "-",
+      Number(settingsRow.barcodeDigits ?? 5),
+      seq,
+    );
+  }
+
+  const [created] = await executor
+    .insert(itemBarcodes)
+    .values({
+      organizationId: input.organizationId,
+      locationId: input.locationId,
+      itemId: input.itemId,
+      barcode: code,
+      label: input.label?.trim() || null,
+    })
+    .returning();
+
+  await executor
+    .update(inventorySettings)
+    .set({ barcodeNextNumber: seq + 1, updatedAt: new Date() })
+    .where(eq(inventorySettings.id, settingsRow.id));
+
+  return created;
+}
 
 export async function assignItemBarcode(
   actor: { id: string } | null,
@@ -139,7 +262,167 @@ export async function listItemBarcodes(
       ),
     )
     .orderBy(desc(itemBarcodes.createdAt))
-    .limit(200);
+    .limit(500);
+}
+
+export async function autoGenerateBarcodeForItem(
+  actor: { id: string } | null,
+  input: {
+    organizationId: string;
+    locationId: string;
+    itemId: string;
+    label?: string;
+  },
+) {
+  if (!actor?.id) throw new PlatformServiceError("Authentication required", "FORBIDDEN");
+  const allowed = await authorizeInventoryOperation({
+    userId: actor.id,
+    organizationId: input.organizationId,
+    locationId: input.locationId,
+    permission: "inventory.items:write",
+  });
+  if (!allowed) throw new PlatformServiceError("Missing inventory.items:write permission", "FORBIDDEN");
+  if (!input.itemId) throw new PlatformServiceError("itemId is required", "VALIDATION_ERROR");
+
+  return db.transaction(async (tx) => {
+    const [item] = await tx
+      .select({ id: items.id })
+      .from(items)
+      .where(
+        and(
+          eq(items.id, input.itemId),
+          eq(items.organizationId, input.organizationId),
+          eq(items.locationId, input.locationId),
+        ),
+      )
+      .limit(1);
+    if (!item) throw new PlatformServiceError("Item not found in this location", "NOT_FOUND");
+
+    return generateNextBarcodeForItem(tx, {
+      organizationId: input.organizationId,
+      locationId: input.locationId,
+      itemId: input.itemId,
+      label: input.label,
+    });
+  });
+}
+
+export async function generateMissingBarcodes(
+  actor: { id: string } | null,
+  input: { organizationId: string; locationId: string },
+) {
+  if (!actor?.id) throw new PlatformServiceError("Authentication required", "FORBIDDEN");
+  const allowed = await authorizeInventoryOperation({
+    userId: actor.id,
+    organizationId: input.organizationId,
+    locationId: input.locationId,
+    permission: "inventory.items:write",
+  });
+  if (!allowed) throw new PlatformServiceError("Missing inventory.items:write permission", "FORBIDDEN");
+
+  return db.transaction(async (tx) => {
+    const settingsRow = await getOrCreateBarcodeSettingsRow(
+      tx,
+      input.organizationId,
+      input.locationId,
+    );
+
+    const [activeItems, existingBarcodes] = await Promise.all([
+      tx
+        .select({ id: items.id, nameEn: items.nameEn })
+        .from(items)
+        .where(
+          and(
+            eq(items.organizationId, input.organizationId),
+            eq(items.locationId, input.locationId),
+            eq(items.isActive, true),
+          ),
+        )
+        .orderBy(asc(items.nameEn)),
+      tx
+        .select({ itemId: itemBarcodes.itemId, barcode: itemBarcodes.barcode })
+        .from(itemBarcodes)
+        .where(
+          and(
+            eq(itemBarcodes.organizationId, input.organizationId),
+            eq(itemBarcodes.locationId, input.locationId),
+          ),
+        ),
+    ]);
+
+    const itemsWithBarcode = new Set(existingBarcodes.map((b) => b.itemId));
+    const usedSet = new Set(existingBarcodes.map((b) => b.barcode));
+    const missingItems = activeItems.filter((it) => !itemsWithBarcode.has(it.id));
+
+    if (missingItems.length === 0) {
+      return { generatedCount: 0, nextNumber: Number(settingsRow.barcodeNextNumber ?? 1) };
+    }
+
+    let seq = Math.max(1, Number(settingsRow.barcodeNextNumber ?? 1));
+    const prefix = settingsRow.barcodePrefix ?? "ITM";
+    const separator = settingsRow.barcodeSeparator ?? "-";
+    const digits = Number(settingsRow.barcodeDigits ?? 5);
+
+    const toInsert: Array<{
+      organizationId: string;
+      locationId: string;
+      itemId: string;
+      barcode: string;
+    }> = [];
+
+    for (const item of missingItems) {
+      let code = formatBarcodeCode(prefix, separator, digits, seq);
+      while (usedSet.has(code)) {
+        seq += 1;
+        code = formatBarcodeCode(prefix, separator, digits, seq);
+      }
+      usedSet.add(code);
+      toInsert.push({
+        organizationId: input.organizationId,
+        locationId: input.locationId,
+        itemId: item.id,
+        barcode: code,
+      });
+      seq += 1;
+    }
+
+    await tx.insert(itemBarcodes).values(toInsert);
+    await tx
+      .update(inventorySettings)
+      .set({ barcodeNextNumber: seq, updatedAt: new Date() })
+      .where(eq(inventorySettings.id, settingsRow.id));
+
+    return { generatedCount: toInsert.length, nextNumber: seq };
+  });
+}
+
+export async function deleteItemBarcode(
+  actor: { id: string } | null,
+  input: { organizationId: string; locationId: string; barcodeId: string },
+) {
+  if (!actor?.id) throw new PlatformServiceError("Authentication required", "FORBIDDEN");
+  const allowed = await authorizeInventoryOperation({
+    userId: actor.id,
+    organizationId: input.organizationId,
+    locationId: input.locationId,
+    permission: "inventory.items:write",
+  });
+  if (!allowed) throw new PlatformServiceError("Missing inventory.items:write permission", "FORBIDDEN");
+  if (!input.barcodeId) throw new PlatformServiceError("barcodeId is required", "VALIDATION_ERROR");
+
+  const [deleted] = await db
+    .delete(itemBarcodes)
+    .where(
+      and(
+        eq(itemBarcodes.id, input.barcodeId),
+        eq(itemBarcodes.organizationId, input.organizationId),
+        eq(itemBarcodes.locationId, input.locationId),
+      ),
+    )
+    .returning({ id: itemBarcodes.id });
+
+  if (!deleted) throw new PlatformServiceError("Barcode not found", "NOT_FOUND");
+  return deleted;
 }
 
 export async function upsertReorderRule(

@@ -113,6 +113,11 @@ export const inventorySettings = pgTable(
       .notNull()
       .default("SPOILAGE"),
     businessDayStartTime: text("business_day_start_time").notNull().default("06:00"),
+    barcodePrefix: text("barcode_prefix").notNull().default("ITM"),
+    barcodeSeparator: text("barcode_separator").notNull().default("-"),
+    barcodeDigits: integer("barcode_digits").notNull().default(5),
+    barcodeNextNumber: integer("barcode_next_number").notNull().default(1),
+    autoGenerateBarcode: boolean("auto_generate_barcode").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

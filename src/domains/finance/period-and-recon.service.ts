@@ -158,17 +158,43 @@ export async function importBankStatementLines(
     throw new PlatformServiceError("At least one statement line is required", "VALIDATION_ERROR");
   }
 
-  const values = input.lines.map((line) => ({
-    organizationId: input.organizationId,
-    locationId: input.locationId,
-    bankAccountId: input.bankAccountId || null,
-    txDate: line.txDate.slice(0, 10),
-    description: line.description.trim() || "Bank Transaction",
-    referenceNo: line.referenceNo?.trim() || null,
-    debit: Number(line.debit || 0).toFixed(2),
-    credit: Number(line.credit || 0).toFixed(2),
-    matchStatus: "UNMATCHED",
-  }));
+  const values = input.lines.map((line, idx) => {
+    const rawDate = String(line.txDate ?? "").trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate) || Number.isNaN(Date.parse(rawDate))) {
+      throw new PlatformServiceError(
+        `Row ${idx + 1}: Invalid date "${line.txDate}". Expected YYYY-MM-DD.`,
+        "VALIDATION_ERROR",
+      );
+    }
+
+    const parseAmount = (val: number | string | undefined, label: string) => {
+      if (val === undefined || val === null || val === "") return 0;
+      const cleaned = typeof val === "string" ? val.replace(/[₹,\s]/g, "") : val;
+      const num = Number(cleaned);
+      if (!Number.isFinite(num) || num < 0) {
+        throw new PlatformServiceError(
+          `Row ${idx + 1}: Invalid ${label} amount "${val}".`,
+          "VALIDATION_ERROR",
+        );
+      }
+      return num;
+    };
+
+    const debitNum = parseAmount(line.debit, "debit");
+    const creditNum = parseAmount(line.credit, "credit");
+
+    return {
+      organizationId: input.organizationId,
+      locationId: input.locationId,
+      bankAccountId: input.bankAccountId || null,
+      txDate: rawDate,
+      description: String(line.description ?? "").trim() || "Bank Transaction",
+      referenceNo: line.referenceNo?.trim() || null,
+      debit: debitNum.toFixed(2),
+      credit: creditNum.toFixed(2),
+      matchStatus: "UNMATCHED",
+    };
+  });
 
   const inserted = await db.insert(bankStatementLines).values(values).returning();
   return { importedCount: inserted.length, lines: inserted };

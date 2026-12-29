@@ -17,6 +17,11 @@ export type EffectiveInventorySettings = {
   requireWasteApprovalAboveAmount: number;
   defaultWastageReason: (typeof wastageReasonCodes)[number];
   businessDayStartTime: string;
+  barcodePrefix: string;
+  barcodeSeparator: string;
+  barcodeDigits: number;
+  barcodeNextNumber: number;
+  autoGenerateBarcode: boolean;
   isLocationOverride: boolean;
 };
 
@@ -31,6 +36,11 @@ const DEFAULT_SETTINGS = {
   requireWasteApprovalAboveAmount: 500,
   defaultWastageReason: "SPOILAGE" as (typeof wastageReasonCodes)[number],
   businessDayStartTime: "06:00",
+  barcodePrefix: "ITM",
+  barcodeSeparator: "-",
+  barcodeDigits: 5,
+  barcodeNextNumber: 1,
+  autoGenerateBarcode: true,
 };
 
 function mapRow(
@@ -50,6 +60,11 @@ function mapRow(
     requireWasteApprovalAboveAmount: Number(row.requireWasteApprovalAboveAmount ?? 500),
     defaultWastageReason: row.defaultWastageReason,
     businessDayStartTime: row.businessDayStartTime || "06:00",
+    barcodePrefix: row.barcodePrefix ?? "ITM",
+    barcodeSeparator: row.barcodeSeparator ?? "-",
+    barcodeDigits: Number(row.barcodeDigits ?? 5),
+    barcodeNextNumber: Number(row.barcodeNextNumber ?? 1),
+    autoGenerateBarcode: row.autoGenerateBarcode ?? true,
     isLocationOverride,
   };
 }
@@ -106,6 +121,11 @@ export const upsertInventorySettingsSchema = z.object({
   requireWasteApprovalAboveAmount: z.number().min(0).optional(),
   defaultWastageReason: z.enum(wastageReasonCodes).optional(),
   businessDayStartTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  barcodePrefix: z.string().max(16).optional(),
+  barcodeSeparator: z.string().max(4).optional(),
+  barcodeDigits: z.number().int().min(1).max(12).optional(),
+  barcodeNextNumber: z.number().int().min(1).optional(),
+  autoGenerateBarcode: z.boolean().optional(),
 });
 
 export async function upsertInventorySettings(
@@ -154,6 +174,18 @@ export async function upsertInventorySettings(
       parsed.defaultWastageReason ?? existing[0]?.defaultWastageReason ?? "SPOILAGE",
     businessDayStartTime:
       parsed.businessDayStartTime ?? existing[0]?.businessDayStartTime ?? "06:00",
+    barcodePrefix:
+      parsed.barcodePrefix !== undefined
+        ? parsed.barcodePrefix.trim()
+        : (existing[0]?.barcodePrefix ?? "ITM"),
+    barcodeSeparator:
+      parsed.barcodeSeparator !== undefined
+        ? parsed.barcodeSeparator
+        : (existing[0]?.barcodeSeparator ?? "-"),
+    barcodeDigits: parsed.barcodeDigits ?? existing[0]?.barcodeDigits ?? 5,
+    barcodeNextNumber: parsed.barcodeNextNumber ?? existing[0]?.barcodeNextNumber ?? 1,
+    autoGenerateBarcode:
+      parsed.autoGenerateBarcode ?? existing[0]?.autoGenerateBarcode ?? true,
     updatedAt: new Date(),
   };
 

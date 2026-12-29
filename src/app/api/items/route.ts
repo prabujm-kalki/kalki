@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { eq, and, desc } from 'drizzle-orm';
 import { db } from '@/db';
 import { items, vendorItems, vendors, itemCategories, itemSubcategories } from '@/db/schema';
+import { generateNextBarcodeForItem } from '@/domains/inventory/barcode-reorder.service';
 import { requireAuthenticatedUser } from '@/lib/authorization';
 import { z } from 'zod';
 
@@ -200,7 +201,14 @@ export async function POST(req: NextRequest) {
         await tx.insert(vendorItems).values(vendorLinks);
       }
 
-      return newItem;
+      const generatedBarcode = await generateNextBarcodeForItem(tx, {
+        organizationId,
+        locationId,
+        itemId: newItem.id,
+        onlyIfAutoEnabled: true,
+      });
+
+      return { ...newItem, barcode: generatedBarcode?.barcode ?? null };
     });
 
     return NextResponse.json(result, { status: 201 });
