@@ -48,6 +48,7 @@ export default function LeadsClient(props: LeadsClientProps) {
   const searchParams = useSearchParams();
 
   // Modals
+  const [viewMode, setViewMode] = useState<"kanban" | "list">("kanban");
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [selectedLeadForSchedule, setSelectedLeadForSchedule] = useState<LeadItem | null>(null);
@@ -200,13 +201,107 @@ export default function LeadsClient(props: LeadsClientProps) {
             </select>
           </div>
 
-          <div style={{ fontSize: "0.825rem", color: "#64748b" }}>
-            Total Pipeline Leads: <strong style={{ color: "#0f172a" }}>{leads.length}</strong>
+          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+            <div style={{ display: "inline-flex", border: "1px solid #cbd5e1", borderRadius: "6px", overflow: "hidden" }}>
+              <button
+                type="button"
+                onClick={() => setViewMode("kanban")}
+                style={{
+                  padding: "4px 10px",
+                  fontSize: "0.78rem",
+                  fontWeight: 600,
+                  border: "none",
+                  cursor: "pointer",
+                  backgroundColor: viewMode === "kanban" ? "#0f172a" : "#ffffff",
+                  color: viewMode === "kanban" ? "#ffffff" : "#475569",
+                }}
+              >
+                Kanban
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("list")}
+                style={{
+                  padding: "4px 10px",
+                  fontSize: "0.78rem",
+                  fontWeight: 600,
+                  border: "none",
+                  cursor: "pointer",
+                  backgroundColor: viewMode === "list" ? "#0f172a" : "#ffffff",
+                  color: viewMode === "list" ? "#ffffff" : "#475569",
+                }}
+              >
+                List
+              </button>
+            </div>
+            <div style={{ fontSize: "0.825rem", color: "#64748b" }}>
+              Total Pipeline Leads: <strong style={{ color: "#0f172a" }}>{leads.length}</strong>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* 3. 5-Stage Kanban Board */}
+      {/* 3. Kanban Board or List View */}
+      {viewMode === "list" ? (
+        <div className="crm-card" style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem" }}>
+            <thead>
+              <tr style={{ borderBottom: "1px solid #e2e8f0", textAlign: "left", color: "#64748b" }}>
+                <th style={{ padding: "10px 8px" }}>Title</th>
+                <th style={{ padding: "10px 8px" }}>Type</th>
+                <th style={{ padding: "10px 8px" }}>Contact</th>
+                <th style={{ padding: "10px 8px" }}>Value</th>
+                <th style={{ padding: "10px 8px" }}>Stage</th>
+                <th style={{ padding: "10px 8px" }}>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {leads.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: "center", padding: "24px", color: "#94a3b8" }}>
+                    No leads found.
+                  </td>
+                </tr>
+              ) : (
+                leads.map((lead) => (
+                  <tr key={lead.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                    <td style={{ padding: "10px 8px", fontWeight: 600 }}>{lead.title}</td>
+                    <td style={{ padding: "10px 8px" }}>{lead.leadType}</td>
+                    <td style={{ padding: "10px 8px" }}>{lead.contactName} ({lead.contactPhone})</td>
+                    <td style={{ padding: "10px 8px", fontWeight: 600, color: "#16a34a" }}>
+                      ₹{Number(lead.estimatedValue || 0).toLocaleString("en-IN")}
+                    </td>
+                    <td style={{ padding: "10px 8px" }}>
+                      <select
+                        value={lead.stage}
+                        onChange={(e) => handleStageChange(lead.id, e.target.value)}
+                        style={{ padding: "4px 6px", borderRadius: "4px", border: "1px solid #cbd5e1", fontSize: "0.78rem" }}
+                      >
+                        {STAGES.map((s) => (
+                          <option key={s.key} value={s.key}>{s.label}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td style={{ padding: "10px 8px" }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedLeadForSchedule(lead);
+                          setIsScheduleModalOpen(true);
+                        }}
+                        className="crm-btn-ghost"
+                        style={{ padding: "4px 8px", fontSize: "0.74rem", color: "#d97706" }}
+                      >
+                        <Bot size={12} /> {lead.kuabFollowUpTaskId ? "Follow-up Set" : "Schedule"}
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      ) : (
       <div className="crm-kanban-board">
         {STAGES.map((col) => {
           const colLeads = leads.filter((l) => l.stage === col.key);
@@ -308,6 +403,7 @@ export default function LeadsClient(props: LeadsClientProps) {
           );
         })}
       </div>
+      )}
 
       {/* 4. Add Lead Modal */}
       {isAddModalOpen && (

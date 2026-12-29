@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import {
+  employeeExpenseClaims,
   employees,
   leaveRequests,
   people,
@@ -11,16 +12,18 @@ import {
 import { loadAuthorizationGrants } from "@/lib/authorization";
 import { isAnyPermissionAuthorized } from "@/lib/authorization-policy";
 import { PlatformServiceError } from "./global-search.service";
+import { reviewExpenseClaim } from "./phase5-crm-hr.service";
 
 export type ApprovalItemType =
   | "PURCHASE_ORDER"
   | "LEAVE_REQUEST"
-  | "SALARY_ADVANCE";
+  | "SALARY_ADVANCE"
+  | "EXPENSE_CLAIM";
 
 export interface UnifiedApprovalItem {
   id: string;
   itemType: ApprovalItemType;
-  category: "PURCHASING" | "HR_ATTENDANCE" | "PAYROLL";
+  category: "PURCHASING" | "HR_ATTENDANCE" | "PAYROLL" | "EXPENSES";
   title: string;
   subtitle: string;
   amountOrDuration: string;
@@ -44,6 +47,7 @@ export async function getPendingApprovals(
     purchasing: number;
     hrAttendance: number;
     payroll: number;
+    expenses: number;
   };
 }> {
   if (!actor?.id) {
@@ -109,7 +113,27 @@ export async function getPendingApprovals(
     grants,
   );
 
-  const [poRows, leaveRows, advanceRows] = await Promise.all([
+  const canReadExpenses = isAnyPermissionAuthorized(
+    actor,
+    {
+      organizationId,
+      locationId,
+      permissions: [
+        "finance.invoices:read",
+        "finance.invoices:write",
+        "payroll.advances:read",
+        "payroll.advances:write",
+      ],
+    },
+    grants,
+  );
+  const canApproveExpenses = isAnyPermissionAuthorized(
+    actor,
+    { organizationId, locationId, permissions: ["finance.invoices:write", "payroll.advances:write"] },
+    grants,
+  );
+
+  const [poRows, leaveRows, advanceRows, expenseRows] = await Promise.all([
     canReadPo
       ? db
           .select({
@@ -182,6 +206,32 @@ export async function getPendingApprovals(
           .orderBy(desc(salaryAdvances.createdAt))
           .limit(50)
       : Promise.resolve([]),
+    canReadExpenses
+      ? db
+          .select({
+            id: employeeExpenseClaims.id,
+            category: employeeExpenseClaims.category,
+            description: employeeExpenseClaims.description,
+            amount: employeeExpenseClaims.amount,
+            expenseDate: employeeExpenseClaims.expenseDate,
+            status: employeeExpenseClaims.status,
+            createdAt: employeeExpenseClaims.createdAt,
+            employeeName: people.displayName,
+            employeeCode: employees.employeeCode,
+          })
+          .from(employeeExpenseClaims)
+          .innerJoin(employees, eq(employeeExpenseClaims.employeeId, employees.id))
+          .innerJoin(people, eq(employees.personId, people.id))
+          .where(
+            and(
+              eq(employeeExpenseClaims.organizationId, organizationId),
+              eq(employeeExpenseClaims.locationId, locationId),
+              eq(employeeExpenseClaims.status, "PENDING"),
+            ),
+          )
+          .orderBy(desc(employeeExpenseClaims.createdAt))
+          .limit(50)
+      : Promise.resolve([]),
   ]);
 
   const purchasingItems: UnifiedApprovalItem[] = poRows.map((po) => ({
@@ -223,7 +273,20 @@ export async function getPendingApprovals(
     canAction: canApproveAdvances,
   }));
 
-  const allItems = [...purchasingItems, ...hrItems, ...payrollItems].sort(
+  const expenseItems: UnifiedApprovalItem[] = expenseRows.map((exp) => ({
+    id: exp.id,
+    itemType: "EXPENSE_CLAIM",
+    category: "EXPENSES",
+    title: `${exp.employeeName} (${exp.employeeCode}) — ${exp.category} Claim`,
+    subtitle: `${exp.expenseDate} • ${exp.description}`,
+    amountOrDuration: `₹${Number(exp.amount || 0).toLocaleString("en-IN")}`,
+    status: exp.status,
+    createdAt: exp.createdAt.toISOString(),
+    href: `/people?tab=expenses&${scopeQs}`,
+    canAction: canApproveExpenses,
+  }));
+
+  const allItems = [...purchasingItems, ...hrItems, ...payrollItems, ...expenseItems].sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
   );
 
@@ -240,6 +303,7 @@ export async function getPendingApprovals(
       purchasing: purchasingItems.length,
       hrAttendance: hrItems.length,
       payroll: payrollItems.length,
+      expenses: expenseItems.length,
     },
   };
 }
@@ -358,6 +422,17 @@ export async function executeApprovalAction(
       throw new PlatformServiceError("Salary advance not found in this location", "NOT_FOUND");
     }
     return { ok: true, status: nextStatus };
+  }
+
+  if (itemType === "EXPENSE_CLAIM") {
+    const updated = await reviewExpenseClaim(actor, {
+      organizationId,
+      locationId,
+      claimId: itemId,
+      action,
+      reason: reason || "Rejected via Approvals Inbox",
+    });
+    return { ok: true, status: updated.status };
   }
 
   throw new PlatformServiceError("Unsupported approval item type", "VALIDATION_ERROR");

@@ -18,16 +18,23 @@ import {
   permissions,
   rolePermissions,
   roles,
+  salesTargets,
 } from "@/db/schema";
 import {
   assignEmployeeAsset,
   createDeal,
   listEmployeeAssets,
+  listSalesTargetProgress,
   moveDealStage,
   returnEmployeeAsset,
   reviewExpenseClaim,
   submitExpenseClaim,
+  upsertSalesTarget,
 } from "@/domains/platform/phase5-crm-hr.service";
+import {
+  executeApprovalAction,
+  getPendingApprovals,
+} from "@/domains/platform/approvals.service";
 import { PlatformServiceError } from "@/domains/platform/global-search.service";
 
 const orgA = randomUUID();
@@ -103,6 +110,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await db.delete(salesTargets).where(inArray(salesTargets.organizationId, [orgA]));
   await db.delete(employeeAssets).where(inArray(employeeAssets.organizationId, [orgA]));
   await db.delete(employeeExpenseClaims).where(inArray(employeeExpenseClaims.organizationId, [orgA]));
   await db.delete(crmDeals).where(inArray(crmDeals.organizationId, [orgA]));
@@ -193,5 +201,62 @@ describe("Phase 5: CRM Pipeline, Expense Claims & Employee Assets", () => {
       { organizationId: orgA, locationId: locA1, employeeId: staffEmpId },
     );
     expect(list.length).toBe(1);
+  });
+
+  it("upserts sales targets and computes progress", async () => {
+    const periodMonth = new Date().toISOString().slice(0, 7);
+    const target = await upsertSalesTarget(
+      { id: managerUserId },
+      {
+        organizationId: orgA,
+        locationId: locA1,
+        employeeId: staffEmpId,
+        periodMonth,
+        targetAmount: 200000,
+        commissionPct: 5,
+      },
+    );
+    expect(Number(target.targetAmount)).toBe(200000);
+
+    const progress = await listSalesTargetProgress(
+      { id: managerUserId },
+      { organizationId: orgA, locationId: locA1, periodMonth },
+    );
+    expect(progress.targets.length).toBe(1);
+    expect(progress.targets[0].employeeId).toBe(staffEmpId);
+    expect(progress.summary.totalTarget).toBe(200000);
+  });
+
+  it("surfaces pending expense claims in Unified Approval Inbox and approves them", async () => {
+    const claim = await submitExpenseClaim(
+      { id: staffUserId },
+      {
+        organizationId: orgA,
+        locationId: locA1,
+        employeeId: staffEmpId,
+        category: "MEALS",
+        description: "Client lunch",
+        amount: 1200,
+        expenseDate: "2026-12-29",
+      },
+    );
+
+    const inbox = await getPendingApprovals(
+      { id: managerUserId },
+      { organizationId: orgA, locationId: locA1, category: "EXPENSES" },
+    );
+    expect(inbox.items.some((i) => i.id === claim.id && i.itemType === "EXPENSE_CLAIM")).toBe(true);
+
+    const res = await executeApprovalAction(
+      { id: managerUserId },
+      {
+        organizationId: orgA,
+        locationId: locA1,
+        itemType: "EXPENSE_CLAIM",
+        itemId: claim.id,
+        action: "APPROVE",
+      },
+    );
+    expect(res.status).toBe("APPROVED");
   });
 });

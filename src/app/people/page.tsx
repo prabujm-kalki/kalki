@@ -1,17 +1,19 @@
 "use client";
 
 import React, { useState, Suspense, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
 import { AppShell, useSessionView } from "@/components/AppShell";
 import { StatusMessage } from "@/components/StatusMessage";
 import { KalkiPageHeader } from "@/components/ui/KalkiPageHeader";
-import { User, Users, Landmark } from "lucide-react";
+import { User, Users, Landmark, Receipt } from "lucide-react";
 import { PeopleDashboard } from "@/components/people/PeopleDashboard";
 import { EmployeeProfile } from "@/components/people/EmployeeProfile";
 import { EmployeeCompensationTab } from "@/components/payroll/EmployeeCompensationTab";
 import { MyAdvances } from "@/components/people/MyAdvances";
+import { ExpenseAndAssetPanel } from "@/components/hr/ExpenseAndAssetPanel";
 import { apiGet } from "@/lib/api";
 
-type PeopleTab = "profile" | "directory" | "compensation" | "advances";
+type PeopleTab = "profile" | "directory" | "compensation" | "advances" | "expenses";
 
 function CompensationDashboard() {
   const { selected } = useSessionView();
@@ -104,12 +106,22 @@ function CompensationDashboard() {
 
 function PeopleTabs() {
   const { session, selected } = useSessionView();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab") as PeopleTab | null;
   const [activeTab, setActiveTab] = useState<PeopleTab>(
-    (session?.isOwner || selected?.permissions?.includes("employee.directory:read")) 
-      ? "directory" 
-      : "profile"
+    tabParam && ["profile", "directory", "compensation", "advances", "expenses"].includes(tabParam)
+      ? tabParam
+      : (session?.isOwner || selected?.permissions?.includes("employee.directory:read")) 
+        ? "directory" 
+        : "profile"
   );
   const [myEmployeeId, setMyEmployeeId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (tabParam && ["profile", "directory", "compensation", "advances", "expenses"].includes(tabParam)) {
+      setActiveTab(tabParam);
+    }
+  }, [tabParam]);
 
   useEffect(() => {
     if (selected?.organizationId && selected?.locationId) {
@@ -148,6 +160,13 @@ function PeopleTabs() {
               <Landmark size={18} /> My Advances
             </button>
           )}
+          <button
+            className={`kalki-module-link ${activeTab === 'expenses' ? 'active' : ''}`}
+            onClick={() => setActiveTab('expenses')}
+            style={{ background: 'none', borderTop: 'none', borderLeft: 'none', borderRight: 'none', cursor: 'pointer', whiteSpace: 'nowrap' }}
+          >
+            <Receipt size={18} /> Expenses & Assets
+          </button>
           {(session?.isOwner || selected?.permissions?.includes("employee.directory:read")) && (
             <button
               className={`kalki-module-link ${activeTab === 'directory' ? 'active' : ''}`}
@@ -173,6 +192,8 @@ function PeopleTabs() {
             myEmployeeId ? <EmployeeProfile employeeId={myEmployeeId} /> : <StatusMessage tone="empty">No employee profile linked to your account.</StatusMessage>
           ) : activeTab === 'advances' ? (
             myEmployeeId ? <MyAdvances employeeId={myEmployeeId} /> : <StatusMessage tone="empty">No employee profile linked to your account.</StatusMessage>
+          ) : activeTab === 'expenses' ? (
+            <ExpenseAndAssetPanel myEmployeeId={myEmployeeId} />
           ) : activeTab === 'directory' ? (
             <PeopleDashboard />
           ) : activeTab === 'compensation' ? (

@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   crmDeals,
@@ -6,7 +6,11 @@ import {
   employeeExpenseClaims,
   employees,
   people,
+  salesOrders,
+  salesTargets,
 } from "@/db/schema";
+import { getAccountsBySystemCategory } from "@/domains/finance/ledger";
+import { createIntegrationJournal } from "@/domains/finance/integration";
 import { loadAuthorizationGrants } from "@/lib/authorization";
 import { isAnyPermissionAuthorized } from "@/lib/authorization-policy";
 import { PlatformServiceError } from "./global-search.service";
@@ -226,6 +230,7 @@ export async function listExpenseClaims(
       description: employeeExpenseClaims.description,
       amount: employeeExpenseClaims.amount,
       expenseDate: employeeExpenseClaims.expenseDate,
+      receiptUrl: employeeExpenseClaims.receiptUrl,
       status: employeeExpenseClaims.status,
       createdAt: employeeExpenseClaims.createdAt,
     })
@@ -277,7 +282,61 @@ export async function reviewExpenseClaim(
   if (updated.length === 0) {
     throw new PlatformServiceError("Expense claim not found in this location", "NOT_FOUND");
   }
-  return updated[0];
+  const claim = updated[0];
+  let journalEntryId: string | null = null;
+
+  if (input.action === "APPROVE") {
+    try {
+      const expenseAccounts = await getAccountsBySystemCategory(input.organizationId, "EXPENSE");
+      const liabilityAccounts = await getAccountsBySystemCategory(input.organizationId, "LIABILITY");
+      const assetAccounts =
+        liabilityAccounts.length > 0
+          ? []
+          : await getAccountsBySystemCategory(input.organizationId, "ASSET");
+      const creditAccountId = liabilityAccounts[0] ?? assetAccounts[0];
+      const debitAccountId = expenseAccounts[0];
+      const amountNum = Number(claim.amount || 0);
+
+      if (debitAccountId && creditAccountId && amountNum > 0) {
+        const res = await createIntegrationJournal(
+          {
+            organizationId: input.organizationId,
+            locationId: input.locationId,
+            sourceModule: "EXPENSE_CLAIM",
+            sourceReferenceId: claim.id,
+            entryDate: String(claim.expenseDate).slice(0, 10),
+            narration: `Employee expense claim (${claim.category}): ${claim.description}`,
+            totalAmount: amountNum,
+            createdById: actor!.id,
+            lines: [
+              {
+                accountId: debitAccountId,
+                debit: amountNum,
+                credit: 0,
+                narration: `${claim.category} expense`,
+                partyId: claim.employeeId,
+                partyType: "EMPLOYEE",
+              },
+              {
+                accountId: creditAccountId,
+                debit: 0,
+                credit: amountNum,
+                narration: "Employee expense reimbursement payable",
+                partyId: claim.employeeId,
+                partyType: "EMPLOYEE",
+              },
+            ],
+          },
+          "PENDING_APPROVAL",
+        );
+        journalEntryId = res.journalId;
+      }
+    } catch {
+      // Best-effort Finance integration; do not block claim approval if COA is unconfigured
+    }
+  }
+
+  return { ...claim, journalEntryId };
 }
 
 // ---------- EMPLOYEE ASSETS ----------
@@ -375,4 +434,188 @@ export async function listEmployeeAssets(
     .where(and(...conds))
     .orderBy(desc(employeeAssets.assignedAt))
     .limit(100);
+}
+
+// ---------- SALES TARGETS ----------
+function normalizePeriodMonth(periodMonth?: string): string {
+  const value = periodMonth?.trim() || new Date().toISOString().slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(value)) {
+    throw new PlatformServiceError("periodMonth must be in YYYY-MM format", "VALIDATION_ERROR");
+  }
+  return value;
+}
+
+export async function upsertSalesTarget(
+  actor: { id: string } | null,
+  input: {
+    organizationId: string;
+    locationId: string;
+    employeeId: string;
+    periodMonth?: string;
+    targetAmount: number | string;
+    commissionPct?: number | string;
+  },
+) {
+  await requireScopePermission(actor, input.organizationId, input.locationId, [
+    "sales.orders:write",
+    "crm.customers:write",
+  ]);
+  const periodMonth = normalizePeriodMonth(input.periodMonth);
+  const targetNum = Number(input.targetAmount);
+  if (!Number.isFinite(targetNum) || targetNum <= 0) {
+    throw new PlatformServiceError("targetAmount must be greater than 0", "VALIDATION_ERROR");
+  }
+  const commissionNum = Number(input.commissionPct ?? 0);
+
+  const [emp] = await db
+    .select({ id: employees.id })
+    .from(employees)
+    .where(
+      and(
+        eq(employees.id, input.employeeId),
+        eq(employees.organizationId, input.organizationId),
+        eq(employees.locationId, input.locationId),
+      ),
+    );
+  if (!emp) {
+    throw new PlatformServiceError("Employee not found in this location", "NOT_FOUND");
+  }
+
+  const [row] = await db
+    .insert(salesTargets)
+    .values({
+      organizationId: input.organizationId,
+      locationId: input.locationId,
+      employeeId: input.employeeId,
+      periodMonth,
+      targetAmount: targetNum.toFixed(2),
+      commissionPct: (Number.isFinite(commissionNum) ? commissionNum : 0).toFixed(2),
+    })
+    .onConflictDoUpdate({
+      target: [
+        salesTargets.organizationId,
+        salesTargets.locationId,
+        salesTargets.employeeId,
+        salesTargets.periodMonth,
+      ],
+      set: {
+        targetAmount: targetNum.toFixed(2),
+        commissionPct: (Number.isFinite(commissionNum) ? commissionNum : 0).toFixed(2),
+      },
+    })
+    .returning();
+
+  return row;
+}
+
+export async function listSalesTargetProgress(
+  actor: { id: string } | null,
+  input: {
+    organizationId: string;
+    locationId: string;
+    periodMonth?: string;
+  },
+) {
+  await requireScopePermission(actor, input.organizationId, input.locationId, [
+    "sales.orders:read",
+    "crm.customers:read",
+  ]);
+  const periodMonth = normalizePeriodMonth(input.periodMonth);
+  const [yr, mo] = periodMonth.split("-").map(Number);
+  const monthStart = new Date(Date.UTC(yr, mo - 1, 1));
+  const nextMonthStart = new Date(Date.UTC(yr, mo, 1));
+
+  const [targetRows, wonDealRows, orderTotalRows] = await Promise.all([
+    db
+      .select({
+        id: salesTargets.id,
+        employeeId: salesTargets.employeeId,
+        employeeName: people.displayName,
+        employeeCode: employees.employeeCode,
+        periodMonth: salesTargets.periodMonth,
+        targetAmount: salesTargets.targetAmount,
+        commissionPct: salesTargets.commissionPct,
+      })
+      .from(salesTargets)
+      .innerJoin(employees, eq(salesTargets.employeeId, employees.id))
+      .innerJoin(people, eq(employees.personId, people.id))
+      .where(
+        and(
+          eq(salesTargets.organizationId, input.organizationId),
+          eq(salesTargets.locationId, input.locationId),
+          eq(salesTargets.periodMonth, periodMonth),
+        ),
+      )
+      .orderBy(desc(salesTargets.targetAmount)),
+    db
+      .select({
+        ownerEmployeeId: crmDeals.ownerEmployeeId,
+        totalWon: sql<string>`COALESCE(SUM(${crmDeals.expectedValue}), 0)`,
+      })
+      .from(crmDeals)
+      .where(
+        and(
+          eq(crmDeals.organizationId, input.organizationId),
+          eq(crmDeals.locationId, input.locationId),
+          eq(crmDeals.stage, "WON"),
+          gte(crmDeals.updatedAt, monthStart),
+          lt(crmDeals.updatedAt, nextMonthStart),
+        ),
+      )
+      .groupBy(crmDeals.ownerEmployeeId),
+    db
+      .select({
+        totalSales: sql<string>`COALESCE(SUM(${salesOrders.netAmount}), 0)`,
+      })
+      .from(salesOrders)
+      .where(
+        and(
+          eq(salesOrders.organizationId, input.organizationId),
+          eq(salesOrders.locationId, input.locationId),
+          gte(salesOrders.orderTimestamp, monthStart),
+          lt(salesOrders.orderTimestamp, nextMonthStart),
+        ),
+      ),
+  ]);
+
+  const wonByEmployee = new Map<string, number>();
+  let totalWonDeals = 0;
+  for (const r of wonDealRows) {
+    const val = Number(r.totalWon || 0);
+    totalWonDeals += val;
+    if (r.ownerEmployeeId) {
+      wonByEmployee.set(r.ownerEmployeeId, val);
+    }
+  }
+
+  const totalLocationSales = Number(orderTotalRows[0]?.totalSales || 0);
+  const targets = targetRows.map((t) => {
+    const targetAmt = Number(t.targetAmount || 0);
+    const achievedAmt = wonByEmployee.get(t.employeeId) ?? 0;
+    const attainmentPct = targetAmt > 0 ? Math.round((achievedAmt / targetAmt) * 100) : 0;
+    const commissionPct = Number(t.commissionPct || 0);
+    const estimatedCommission = Number(((achievedAmt * commissionPct) / 100).toFixed(2));
+    return {
+      ...t,
+      targetAmount: targetAmt,
+      achievedAmount: achievedAmt,
+      attainmentPct,
+      commissionPct,
+      estimatedCommission,
+    };
+  });
+
+  const totalTarget = targets.reduce((sum, t) => sum + t.targetAmount, 0);
+
+  return {
+    periodMonth,
+    targets,
+    summary: {
+      totalTarget,
+      totalWonDeals,
+      totalLocationSales,
+      overallAttainmentPct:
+        totalTarget > 0 ? Math.round(((totalWonDeals || totalLocationSales) / totalTarget) * 100) : 0,
+    },
+  };
 }

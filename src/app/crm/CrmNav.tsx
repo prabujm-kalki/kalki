@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSessionView } from "@/components/AppShell";
-import { Users, PieChart, Star, Briefcase, ShieldCheck, Headphones, LayoutTemplate, PhoneCall, BarChart3, Settings } from "lucide-react";
+import { Users, PieChart, Star, Briefcase, ShieldCheck, Headphones, LayoutTemplate, PhoneCall, BarChart3, Settings, Kanban } from "lucide-react";
 
 export function CrmNav() {
   const pathname = usePathname();
@@ -22,6 +22,12 @@ export function CrmNav() {
       label: "B2B & Catering Leads",
       icon: Briefcase,
       matchPaths: ["/crm/leads"],
+    },
+    {
+      href: "/crm/pipeline",
+      label: "Deal Pipeline",
+      icon: Kanban,
+      matchPaths: ["/crm/pipeline"],
     },
     {
       href: "/crm/service",

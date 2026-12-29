@@ -32,6 +32,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { fetchSalesDashboardMetrics } from "@/app/sales/dashboard-actions";
 import { useSessionView } from "@/components/AppShell";
+import { SalesTargetWidget } from "./SalesTargetWidget";
 import Link from "next/link";
 
 
@@ -693,6 +694,9 @@ export function SalesOverview({ onNavigate }: { onNavigate?: (tab: 'dashboard' |
           </table>
         </div>
       </div>
+
+      {/* Phase 5A: Sales Target vs. Achieved */}
+      <SalesTargetWidget />
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { StatusMessage } from "@/components/StatusMessage";
 import { KalkiModal } from "@/components/ui/KalkiModal";
 import type { UnifiedApprovalItem } from "@/domains/platform/approvals.service";
 
-type TabKey = "ALL" | "PURCHASING" | "HR_ATTENDANCE" | "PAYROLL";
+type TabKey = "ALL" | "PURCHASING" | "HR_ATTENDANCE" | "PAYROLL" | "EXPENSES";
 
 export function ApprovalsInboxClient() {
   const { selected } = useSessionView();
@@ -20,6 +20,7 @@ export function ApprovalsInboxClient() {
     purchasing: 0,
     hrAttendance: 0,
     payroll: 0,
+    expenses: 0,
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +44,7 @@ export function ApprovalsInboxClient() {
       }>(`/api/approvals?${qs.toString()}`);
       setItems(data.items || []);
       setCounts(
-        data.counts || { total: 0, purchasing: 0, hrAttendance: 0, payroll: 0 },
+        data.counts || { total: 0, purchasing: 0, hrAttendance: 0, payroll: 0, expenses: 0 },
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load approvals");
@@ -98,6 +99,7 @@ export function ApprovalsInboxClient() {
     { key: "PURCHASING", label: "Purchasing", count: counts.purchasing },
     { key: "HR_ATTENDANCE", label: "HR & Leave", count: counts.hrAttendance },
     { key: "PAYROLL", label: "Payroll Advances", count: counts.payroll },
+    { key: "EXPENSES", label: "Expense Claims", count: counts.expenses },
   ];
 
   return (
