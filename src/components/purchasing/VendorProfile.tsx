@@ -85,7 +85,9 @@ export function VendorProfile({ vendorId }: { vendorId: string }) {
     setIsDeactivating(true);
     try {
       await apiSend(`/api/vendors?id=${vendor.data.id}`, "PATCH", {
-        isActive: false
+        organizationId: selected.organizationId,
+        locationId: selected.locationId,
+        isActive: false,
       });
       setRefreshKey(k => k + 1);
     } catch (e) {
