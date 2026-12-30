@@ -1036,15 +1036,13 @@ export default function SelfiePunchKiosk() {
 
                     const bg = isDisabled
                       ? "#cbd5e1"
-                      : isPunchIn
-                      ? "#10b981"
                       : isPrimary
                       ? "#ef4444"
                       : "#f1f5f9";
 
                     const fg = isDisabled
                       ? "#64748b"
-                      : isPunchIn || isPrimary
+                      : isPrimary
                       ? "#ffffff"
                       : "#64748b";
 
@@ -1061,20 +1059,21 @@ export default function SelfiePunchKiosk() {
                             : ""
                         }
                         style={{
+                          gridColumn: isPrimary && availableOptions.length === 3 ? "1 / -1" : "auto",
                           padding: "0.85rem",
                           borderRadius: "8px",
                           background: bg,
                           color: fg,
-                          fontWeight: isPrimary || isPunchIn ? 700 : 500,
-                          fontSize: isPrimary || isPunchIn ? "0.95rem" : "0.88rem",
-                          border: isPrimary || isPunchIn || isDisabled ? "none" : "1px solid #cbd5e1",
+                          fontWeight: isPrimary ? 700 : 500,
+                          fontSize: isPrimary ? "0.95rem" : "0.88rem",
+                          border: isPrimary || isDisabled ? "none" : "1px solid #cbd5e1",
                           cursor: isDisabled ? "not-allowed" : "pointer",
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "center",
                           gap: "0.5rem",
-                          opacity: isDisabled ? 0.7 : isPrimary || isPunchIn ? 1 : 0.85,
-                          boxShadow: !isDisabled && isPrimary && !isPunchIn
+                          opacity: isDisabled ? 0.7 : isPrimary ? 1 : 0.85,
+                          boxShadow: !isDisabled && isPrimary
                             ? "0 4px 12px rgba(239, 68, 68, 0.25)"
                             : "none",
                           transition: "all 0.2s ease",

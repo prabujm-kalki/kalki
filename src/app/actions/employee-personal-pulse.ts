@@ -173,9 +173,9 @@ export async function fetchEmployeePersonalPulse(params?: {
       }
 
       const last = punches[punches.length - 1];
-      if (last.punchType === "PUNCH_IN" || last.punchType === "BREAK_OUT") {
+      if (last.punchType === "PUNCH_IN" || last.punchType === "BREAK_IN") {
         punchStatus = "PUNCHED_IN";
-      } else if (last.punchType === "BREAK_IN") {
+      } else if (last.punchType === "BREAK_OUT") {
         punchStatus = "ON_BREAK";
       } else if (last.punchType === "PUNCH_OUT") {
         punchStatus = "PUNCHED_OUT";

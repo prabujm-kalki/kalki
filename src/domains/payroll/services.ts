@@ -132,11 +132,8 @@ export async function fetchValidatedAttendance(
     const grossMs = punchOut.punchTimestamp.getTime() - punchIn.punchTimestamp.getTime();
     let breakMs = 0;
     if (breakIn && breakOut) {
-      breakMs = breakOut.punchTimestamp.getTime() - breakIn.punchTimestamp.getTime();
+      breakMs = Math.abs(breakIn.punchTimestamp.getTime() - breakOut.punchTimestamp.getTime());
     }
-    
-    // Safety check in case break out is before break in (data error)
-    if (breakMs < 0) breakMs = 0;
     
     const netMs = grossMs - breakMs;
     const netHours = Math.max(0, netMs / (1000 * 60 * 60));

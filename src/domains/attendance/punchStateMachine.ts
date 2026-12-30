@@ -1,4 +1,4 @@
-export type PunchType = "PUNCH_IN" | "BREAK_IN" | "BREAK_OUT" | "PUNCH_OUT";
+export type PunchType = "PUNCH_IN" | "BREAK_OUT" | "BREAK_IN" | "PUNCH_OUT";
 
 export interface DailyPunchRecord {
   punchType: string;
@@ -41,7 +41,7 @@ function parseTimeToMinutes(timeStr?: string | null): number | null {
 
 /**
  * Determines whether an employee who is currently `PUNCH_IN` (without a break)
- * should have `PUNCH_OUT` highlighted as the primary action instead of `BREAK_IN`.
+ * should have `PUNCH_OUT` highlighted as the primary action instead of `BREAK_OUT`.
  */
 function shouldFlipToPunchOut(
   firstPunchIn: Date,
@@ -67,8 +67,10 @@ function shouldFlipToPunchOut(
 }
 
 /**
- * Computes the allowed punch actions and the single highlighted next step
- * (`primaryOption`) for the selfie kiosk based on today's ordered punches.
+ * Computes the allowed punch actions (ordered for display) and the single
+ * highlighted next step (`primaryOption`) for the selfie kiosk.
+ *
+ * Flow: PUNCH_IN -> BREAK_OUT (step out for break) -> BREAK_IN (back from break) -> PUNCH_OUT
  */
 export function resolveGuidedPunchState(
   punches: ReadonlyArray<DailyPunchRecord>,
@@ -83,7 +85,7 @@ export function resolveGuidedPunchState(
 
   if (punches.length === 0) {
     return {
-      availableOptions: ["PUNCH_IN"],
+      availableOptions: ["PUNCH_IN", "BREAK_OUT", "BREAK_IN", "PUNCH_OUT"],
       primaryOption: "PUNCH_IN",
       isShiftConcluded: false,
       lastPunchType: null,
@@ -113,34 +115,36 @@ export function resolveGuidedPunchState(
     );
 
     return {
-      availableOptions: flipToOut ? ["PUNCH_OUT", "BREAK_IN"] : ["BREAK_IN", "PUNCH_OUT"],
-      primaryOption: flipToOut ? "PUNCH_OUT" : "BREAK_IN",
+      availableOptions: flipToOut
+        ? ["PUNCH_OUT", "BREAK_OUT", "BREAK_IN"]
+        : ["BREAK_OUT", "BREAK_IN", "PUNCH_OUT"],
+      primaryOption: flipToOut ? "PUNCH_OUT" : "BREAK_OUT",
       isShiftConcluded: false,
       lastPunchType: "PUNCH_IN",
     };
   }
 
-  if (last === "BREAK_IN") {
-    return {
-      availableOptions: ["BREAK_OUT", "PUNCH_OUT"],
-      primaryOption: "BREAK_OUT",
-      isShiftConcluded: false,
-      lastPunchType: "BREAK_IN",
-    };
-  }
-
   if (last === "BREAK_OUT") {
     return {
-      availableOptions: ["PUNCH_OUT"],
-      primaryOption: "PUNCH_OUT",
+      availableOptions: ["BREAK_IN", "BREAK_OUT", "PUNCH_OUT"],
+      primaryOption: "BREAK_IN",
       isShiftConcluded: false,
       lastPunchType: "BREAK_OUT",
     };
   }
 
+  if (last === "BREAK_IN") {
+    return {
+      availableOptions: ["PUNCH_OUT", "BREAK_IN", "BREAK_OUT"],
+      primaryOption: "PUNCH_OUT",
+      isShiftConcluded: false,
+      lastPunchType: "BREAK_IN",
+    };
+  }
+
   // Fallback for any unexpected historical punchType
   return {
-    availableOptions: ["PUNCH_OUT"],
+    availableOptions: ["PUNCH_OUT", "BREAK_OUT", "BREAK_IN"],
     primaryOption: "PUNCH_OUT",
     isShiftConcluded: false,
     lastPunchType: last,
@@ -149,7 +153,7 @@ export function resolveGuidedPunchState(
 
 /**
  * Server-side transition guard for `recordSelfiePunch`.
- * Rejects out-of-order punches (e.g., BREAK_OUT without BREAK_IN, or any punch after PUNCH_OUT).
+ * Rejects punches after shift conclusion (`PUNCH_OUT`) and duplicate `PUNCH_IN`.
  */
 export function validatePunchTransition(
   punches: ReadonlyArray<DailyPunchRecord>,
@@ -168,38 +172,10 @@ export function validatePunchTransition(
     return { allowed: true };
   }
 
-  if (state.lastPunchType === null) {
-    return {
-      allowed: false,
-      reason: "Please Punch IN first before recording breaks or Punch OUT.",
-    };
-  }
-
   if (requestedType === "PUNCH_IN") {
     return {
       allowed: false,
       reason: "You have already punched in today.",
-    };
-  }
-
-  if (requestedType === "BREAK_OUT" && state.lastPunchType !== "BREAK_IN") {
-    return {
-      allowed: false,
-      reason: "Please punch Break IN before punching Break OUT.",
-    };
-  }
-
-  if (requestedType === "BREAK_IN" && state.lastPunchType === "BREAK_IN") {
-    return {
-      allowed: false,
-      reason: "You are already on a break. Please punch Break OUT or Punch OUT.",
-    };
-  }
-
-  if (requestedType === "BREAK_IN" && state.lastPunchType === "BREAK_OUT") {
-    return {
-      allowed: false,
-      reason: "Break already completed. Please Punch OUT when leaving.",
     };
   }
 

@@ -981,7 +981,7 @@ export async function checkPunchInEligibility(params: {
   const breakOutCount = yesterdayPunches.filter(
     (p) => p.punchType === "BREAK_OUT"
   ).length;
-  const hasUnclosedYesterdayBreak = breakInCount > breakOutCount;
+  const hasUnclosedYesterdayBreak = breakOutCount !== breakInCount;
 
   if ((!hasYesterdayPunchIn || hasYesterdayPunchOut) && !hasUnclosedYesterdayBreak) {
     return { allowed: true };

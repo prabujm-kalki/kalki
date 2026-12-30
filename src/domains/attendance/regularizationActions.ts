@@ -438,11 +438,11 @@ export async function getMissingPunchesSinceLastPayroll(
       if (!hasPI && (hasPO || hasBI || hasBO)) {
         missingTypes.push({ punchType: "PUNCH_IN", label: "Punch IN", suggestedTime: shiftStartHHmm });
       }
-      if (!hasBI && hasBO) {
-        missingTypes.push({ punchType: "BREAK_IN", label: "Break IN", suggestedTime: "13:00" });
+      if (!hasBO && hasBI) {
+        missingTypes.push({ punchType: "BREAK_OUT", label: "Break OUT", suggestedTime: "13:00" });
       }
-      if (hasBI && !hasBO) {
-        missingTypes.push({ punchType: "BREAK_OUT", label: "Break OUT", suggestedTime: "13:45" });
+      if (hasBO && !hasBI) {
+        missingTypes.push({ punchType: "BREAK_IN", label: "Break IN", suggestedTime: "13:45" });
       }
       if (hasPI && !hasPO) {
         missingTypes.push({ punchType: "PUNCH_OUT", label: "Punch OUT", suggestedTime: shiftEndHHmm });
