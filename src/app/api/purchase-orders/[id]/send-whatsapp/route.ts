@@ -279,12 +279,12 @@ export async function POST(
       sendRes = await sendWhatsAppTextMessage(phoneDigits, finalText, po.organizationId);
       dispatchedMode = "text";
     } else if (poTemplate) {
-      const itemsSummary =
-        formatPoItemsSummary(lines, {
-          language: vendorLanguage,
-          multiline: false,
-          maxInlineItems: 10,
-        }).text || "See PO details";
+      const itemsSummaryResult = formatPoItemsSummary(lines, {
+        language: vendorLanguage,
+        multiline: false,
+        maxInlineItems: 10,
+      });
+      const itemsSummary = itemsSummaryResult.text || "See PO details";
 
       const raisedByLabel = location?.name
         ? `${org?.name || "Store"} - ${location.name}`
@@ -305,8 +305,12 @@ export async function POST(
 
       const isPoNotificationV2 = poTemplate.name === "kalki_po_notification_v2" || poTemplate.variableCount === 6;
 
+      const orderDetails3VarBody = publicUrl
+        ? `${itemsSummary} | ${itemsSummaryResult.isTruncated ? "View all items" : "View order details"}: ${publicUrl}`
+        : itemsSummary;
+
       const allTemplateParams = isOrderDetails3Var
-        ? [raisedByLabel, istDateDot, itemsSummary]
+        ? [raisedByLabel, istDateDot, orderDetails3VarBody]
         : isPoNotificationV2
           ? [
               vendor?.name || "Vendor",

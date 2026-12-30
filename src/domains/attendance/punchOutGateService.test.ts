@@ -3,6 +3,7 @@ import {
   evaluatePunchInGate,
   evaluatePunchOutGate,
   evaluateCashierEodGate,
+  evaluateScheduledPurchaseGateTasks,
   isSlaReached,
   normalizeRoleName,
   DEFAULT_GATE_RULE_DETAILS,
@@ -305,5 +306,86 @@ describe("SLA & Accepted Status Gate Rules", () => {
         fallbackSlaTime: "21:30",
       })
     ).toBe(true);
+  });
+});
+
+describe("evaluateScheduledPurchaseGateTasks", () => {
+  it("blocks both eod_closing_stock and po_placed when scheduled tasks have no closing stock submitted", () => {
+    const res = evaluateScheduledPurchaseGateTasks([
+      {
+        id: "t-chicken",
+        status: "pending",
+        contextData: {
+          scheduleId: "s1",
+          displayLabel: "Chicken",
+          vendorName: "Bharani Chicken",
+        },
+      },
+      {
+        id: "t-nattu",
+        status: "pending",
+        contextData: {
+          scheduleId: "s2",
+          displayLabel: "Nattu Koli",
+          vendorName: "Bhavanitha Broilers - Karthi",
+        },
+      },
+    ]);
+
+    expect(res.missingClosingStockTasks.map((t) => t.title)).toEqual([
+      "EOD Closing Stock (Chicken)",
+      "EOD Closing Stock (Nattu Koli)",
+    ]);
+    expect(res.pendingPoTasks.map((t) => t.title)).toEqual([
+      "Purchase Order Placed (Chicken)",
+      "Purchase Order Placed (Nattu Koli)",
+    ]);
+  });
+
+  it("unblocks eod_closing_stock once closingStockSubmittedAt is set, while still blocking po_placed until completed", () => {
+    const res = evaluateScheduledPurchaseGateTasks([
+      {
+        id: "t-chicken",
+        status: "pending",
+        contextData: {
+          scheduleId: "s1",
+          displayLabel: "Chicken",
+          closingStockSubmittedAt: "2026-12-29T16:10:00.000Z",
+        },
+      },
+    ]);
+
+    expect(res.missingClosingStockTasks).toHaveLength(0);
+    expect(res.pendingPoTasks.map((t) => t.title)).toEqual([
+      "Purchase Order Placed (Chicken)",
+    ]);
+  });
+
+  it("ignores completed, skipped, cancelled tasks and respects skipPo for po_placed", () => {
+    const res = evaluateScheduledPurchaseGateTasks([
+      {
+        id: "t-done",
+        status: "completed",
+        contextData: { scheduleId: "s1", displayLabel: "Vegetables" },
+      },
+      {
+        id: "t-skipped",
+        status: "skipped",
+        contextData: { scheduleId: "s2", displayLabel: "Milk" },
+      },
+      {
+        id: "t-skip-po",
+        status: "pending",
+        skipPo: true,
+        contextData: {
+          scheduleId: "s3",
+          displayLabel: "Dry Items",
+          closingStockSubmittedAt: "2026-12-29T16:10:00.000Z",
+        },
+      },
+    ]);
+
+    expect(res.missingClosingStockTasks).toHaveLength(0);
+    expect(res.pendingPoTasks).toHaveLength(0);
   });
 });

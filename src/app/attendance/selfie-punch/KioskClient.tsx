@@ -22,10 +22,11 @@ import * as faceapi from "@vladmandic/face-api";
 import {
   recordSelfiePunch,
   getSelfiePunchRoster,
-  getDailyPunchState,
+  getGuidedDailyPunchState,
   getAttendanceSettings,
   getPunchOutEligibilityAction
 } from "@/domains/attendance/actions";
+import type { PunchType } from "@/domains/attendance/punchStateMachine";
 import { scanForArucoStrict, drawArucoMarker } from "@/lib/aruco";
 import { useSessionView } from "@/components/AppShell";
 import "../attendance.css";
@@ -61,7 +62,9 @@ export default function SelfiePunchKiosk() {
 
   const [failureCount, setFailureCount] = useState(0);
   const [failureMessage, setFailureMessage] = useState("");
-  const [availableOptions, setAvailableOptions] = useState<string[]>(["PUNCH_IN"]);
+  const [availableOptions, setAvailableOptions] = useState<PunchType[]>(["PUNCH_IN"]);
+  const [primaryOption, setPrimaryOption] = useState<PunchType | null>("PUNCH_IN");
+  const [isStateError, setIsStateError] = useState(false);
   const [requireWallMarker, setRequireWallMarker] = useState(false);
   const [isMarkerDetected, setIsMarkerDetected] = useState(false);
   const [markerConfidence, setMarkerConfidence] = useState(0);
@@ -207,29 +210,22 @@ export default function SelfiePunchKiosk() {
   useEffect(() => {
     async function checkState() {
       if (selectedEmployee && organizationId && locationId) {
+        setIsStateError(false);
+        setFailureMessage("");
         try {
-          const [punches, eligibility] = await Promise.all([
-            getDailyPunchState(selectedEmployee.id, organizationId, locationId),
+          const [guided, eligibility] = await Promise.all([
+            getGuidedDailyPunchState(selectedEmployee.id, organizationId, locationId),
             getPunchOutEligibilityAction(selectedEmployee.id, organizationId, locationId).catch(() => ({ allowed: true })),
           ]);
           setPunchOutEligibility(eligibility);
-          if (punches.length === 0) {
-            setAvailableOptions(["PUNCH_IN"]);
-          } else {
-            const last = punches[punches.length - 1];
-            if (last === "PUNCH_IN")
-              setAvailableOptions(["BREAK_IN", "BREAK_OUT", "PUNCH_OUT"]);
-            else if (last === "BREAK_IN")
-              setAvailableOptions(["BREAK_OUT", "PUNCH_OUT"]);
-            else if (last === "BREAK_OUT")
-              setAvailableOptions(["PUNCH_OUT"]);
-            else if (last === "PUNCH_OUT")
-              // Allow re-punching OUT (or resuming shift) in case employee accidentally punched out instead of break out
-              setAvailableOptions(["PUNCH_OUT", "BREAK_OUT"]);
-          }
+          setAvailableOptions(guided.availableOptions);
+          setPrimaryOption(guided.primaryOption);
         } catch (e) {
           console.error(e);
-          setAvailableOptions(["PUNCH_IN", "BREAK_IN", "BREAK_OUT", "PUNCH_OUT"]);
+          setIsStateError(true);
+          setAvailableOptions([]);
+          setPrimaryOption(null);
+          setFailureMessage("Could not load today's punch status. Please cancel and re-select your name.");
         }
       }
     }
@@ -1008,7 +1004,7 @@ export default function SelfiePunchKiosk() {
               gridTemplateColumns: availableOptions.length > 1 ? "1fr 1fr" : "1fr",
               gap: "0.75rem"
             }}>
-              {availableOptions.length === 0 ? (
+              {availableOptions.length === 0 && !isStateError ? (
                 <div style={{
                   gridColumn: "span 2",
                   textAlign: "center",
@@ -1023,104 +1019,72 @@ export default function SelfiePunchKiosk() {
                 </div>
               ) : (
                 <>
-                  {availableOptions.includes("PUNCH_IN") && (
-                    <button
-                      onClick={() => captureAndVerify("PUNCH_IN")}
-                      disabled={status === "verifying" || (requireWallMarker && !isMarkerDetected)}
-                      title={requireWallMarker && !isMarkerDetected ? "Align camera with physical wall marker to punch" : ""}
-                      style={{
-                        padding: "0.85rem",
-                        borderRadius: "8px",
-                        background: (requireWallMarker && !isMarkerDetected) ? "#cbd5e1" : "#10b981",
-                        color: "#ffffff",
-                        fontWeight: 700,
-                        fontSize: "0.95rem",
-                        border: "none",
-                        cursor: (requireWallMarker && !isMarkerDetected) ? "not-allowed" : "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: "0.5rem",
-                        opacity: (requireWallMarker && !isMarkerDetected) ? 0.7 : 1,
-                        transition: "all 0.2s ease"
-                      }}
-                    >
-                      <UserCheck size={18} />
-                      Punch IN
-                    </button>
-                  )}
-                  {availableOptions.includes("PUNCH_OUT") && (() => {
-                    const isPunchOutBlocked = Boolean(punchOutEligibility && !punchOutEligibility.allowed);
-                    const isDisabled = status === "verifying" || (requireWallMarker && !isMarkerDetected) || isPunchOutBlocked;
+                  {availableOptions.map((optionType) => {
+                    const isPrimary = optionType === primaryOption;
+                    const isPunchOut = optionType === "PUNCH_OUT";
+                    const isPunchIn = optionType === "PUNCH_IN";
+                    const isPunchOutBlocked = isPunchOut && Boolean(punchOutEligibility && !punchOutEligibility.allowed);
+                    const needsWallMarker = (isPunchIn || isPunchOut) && requireWallMarker && !isMarkerDetected;
+                    const isDisabled = status === "verifying" || needsWallMarker || isPunchOutBlocked;
+
+                    const labelMap: Record<PunchType, string> = {
+                      PUNCH_IN: "Punch IN",
+                      BREAK_IN: "Break IN",
+                      BREAK_OUT: "Break OUT",
+                      PUNCH_OUT: isPunchOutBlocked ? "Punch OUT (Locked)" : "Punch OUT",
+                    };
+
+                    const bg = isDisabled
+                      ? "#cbd5e1"
+                      : isPunchIn
+                      ? "#10b981"
+                      : isPrimary
+                      ? "#ef4444"
+                      : "#f1f5f9";
+
+                    const fg = isDisabled
+                      ? "#64748b"
+                      : isPunchIn || isPrimary
+                      ? "#ffffff"
+                      : "#64748b";
+
                     return (
                       <button
-                        onClick={() => captureAndVerify("PUNCH_OUT")}
+                        key={optionType}
+                        onClick={() => captureAndVerify(optionType)}
                         disabled={isDisabled}
                         title={
                           isPunchOutBlocked
                             ? punchOutEligibility?.reason || "Complete mandatory EOD tasks before punching out"
-                            : requireWallMarker && !isMarkerDetected
+                            : needsWallMarker
                             ? "Align camera with physical wall marker to punch"
                             : ""
                         }
                         style={{
                           padding: "0.85rem",
                           borderRadius: "8px",
-                          background: isDisabled ? "#cbd5e1" : "#ef4444",
-                          color: "#ffffff",
-                          fontWeight: 700,
-                          fontSize: "0.95rem",
-                          border: "none",
+                          background: bg,
+                          color: fg,
+                          fontWeight: isPrimary || isPunchIn ? 700 : 500,
+                          fontSize: isPrimary || isPunchIn ? "0.95rem" : "0.88rem",
+                          border: isPrimary || isPunchIn || isDisabled ? "none" : "1px solid #cbd5e1",
                           cursor: isDisabled ? "not-allowed" : "pointer",
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "center",
                           gap: "0.5rem",
-                          opacity: isDisabled ? 0.7 : 1,
-                          transition: "all 0.2s ease"
+                          opacity: isDisabled ? 0.7 : isPrimary || isPunchIn ? 1 : 0.85,
+                          boxShadow: !isDisabled && isPrimary && !isPunchIn
+                            ? "0 4px 12px rgba(239, 68, 68, 0.25)"
+                            : "none",
+                          transition: "all 0.2s ease",
                         }}
                       >
-                        <UserCheck size={18} />
-                        {isPunchOutBlocked ? "Punch OUT (Locked)" : "Punch OUT"}
+                        {(isPunchIn || isPunchOut) && <UserCheck size={18} />}
+                        {labelMap[optionType]}
                       </button>
                     );
-                  })()}
-                  {availableOptions.includes("BREAK_IN") && (
-                    <button
-                      onClick={() => captureAndVerify("BREAK_IN")}
-                      disabled={status === "verifying"}
-                      style={{
-                        padding: "0.85rem",
-                        borderRadius: "8px",
-                        background: "#f1f5f9",
-                        color: "#0f172a",
-                        fontWeight: 600,
-                        fontSize: "0.9rem",
-                        border: "1px solid #cbd5e1",
-                        cursor: "pointer"
-                      }}
-                    >
-                      Break IN
-                    </button>
-                  )}
-                  {availableOptions.includes("BREAK_OUT") && (
-                    <button
-                      onClick={() => captureAndVerify("BREAK_OUT")}
-                      disabled={status === "verifying"}
-                      style={{
-                        padding: "0.85rem",
-                        borderRadius: "8px",
-                        background: "#f1f5f9",
-                        color: "#0f172a",
-                        fontWeight: 600,
-                        fontSize: "0.9rem",
-                        border: "1px solid #cbd5e1",
-                        cursor: "pointer"
-                      }}
-                    >
-                      Break OUT
-                    </button>
-                  )}
+                  })}
                   {availableOptions.includes("PUNCH_OUT") && punchOutEligibility && !punchOutEligibility.allowed && (
                     <div
                       style={{

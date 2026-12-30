@@ -223,7 +223,46 @@ describe("POST /api/purchase-orders/[id]/send-whatsapp", () => {
       [
         "Kalki Groups - Anakalpalayam",
         expect.stringMatching(/^\d{2}\.\d{2}\.\d{4}$/),
-        "1. Tender Coconut (Elaneer) - 100 Piece",
+        expect.stringMatching(/^1\. Tender Coconut \(Elaneer\) - 100 Piece \| View order details: .*\/public\/po\/tok-123$/),
+      ],
+      "org-1",
+      "en"
+    );
+  });
+
+  it("summarizes >10 items and sends public link in 5-var kalki_purchase_order_details template when 24h window is closed", async () => {
+    const twelveLines = Array.from({ length: 12 }, (_, i) => ({
+      nameEn: `Item ${i + 1}`,
+      nameTa: `பொருள் ${i + 1}`,
+      nameHi: `वस्तु ${i + 1}`,
+      orderedQuantity: "5",
+      purchaseUnit: "Kg",
+      unit: "Kg",
+    }));
+
+    setupDefaultDbMocks({ lines: twelveLines });
+    mockIsWhatsApp24hWindowOpen.mockResolvedValue(false);
+    mockSendWhatsAppTemplate.mockResolvedValue({ success: true, messageId: "wamid.tpl.5var.gt10" });
+
+    const req = new NextRequest("http://localhost:3001/api/purchase-orders/po-1/send-whatsapp", {
+      method: "POST",
+      body: JSON.stringify({ customPhone: "919047354659", isDefaultMessage: true }),
+    });
+
+    const res = await POST(req, { params: Promise.resolve({ id: "po-1" }) });
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.templateName).toBe("kalki_purchase_order_details");
+    expect(mockSendWhatsAppTemplate).toHaveBeenCalledWith(
+      "919047354659",
+      "kalki_purchase_order_details",
+      [
+        "Kalki Fresh",
+        "Kalki_Fresh-25_12_2026-01",
+        "Kalki Groups - Anakalpalayam",
+        "Total Items: 12 (Please open the link below to view all items)",
+        expect.stringContaining("/public/po/tok-123"),
       ],
       "org-1",
       "en"

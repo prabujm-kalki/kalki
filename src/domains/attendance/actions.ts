@@ -1032,6 +1032,22 @@ export async function recordSelfiePunch(payload: {
       throw new Error("Employee not found");
     }
 
+    // Enforce server-side punch sequence state machine so out-of-order punches
+    // (e.g. BREAK_OUT without BREAK_IN, or any punch after PUNCH_OUT) are rejected.
+    const { punches: todayPunches } = await fetchTodayEmployeePunchesAndShift(
+      payload.employeeId,
+      payload.organizationId,
+      payload.locationId
+    );
+    const { validatePunchTransition } = await import("./punchStateMachine");
+    const transitionCheck = validatePunchTransition(todayPunches, payload.punchType);
+    if (!transitionCheck.allowed) {
+      return {
+        success: false,
+        error: transitionCheck.reason || "Invalid punch sequence.",
+      };
+    }
+
     let snapshotUrl: string | null = null;
     if (payload.snapshotBase64) {
       const fs = await import("fs/promises");
@@ -1126,36 +1142,93 @@ export async function getPunchOutEligibilityAction(
   });
 }
 
+async function fetchTodayEmployeePunchesAndShift(
+  employeeId: string,
+  organizationId: string,
+  locationId: string
+) {
+  const { rawBiometricPunches, employees, shiftDefinitions } = await import("@/db/schema");
+  const { asc } = await import("drizzle-orm");
+  const { getTimeZoneDayContext } = await import("./autoPunchOutService");
+  const { startOfDay, endOfDay } = getTimeZoneDayContext();
+
+  const [punches, empRow] = await Promise.all([
+    db
+      .select({
+        punchType: rawBiometricPunches.punchType,
+        punchTimestamp: rawBiometricPunches.punchTimestamp,
+      })
+      .from(rawBiometricPunches)
+      .where(
+        and(
+          eq(rawBiometricPunches.employeeId, employeeId),
+          eq(rawBiometricPunches.organizationId, organizationId),
+          gte(rawBiometricPunches.punchTimestamp, startOfDay),
+          lte(rawBiometricPunches.punchTimestamp, endOfDay)
+        )
+      )
+      .orderBy(asc(rawBiometricPunches.punchTimestamp)),
+    db
+      .select({ defaultShiftId: employees.defaultShiftId })
+      .from(employees)
+      .where(and(eq(employees.id, employeeId), eq(employees.organizationId, organizationId)))
+      .limit(1),
+  ]);
+
+  let shiftEndTime: string | null = null;
+  const shiftId = empRow[0]?.defaultShiftId;
+  if (shiftId) {
+    const shiftRow = await db
+      .select({ endTime: shiftDefinitions.endTime })
+      .from(shiftDefinitions)
+      .where(eq(shiftDefinitions.id, shiftId))
+      .limit(1);
+    shiftEndTime = shiftRow[0]?.endTime ?? null;
+  } else {
+    const defaultLocShift = await db
+      .select({ endTime: shiftDefinitions.endTime })
+      .from(shiftDefinitions)
+      .where(
+        and(
+          eq(shiftDefinitions.organizationId, organizationId),
+          eq(shiftDefinitions.locationId, locationId),
+          eq(shiftDefinitions.isActive, true)
+        )
+      )
+      .limit(1);
+    shiftEndTime = defaultLocShift[0]?.endTime ?? null;
+  }
+
+  return { punches, shiftEndTime };
+}
+
+export async function getGuidedDailyPunchState(
+  employeeId: string,
+  organizationId: string,
+  locationId: string
+) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user?.id) throw new Error("Unauthorized");
+
+  const { punches, shiftEndTime } = await fetchTodayEmployeePunchesAndShift(
+    employeeId,
+    organizationId,
+    locationId
+  );
+  const { resolveGuidedPunchState } = await import("./punchStateMachine");
+  return resolveGuidedPunchState(punches, { shiftEndTime });
+}
+
 export async function getDailyPunchState(employeeId: string, organizationId: string, locationId: string) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user?.id) throw new Error("Unauthorized");
 
-  const { rawBiometricPunches } = await import("@/db/schema");
-  const { gte, lte } = await import("drizzle-orm");
-
-  const today = new Date();
-  const startOfDay = new Date(today);
-  startOfDay.setHours(0, 0, 0, 0);
-  const endOfDay = new Date(today);
-  endOfDay.setHours(23, 59, 59, 999);
-
-  const punches = await db.select({
-    punchType: rawBiometricPunches.punchType,
-    punchTimestamp: rawBiometricPunches.punchTimestamp,
-  })
-  .from(rawBiometricPunches)
-  .where(
-    and(
-      eq(rawBiometricPunches.employeeId, employeeId),
-      eq(rawBiometricPunches.organizationId, organizationId),
-      gte(rawBiometricPunches.punchTimestamp, startOfDay),
-      lte(rawBiometricPunches.punchTimestamp, endOfDay)
-    )
-  )
-  .orderBy(rawBiometricPunches.punchTimestamp);
-
-  const punchTypes = punches.map(p => p.punchType);
-  return punchTypes;
+  const { punches } = await fetchTodayEmployeePunchesAndShift(
+    employeeId,
+    organizationId,
+    locationId
+  );
+  return punches.map((p) => p.punchType);
 }
 
 export async function getAttendanceSettings(organizationId: string, locationId: string) {

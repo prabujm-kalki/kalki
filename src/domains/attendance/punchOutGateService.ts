@@ -8,6 +8,7 @@ import {
   employeeRoleAssignments,
   businessRoles,
   purchaseOrders,
+  purchaseSchedules,
 } from "@/db/schema";
 import { eq, ne, or, and, inArray, sql, gte, lt } from "drizzle-orm";
 import { getEodDispatchStatus } from "../../lib/eod-dispatch";
@@ -314,6 +315,57 @@ export function evaluatePunchOutGate(
 }
 
 /**
+ * Evaluates today's open routine purchase schedule tasks for punch-out gates:
+ * - `eod_closing_stock`: blocks if any open scheduled task has not had closing stock submitted.
+ * - `po_placed`: blocks if any open scheduled task (unless `skipPo` is true) is still pending PO placement.
+ */
+export function evaluateScheduledPurchaseGateTasks(
+  tasks: Array<{
+    id: string;
+    status: string;
+    contextData: Record<string, unknown> | null;
+    skipPo?: boolean;
+  }>
+): {
+  missingClosingStockTasks: BlockingTaskSummary[];
+  pendingPoTasks: BlockingTaskSummary[];
+} {
+  const openStatuses = new Set(["pending", "in_progress", "overdue", "audit_pending"]);
+  const missingClosingStockTasks: BlockingTaskSummary[] = [];
+  const pendingPoTasks: BlockingTaskSummary[] = [];
+
+  for (const task of tasks) {
+    if (!openStatuses.has(task.status)) continue;
+    const ctx = task.contextData || {};
+    if (!ctx.scheduleId) continue;
+
+    const label = String(
+      ctx.displayLabel || ctx.vendorName || ctx.title || "Scheduled Purchase"
+    );
+
+    if (!ctx.closingStockSubmittedAt) {
+      missingClosingStockTasks.push({
+        id: task.id,
+        title: `EOD Closing Stock (${label})`,
+        taskType: "eod_closing_stock",
+        status: task.status,
+      });
+    }
+
+    if (!task.skipPo) {
+      pendingPoTasks.push({
+        id: task.id,
+        title: `Purchase Order Placed (${label})`,
+        taskType: "po_placed",
+        status: task.status,
+      });
+    }
+  }
+
+  return { missingClosingStockTasks, pendingPoTasks };
+}
+
+/**
  * Pure evaluator for the Cashier EOD Sale Close + WhatsApp PDF/Excel dispatch gate.
  */
 export function evaluateCashierEodGate(params: {
@@ -544,88 +596,166 @@ export async function checkPunchOutEligibility(params: {
 
   type TaskStatus = (typeof taskInstances.$inferSelect)["status"];
 
-  if (
+  const checkStockGate =
     appliesToEmployee("eod_closing_stock") &&
-    !taskGateResult.blockingTasks.some((b) => b.taskType === "eod_closing_stock")
-  ) {
-    const accepted = ruleDetails.eod_closing_stock.acceptedStatuses as TaskStatus[];
-    const [doneStockToday] = await db
-      .select({ id: taskInstances.id })
+    !taskGateResult.blockingTasks.some((b) => b.taskType === "eod_closing_stock");
+  const checkPoGate =
+    appliesToEmployee("po_placed") &&
+    !taskGateResult.blockingTasks.some((b) => b.taskType === "po_placed");
+
+  let scheduledGate: ReturnType<typeof evaluateScheduledPurchaseGateTasks> = {
+    missingClosingStockTasks: [],
+    pendingPoTasks: [],
+  };
+
+  if (checkStockGate || checkPoGate) {
+    const todayScheduledTasks = await db
+      .select({
+        id: taskInstances.id,
+        status: taskInstances.status,
+        contextData: taskInstances.contextData,
+      })
       .from(taskInstances)
       .where(
         and(
           eq(taskInstances.organizationId, organizationId),
+          inArray(taskInstances.status, [
+            "pending",
+            "in_progress",
+            "overdue",
+            "audit_pending",
+          ]),
           sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
+          sql`${taskInstances.contextData}->>'scheduleId' IS NOT NULL`,
           or(
-            and(
-              inArray(taskInstances.status, accepted),
-              gte(sql`COALESCE(${taskInstances.completedAt}, ${taskInstances.updatedAt})`, startOfTodayIst),
-              or(
-                sql`${taskInstances.contextData}->>'taskType' = 'eod_closing_stock'`,
-                sql`${taskInstances.completionData}->>'type' = 'eod_closing_stock'`
-              )!
-            ),
-            sql`(${taskInstances.contextData}->>'closingStockSubmittedAt')::timestamptz >= ${startOfTodayIst.toISOString()}::timestamptz`
+            sql`${taskInstances.contextData}->>'scheduledDate' = ${todayStr}`,
+            gte(taskInstances.createdAt, startOfTodayIst)
           )!
         )
-      )
-      .limit(1);
+      );
 
-    if (!doneStockToday) {
-      extraBlockingTasks.push({
-        id: "persistent_eod_closing_stock",
-        title: TASK_TYPE_LABELS.eod_closing_stock,
-        taskType: "eod_closing_stock",
-        status: "pending",
-      });
+    const scheduleIds = Array.from(
+      new Set(
+        todayScheduledTasks
+          .map((t) => ((t.contextData as Record<string, unknown>)?.scheduleId as string) || "")
+          .filter(Boolean)
+      )
+    );
+
+    const skipPoScheduleIds = new Set<string>();
+    if (scheduleIds.length > 0) {
+      const skipRows = await db
+        .select({ id: purchaseSchedules.id })
+        .from(purchaseSchedules)
+        .where(
+          and(
+            inArray(purchaseSchedules.id, scheduleIds),
+            eq(purchaseSchedules.skipPo, true)
+          )
+        );
+      for (const r of skipRows) {
+        skipPoScheduleIds.add(r.id);
+      }
+    }
+
+    scheduledGate = evaluateScheduledPurchaseGateTasks(
+      todayScheduledTasks.map((t) => {
+        const ctx = (t.contextData as Record<string, unknown>) || null;
+        const sid = ctx?.scheduleId ? String(ctx.scheduleId) : "";
+        return {
+          id: t.id,
+          status: t.status,
+          contextData: ctx,
+          skipPo: sid ? skipPoScheduleIds.has(sid) : false,
+        };
+      })
+    );
+  }
+
+  if (checkStockGate) {
+    if (scheduledGate.missingClosingStockTasks.length > 0) {
+      extraBlockingTasks.push(...scheduledGate.missingClosingStockTasks);
+    } else {
+      const accepted = ruleDetails.eod_closing_stock.acceptedStatuses as TaskStatus[];
+      const [doneStockToday] = await db
+        .select({ id: taskInstances.id })
+        .from(taskInstances)
+        .where(
+          and(
+            eq(taskInstances.organizationId, organizationId),
+            sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
+            or(
+              and(
+                inArray(taskInstances.status, accepted),
+                gte(sql`COALESCE(${taskInstances.completedAt}, ${taskInstances.updatedAt})`, startOfTodayIst),
+                or(
+                  sql`${taskInstances.contextData}->>'taskType' = 'eod_closing_stock'`,
+                  sql`${taskInstances.completionData}->>'type' = 'eod_closing_stock'`
+                )!
+              ),
+              sql`(${taskInstances.contextData}->>'closingStockSubmittedAt')::timestamptz >= ${startOfTodayIst.toISOString()}::timestamptz`
+            )!
+          )
+        )
+        .limit(1);
+
+      if (!doneStockToday) {
+        extraBlockingTasks.push({
+          id: "persistent_eod_closing_stock",
+          title: TASK_TYPE_LABELS.eod_closing_stock,
+          taskType: "eod_closing_stock",
+          status: "pending",
+        });
+      }
     }
   }
 
-  if (
-    appliesToEmployee("po_placed") &&
-    !taskGateResult.blockingTasks.some((b) => b.taskType === "po_placed")
-  ) {
-    const accepted = ruleDetails.po_placed.acceptedStatuses as TaskStatus[];
-    const [donePoTaskToday] = await db
-      .select({ id: taskInstances.id })
-      .from(taskInstances)
-      .where(
-        and(
-          eq(taskInstances.organizationId, organizationId),
-          inArray(taskInstances.status, accepted),
-          gte(sql`COALESCE(${taskInstances.completedAt}, ${taskInstances.updatedAt})`, startOfTodayIst),
-          sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
-          or(
-            sql`${taskInstances.contextData}->>'taskType' = 'po_placed'`,
-            sql`${taskInstances.completionData}->>'type' = 'po_placed'`
-          )!
-        )
-      )
-      .limit(1);
-
-    const [poCreatedToday] = donePoTaskToday
-      ? [donePoTaskToday]
-      : await db
-          .select({ id: purchaseOrders.id })
-          .from(purchaseOrders)
-          .where(
-            and(
-              eq(purchaseOrders.organizationId, organizationId),
-              eq(purchaseOrders.locationId, locationId),
-              gte(purchaseOrders.createdAt, startOfTodayIst),
-              ne(purchaseOrders.status, "cancelled"),
-              ne(purchaseOrders.status, "draft")
-            )
+  if (checkPoGate) {
+    if (scheduledGate.pendingPoTasks.length > 0) {
+      extraBlockingTasks.push(...scheduledGate.pendingPoTasks);
+    } else {
+      const accepted = ruleDetails.po_placed.acceptedStatuses as TaskStatus[];
+      const [donePoTaskToday] = await db
+        .select({ id: taskInstances.id })
+        .from(taskInstances)
+        .where(
+          and(
+            eq(taskInstances.organizationId, organizationId),
+            inArray(taskInstances.status, accepted),
+            gte(sql`COALESCE(${taskInstances.completedAt}, ${taskInstances.updatedAt})`, startOfTodayIst),
+            sql`${taskInstances.contextData}->>'locationId' = ${locationId}`,
+            or(
+              sql`${taskInstances.contextData}->>'taskType' = 'po_placed'`,
+              sql`${taskInstances.completionData}->>'type' = 'po_placed'`
+            )!
           )
-          .limit(1);
+        )
+        .limit(1);
 
-    if (!poCreatedToday) {
-      extraBlockingTasks.push({
-        id: "persistent_po_placed",
-        title: TASK_TYPE_LABELS.po_placed,
-        taskType: "po_placed",
-        status: "pending",
-      });
+      const [poCreatedToday] = donePoTaskToday
+        ? [donePoTaskToday]
+        : await db
+            .select({ id: purchaseOrders.id })
+            .from(purchaseOrders)
+            .where(
+              and(
+                eq(purchaseOrders.organizationId, organizationId),
+                eq(purchaseOrders.locationId, locationId),
+                gte(purchaseOrders.createdAt, startOfTodayIst),
+                ne(purchaseOrders.status, "cancelled"),
+                ne(purchaseOrders.status, "draft")
+              )
+            )
+            .limit(1);
+
+      if (!poCreatedToday) {
+        extraBlockingTasks.push({
+          id: "persistent_po_placed",
+          title: TASK_TYPE_LABELS.po_placed,
+          taskType: "po_placed",
+          status: "pending",
+        });
+      }
     }
   }
 

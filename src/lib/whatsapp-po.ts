@@ -191,8 +191,10 @@ export function buildPoWhatsappMessage(params: PoWhatsappParams): {
       .replace(/{link}/g, publicUrl)
       .replace(/{date}/g, dateFormatted)
       .replace(/{location}|{branch}/g, params.locationName || "");
-    if (itemsSummary.isTruncated && !hasLinkPlaceholder && publicUrl) {
-      text = `${text}\n\nView all items: ${publicUrl}`;
+    if (!hasLinkPlaceholder && publicUrl) {
+      text = itemsSummary.isTruncated
+        ? `${text}\n\nView all items: ${publicUrl}`
+        : `${text}\n\nView order details: ${publicUrl}`;
     }
   } else {
     const headerLines = [

@@ -70,4 +70,56 @@ describe("whatsapp-po formatting and localization", () => {
       ].join("\n")
     );
   });
+
+  it("includes both item list and public link for <=10 items when using org custom template without {link}", () => {
+    const { text } = buildPoWhatsappMessage({
+      poNumber: "Aavin_Milk-2026-12-29-11",
+      locationName: "Anakalpalayam",
+      dateStr: "30.12.2026",
+      publicUrl: "https://example.com/public/po/tok-1",
+      whatsappPoTemplate: "Kalki Restaurant - {location}\n{date} Order Details:\n{items}",
+      lines: [
+        { nameEn: "Aavin Milk", orderedQuantity: 5, unitOfMeasure: "Liter" },
+        { nameEn: "Curd", orderedQuantity: 2, unitOfMeasure: "Liter" },
+      ],
+    });
+
+    expect(text).toBe(
+      [
+        "Kalki Restaurant - Anakalpalayam",
+        "30.12.2026 Order Details:",
+        "1. Aavin Milk - 5 Liter",
+        "2. Curd - 2 Liter",
+        "",
+        "View order details: https://example.com/public/po/tok-1",
+      ].join("\n")
+    );
+  });
+
+  it("summarizes >10 items and appends View all items link when using org custom template without {link}", () => {
+    const twelveItems = Array.from({ length: 12 }, (_, i) => ({
+      nameEn: `Item ${i + 1}`,
+      orderedQuantity: 1,
+      unitOfMeasure: "Kg",
+    }));
+
+    const { text } = buildPoWhatsappMessage({
+      poNumber: "PO-12",
+      locationName: "Anakalpalayam",
+      dateStr: "30.12.2026",
+      publicUrl: "https://example.com/public/po/tok-12",
+      whatsappPoTemplate: "Kalki Restaurant - {location}\n{date} Order Details:\n{items}",
+      lines: twelveItems,
+    });
+
+    expect(text).toBe(
+      [
+        "Kalki Restaurant - Anakalpalayam",
+        "30.12.2026 Order Details:",
+        "Total Items: 12 (Please open the link below to view all items)",
+        "",
+        "View all items: https://example.com/public/po/tok-12",
+      ].join("\n")
+    );
+  });
 });
