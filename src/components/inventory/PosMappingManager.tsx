@@ -8,6 +8,7 @@ import { FilterBar, TablePagination } from "@/components/DataTable";
 import { StatusMessage } from "@/components/StatusMessage";
 import { apiGet, apiSend } from "@/lib/api";
 import { InventoryNav, useInventoryScopeQuery } from "./InventoryNav";
+import { RecipeBuilderDrawer } from "./RecipeBuilderDrawer";
 
 type MappingRow = {
   id: string;
@@ -84,6 +85,7 @@ export function PosMappingManager() {
   const [manualPackConv, setManualPackConv] = useState("");
   const [similarMatches, setSimilarMatches] = useState<SimilarMatch[]>([]);
   const [savingManual, setSavingManual] = useState(false);
+  const [recipeTarget, setRecipeTarget] = useState<{ sellableItemId: string | null; dishTitle: string } | null>(null);
 
   const loadData = useCallback(async () => {
     if (!selected) return;
@@ -802,8 +804,14 @@ export function PosMappingManager() {
                       </td>
                       <td>
                         {r.stockMode === "RECIPE" ? (
-                          <Link
-                            href={`/inventory/recipes${qs}${qs ? "&" : "?"}sellableItemId=${r.internalItemId || ""}`}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRecipeTarget({
+                                sellableItemId: r.internalItemId || null,
+                                dishTitle: r.externalTitle,
+                              })
+                            }
                             style={{
                               display: "inline-flex",
                               alignItems: "center",
@@ -811,11 +819,14 @@ export function PosMappingManager() {
                               fontSize: "0.78rem",
                               fontWeight: 600,
                               color: r.hasRecipe ? "#059669" : "#d97706",
-                              textDecoration: "none",
+                              background: "none",
+                              border: "none",
+                              padding: 0,
+                              cursor: "pointer",
                             }}
                           >
                             <ChefHat size={14} /> {r.hasRecipe ? `Configured (${r.recipeName})` : "Build Recipe →"}
-                          </Link>
+                          </button>
                         ) : r.stockMode === "DIRECT" ? (
                           <Link
                             href={`/inventory/resale${qs}`}
@@ -854,6 +865,21 @@ export function PosMappingManager() {
           </>
         )}
       </div>
+      {selected && (
+        <RecipeBuilderDrawer
+          open={Boolean(recipeTarget)}
+          organizationId={selected.organizationId}
+          locationId={selected.locationId}
+          sellableItemId={recipeTarget?.sellableItemId ?? null}
+          dishTitle={recipeTarget?.dishTitle ?? ""}
+          onClose={() => setRecipeTarget(null)}
+          onSaved={(msg) => {
+            setRecipeTarget(null);
+            setMessage({ tone: "success", text: msg });
+            void loadData();
+          }}
+        />
+      )}
     </div>
   );
 }

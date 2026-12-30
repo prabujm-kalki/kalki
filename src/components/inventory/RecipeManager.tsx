@@ -13,6 +13,7 @@ import { InventoryNav, useInventoryScopeQuery } from "./InventoryNav";
 
 type ItemOption = {
   id: string;
+  locationId?: string | null;
   nameEn: string;
   unit: string;
   currentPrice?: string;
@@ -123,26 +124,56 @@ export function RecipeManager() {
 
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
 
-  const sellableItems = useMemo(
-    () =>
-      items
-        .filter((i) => i.itemType !== "EXPENSE" && (isSubRecipe || i.itemType !== "RAW_MATERIAL"))
-        .sort((a, b) => a.nameEn.localeCompare(b.nameEn)),
-    [items, isSubRecipe],
-  );
+  const dedupeItemsByNormalizedName = useMemo(() => {
+    return (list: ItemOption[]): ItemOption[] => {
+      const currentLocId = selected?.locationId;
+      const byName = new Map<string, ItemOption>();
+
+      const score = (item: ItemOption): number => {
+        let s = 0;
+        if (currentLocId && item.locationId === currentLocId) s += 100;
+        if (Number(item.currentPrice || 0) > 0) s += 10;
+        if (!/[\r\n]/.test(item.nameEn)) s += 1;
+        return s;
+      };
+
+      for (const item of list) {
+        const norm = item.nameEn.replace(/\s+/g, " ").trim().toLowerCase();
+        if (!norm) continue;
+        const prev = byName.get(norm);
+        if (!prev || score(item) > score(prev)) {
+          byName.set(norm, item);
+        }
+      }
+      return Array.from(byName.values());
+    };
+  }, [selected?.locationId]);
+
+  const sellableItems = useMemo(() => {
+    const eligible = items.filter((i) => {
+      if (isSubRecipe) {
+        return i.itemType !== "EXPENSE" && i.itemType !== "CONSUMABLE";
+      }
+      return i.itemType === "MENU_ITEM" || i.itemType === "PRODUCT";
+    });
+    return dedupeItemsByNormalizedName(eligible).sort((a, b) =>
+      a.nameEn.replace(/\s+/g, " ").trim().localeCompare(b.nameEn.replace(/\s+/g, " ").trim()),
+    );
+  }, [items, isSubRecipe, dedupeItemsByNormalizedName]);
 
   const filteredRawMaterials = useMemo(() => {
     const q = rawSearch.trim().toLowerCase();
-    return items
-      .filter((i) => i.id !== sellableItemId && i.itemType !== "EXPENSE" && (!q || i.nameEn.toLowerCase().includes(q)))
-      .sort((a, b) => {
-        // Put RAW_MATERIAL first so chefs see ingredients at top!
-        const aRaw = a.itemType === "RAW_MATERIAL" ? 0 : 1;
-        const bRaw = b.itemType === "RAW_MATERIAL" ? 0 : 1;
-        if (aRaw !== bRaw) return aRaw - bRaw;
-        return a.nameEn.localeCompare(b.nameEn);
-      });
-  }, [items, rawSearch, sellableItemId]);
+    const eligible = items.filter(
+      (i) => i.id !== sellableItemId && i.itemType !== "EXPENSE" && (!q || i.nameEn.toLowerCase().includes(q)),
+    );
+    return dedupeItemsByNormalizedName(eligible).sort((a, b) => {
+      // Put RAW_MATERIAL first so chefs see ingredients at top!
+      const aRaw = a.itemType === "RAW_MATERIAL" ? 0 : 1;
+      const bRaw = b.itemType === "RAW_MATERIAL" ? 0 : 1;
+      if (aRaw !== bRaw) return aRaw - bRaw;
+      return a.nameEn.localeCompare(b.nameEn);
+    });
+  }, [items, rawSearch, sellableItemId, dedupeItemsByNormalizedName]);
 
   const filteredRecipes = useMemo(() => {
     const q = recipeSearch.trim().toLowerCase();
@@ -254,7 +285,7 @@ export function RecipeManager() {
     setError(null);
     setSuccessMsg(null);
     try {
-      await apiSend("/api/inventory/recipes", "POST", {
+      const res = await apiSend<{ autoMappedCount?: number }>("/api/inventory/recipes", "POST", {
         organizationId: selected.organizationId,
         locationId: selected.locationId,
         applyOrgWide,
@@ -270,7 +301,8 @@ export function RecipeManager() {
           wastagePercent: Number(l.wastagePercent) || 0,
         })),
       });
-      setSuccessMsg(`Saved ${applyOrgWide ? "org-wide" : "branch"} recipe "${recipeName}" for ${selectedSellable?.nameEn ?? "dish"}.`);
+      const autoMsg = res?.autoMappedCount ? ` Auto-linked ${res.autoMappedCount} TM Bill item(s).` : "";
+      setSuccessMsg(`Saved ${applyOrgWide ? "org-wide" : "branch"} recipe "${recipeName}" for ${selectedSellable?.nameEn ?? "dish"}.${autoMsg}`);
       await refreshAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save recipe");

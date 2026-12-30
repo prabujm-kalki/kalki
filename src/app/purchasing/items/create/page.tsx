@@ -380,12 +380,19 @@ export default function CreateItemPage() {
               onChange={e => setFormData(p => ({ ...p, unit: e.target.value }))}
             >
               <option value="Kg">Kg</option>
-              <option value="Liter">Liter</option>
               <option value="Gram">Gram</option>
+              <option value="Liter">Liter</option>
+              <option value="ml">ml</option>
               <option value="Piece">Piece</option>
+              <option value="NOS">NOS</option>
+              <option value="Dozen">Dozen</option>
               <option value="Bottle">Bottle</option>
               <option value="Box">Box</option>
               <option value="Packet">Packet</option>
+              <option value="Tray">Tray</option>
+              <option value="Can">Can</option>
+              <option value="Bag">Bag</option>
+              <option value="Cup">Cup</option>
             </KalkiSelect>
           </div>
         </KalkiSection>

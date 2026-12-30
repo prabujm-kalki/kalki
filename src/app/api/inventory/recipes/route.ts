@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { itemRecipeLines, itemRecipes, items, vendorItems } from "@/db/schema";
+import { itemRecipeLines, itemRecipes, items, posItemMappings, vendorItems } from "@/db/schema";
 import { requireAuthenticatedUser, authorizeInventoryOperation } from "@/lib/authorization";
 import { inventoryPermissions } from "@/lib/authorization-policy";
-import { isValidUuid } from "@/domains/inventory/ledger-core";
+import { isValidUuid, normalizeDishTitle } from "@/domains/inventory/ledger-core";
 import { convertQuantity } from "@/domains/inventory/uom";
 
 const upsertRecipeSchema = z.object({
@@ -317,10 +317,48 @@ export async function POST(req: NextRequest) {
       })),
     );
 
-    return created;
+    let autoMappedCount = 0;
+    if (!isSubRecipe) {
+      const [sellable] = await tx
+        .select({ nameEn: items.nameEn })
+        .from(items)
+        .where(eq(items.id, sellableItemId))
+        .limit(1);
+
+      const normTitle = sellable?.nameEn ? normalizeDishTitle(sellable.nameEn) : "";
+      const matchTarget = normTitle
+        ? sql`(${posItemMappings.internalItemId} = ${sellableItemId} OR ${posItemMappings.normalizedTitle} = ${normTitle})`
+        : eq(posItemMappings.internalItemId, sellableItemId);
+
+      const locScope = targetLocationId
+        ? sql`(${posItemMappings.locationId} IS NULL OR ${posItemMappings.locationId} = ${targetLocationId})`
+        : sql`TRUE`;
+
+      const updatedMappings = await tx
+        .update(posItemMappings)
+        .set({
+          stockMode: "RECIPE",
+          internalItemId: sellableItemId,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(posItemMappings.organizationId, organizationId),
+            eq(posItemMappings.isActive, true),
+            locScope,
+            matchTarget,
+            sql`(${posItemMappings.stockMode} = 'UNMAPPED' OR (${posItemMappings.stockMode} = 'RECIPE' AND ${posItemMappings.internalItemId} IS NULL))`,
+          ),
+        )
+        .returning({ id: posItemMappings.id });
+
+      autoMappedCount = updatedMappings.length;
+    }
+
+    return { created, autoMappedCount };
   });
 
-  return NextResponse.json({ recipe }, { status: 201 });
+  return NextResponse.json({ recipe: recipe.created, autoMappedCount: recipe.autoMappedCount }, { status: 201 });
 }
 
 export async function DELETE(req: NextRequest) {
