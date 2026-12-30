@@ -70,6 +70,8 @@ export function RecipeManager() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [configuredNotice, setConfiguredNotice] = useState<string | null>(null);
+  const [hideConfigured, setHideConfigured] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Builder state
@@ -161,6 +163,24 @@ export function RecipeManager() {
     );
   }, [items, isSubRecipe, dedupeItemsByNormalizedName]);
 
+  const configuredItemIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of recipes) {
+      if (r.isActive) set.add(r.sellableItemId);
+    }
+    return set;
+  }, [recipes]);
+
+  const unconfiguredSellableItems = useMemo(
+    () => sellableItems.filter((i) => !configuredItemIds.has(i.id)),
+    [sellableItems, configuredItemIds],
+  );
+
+  const configuredSellableItems = useMemo(
+    () => sellableItems.filter((i) => configuredItemIds.has(i.id) && (!hideConfigured || i.id === sellableItemId)),
+    [sellableItems, configuredItemIds, hideConfigured, sellableItemId],
+  );
+
   const filteredRawMaterials = useMemo(() => {
     const q = rawSearch.trim().toLowerCase();
     const eligible = items.filter(
@@ -250,6 +270,31 @@ export function RecipeManager() {
     setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
   }
 
+  function handleSelectDish(nextId: string) {
+    setSellableItemId(nextId);
+    setSuccessMsg(null);
+    if (!nextId) {
+      setConfiguredNotice(null);
+      return;
+    }
+    const existing =
+      recipes.find((r) => r.sellableItemId === nextId && r.scope === "BRANCH") ??
+      recipes.find((r) => r.sellableItemId === nextId);
+    if (existing) {
+      loadRecipeIntoBuilder(existing, false);
+      const scopeLabel = existing.scope === "ORG_TEMPLATE" ? "Org Template" : "Branch Recipe";
+      setConfiguredNotice(
+        `"${existing.sellableItemName}" already has an active ${scopeLabel} (v${existing.version || 1}). Loaded its ingredients — saving will create a new version (or uncheck "Apply to ALL branches" for a branch override).`,
+      );
+    } else {
+      setConfiguredNotice(null);
+      setRecipeName("Standard Recipe");
+      setYieldQuantity("1");
+      setRecipeNotes("");
+      setLines([]);
+    }
+  }
+
   function loadRecipeIntoBuilder(r: RecipeView, asClone = false) {
     if (!asClone) {
       setSellableItemId(r.sellableItemId);
@@ -302,6 +347,7 @@ export function RecipeManager() {
         })),
       });
       const autoMsg = res?.autoMappedCount ? ` Auto-linked ${res.autoMappedCount} TM Bill item(s).` : "";
+      setConfiguredNotice(null);
       setSuccessMsg(`Saved ${applyOrgWide ? "org-wide" : "branch"} recipe "${recipeName}" for ${selectedSellable?.nameEn ?? "dish"}.${autoMsg}`);
       await refreshAll();
     } catch (err) {
@@ -352,18 +398,47 @@ export function RecipeManager() {
 
         {error && <div style={{ marginTop: "0.75rem" }}><StatusMessage tone="error">{error}</StatusMessage></div>}
         {successMsg && <div style={{ marginTop: "0.75rem" }}><StatusMessage tone="success">{successMsg}</StatusMessage></div>}
+        {configuredNotice && (
+          <div
+            style={{
+              marginTop: "0.75rem",
+              padding: "0.6rem 0.85rem",
+              borderRadius: "8px",
+              background: "#eff6ff",
+              border: "1px solid #bfdbfe",
+              color: "#1e40af",
+              fontSize: "0.8rem",
+              fontWeight: 600,
+            }}
+          >
+            {configuredNotice}
+          </div>
+        )}
 
         <form onSubmit={(e) => void handleSave(e)} style={{ display: "flex", flexDirection: "column", gap: "0.85rem", marginTop: "1rem" }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.75rem" }}>
             <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem", fontSize: "0.8rem", fontWeight: 600 }}>
               Dish / Item (Exact TM Bill Name) *
-              <select className="kalki-select" value={sellableItemId} onChange={(e) => setSellableItemId(e.target.value)} required>
+              <select className="kalki-select" value={sellableItemId} onChange={(e) => handleSelectDish(e.target.value)} required>
                 <option value="">Select dish…</option>
-                {sellableItems.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.nameEn} {item.currentPrice ? `(₹${item.currentPrice})` : ""}
-                  </option>
-                ))}
+                {unconfiguredSellableItems.length > 0 && (
+                  <optgroup label={`Needs Recipe (${unconfiguredSellableItems.length})`}>
+                    {unconfiguredSellableItems.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.nameEn} {item.currentPrice ? `(₹${item.currentPrice})` : ""}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {configuredSellableItems.length > 0 && (
+                  <optgroup label={`Already Configured (${configuredSellableItems.length})`}>
+                    {configuredSellableItems.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        ✓ {item.nameEn} {item.currentPrice ? `(₹${item.currentPrice})` : ""}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </label>
             <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem", fontSize: "0.8rem", fontWeight: 600 }}>
@@ -402,6 +477,10 @@ export function RecipeManager() {
             <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", cursor: "pointer", fontWeight: 600 }}>
               <input type="checkbox" checked={isSubRecipe} onChange={(e) => setIsSubRecipe(e.target.checked)} />
               Sub-Recipe / Semi-Finished Prep (e.g. Gravy Base, Marinated Chicken)
+            </label>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", cursor: "pointer", fontWeight: 600 }}>
+              <input type="checkbox" checked={hideConfigured} onChange={(e) => setHideConfigured(e.target.checked)} />
+              Only show unconfigured dishes
             </label>
           </div>
 
