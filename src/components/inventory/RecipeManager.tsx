@@ -181,10 +181,18 @@ export function RecipeManager() {
     [sellableItems, configuredItemIds, hideConfigured, sellableItemId],
   );
 
+  const subRecipeItemIds = useMemo(
+    () => new Set(recipes.filter((r) => r.isSubRecipe).map((r) => r.sellableItemId)),
+    [recipes],
+  );
+
   const filteredRawMaterials = useMemo(() => {
     const q = rawSearch.trim().toLowerCase();
     const eligible = items.filter(
-      (i) => i.id !== sellableItemId && i.itemType !== "EXPENSE" && (!q || i.nameEn.toLowerCase().includes(q)),
+      (i) =>
+        i.id !== sellableItemId &&
+        (i.itemType === "RAW_MATERIAL" || i.itemType === "CONSUMABLE" || subRecipeItemIds.has(i.id)) &&
+        (!q || i.nameEn.toLowerCase().includes(q)),
     );
     return dedupeItemsByNormalizedName(eligible).sort((a, b) => {
       // Put RAW_MATERIAL first so chefs see ingredients at top!
@@ -193,7 +201,7 @@ export function RecipeManager() {
       if (aRaw !== bRaw) return aRaw - bRaw;
       return a.nameEn.localeCompare(b.nameEn);
     });
-  }, [items, rawSearch, sellableItemId, dedupeItemsByNormalizedName]);
+  }, [items, rawSearch, sellableItemId, subRecipeItemIds, dedupeItemsByNormalizedName]);
 
   const filteredRecipes = useMemo(() => {
     const q = recipeSearch.trim().toLowerCase();
@@ -302,8 +310,8 @@ export function RecipeManager() {
       setApplyOrgWide(r.scope === "ORG_TEMPLATE");
       setIsSubRecipe(Boolean(r.isSubRecipe));
       setRecipeNotes(r.notes || "");
-    } else {
-      setRecipeName(`${r.name} (Copy)`);
+    } else if (!recipeName.trim()) {
+      setRecipeName("Standard Recipe");
     }
     setYieldQuantity(r.yieldQuantity);
     setLines(

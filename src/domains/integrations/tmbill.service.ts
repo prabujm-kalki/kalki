@@ -24,6 +24,7 @@ import { randomUUID } from "crypto";
 import { evaluateSalesConversionForCustomer } from "@/domains/marketing/attributionService";
 import { enqueueInvoiceForFeedback } from "@/domains/crm/feedback-sync.service";
 import { deductInventoryForSaleLines } from "@/domains/inventory/recipe-deduction.service";
+import { stripPosAccompanimentModifiers } from "@/domains/inventory/ledger-core";
 import { syncPosDishesFromTMBill } from "@/domains/inventory/mapping.service";
 import { locations } from "@/db/schema";
 
@@ -580,12 +581,14 @@ export class TMBillService {
               });
             }
 
-            // Find or Create Item (prefer matching branch, fall back to org-wide exact name)
+            // Find or Create Item (strip accompaniment-only modifiers like Veg Gravy / Non Veg Gravy / Sambar)
             let actualItemId = null;
-            const itemName = i.title || "TMBill Item";
+            const rawItemName = (i.title || "TMBill Item").replace(/\s+/g, " ").trim() || "TMBill Item";
+            const itemName = stripPosAccompanimentModifiers(rawItemName) || "TMBill Item";
             const existingCandidates = await tx.select().from(items).where(and(
               eq(items.organizationId, this.organizationId),
-              eq(items.nameEn, itemName)
+              eq(items.isActive, true),
+              sql`LOWER(REGEXP_REPLACE(TRIM(${items.nameEn}), '\\s+', ' ', 'g')) = ${itemName.toLowerCase()}`,
             ));
             const existingItem =
               existingCandidates.find((it) => it.locationId === resolvedLocationId) ||
@@ -616,7 +619,7 @@ export class TMBillService {
             deductionLines.push({
               itemId: actualItemId,
               externalItemId: i.tmbillItemId,
-              itemName,
+              itemName: rawItemName,
               quantity: Number(i.quantity || 0),
             });
 
@@ -624,8 +627,8 @@ export class TMBillService {
               id: randomUUID(),
               invoiceId: invoiceId,
               itemId: actualItemId,
-              description: itemName,
-              itemDescription: itemName,
+              description: rawItemName,
+              itemDescription: rawItemName,
               uom: "NOS",
               quantity: String(i.quantity || 1),
               unitPrice: String(i.price || 0),

@@ -12,9 +12,12 @@ import {
 } from "../uom";
 import {
   normalizeDishTitle,
+  normalizeBaseDishTitle,
+  stripPosAccompanimentModifiers,
   computeTitleSimilarity,
   computeBusinessDate,
 } from "../ledger-core";
+import { scorePosMappingCandidate } from "../mapping.service";
 import { computeLowStockAlerts } from "../alerts.service";
 import { computeVarianceReport } from "../variance.service";
 
@@ -126,5 +129,38 @@ describe("Phase 0: RBAC, UoM, Ledger Core, Alerts & Variance", () => {
     expect(rows[0].actualUsage).toBe(2.5);
     expect(rows[0].varianceQty).toBe(0.5);
     expect(rows[0].varianceCost).toBe(150);
+  });
+
+  it("strips only veg gravy, non-veg gravy, and sambar accompaniment modifiers while preserving portions/variants", () => {
+    expect(stripPosAccompanimentModifiers("Wheet Parotta (Veg Gravy)")).toBe("Wheet Parotta");
+    expect(stripPosAccompanimentModifiers("Bun Parotta \n (Non Veg Gravy and Veg Gravy)")).toBe("Bun Parotta");
+    expect(stripPosAccompanimentModifiers("Egg Dosa \n (Sambar, Veg Gravy and Non Veg Gravy)")).toBe("Egg Dosa");
+    expect(stripPosAccompanimentModifiers("Idiyappam (Non-Veg Gravy)")).toBe("Idiyappam");
+    expect(stripPosAccompanimentModifiers("Egg Dosa (Sambar)")).toBe("Egg Dosa");
+    // Preserve non-accompaniment variants
+    expect(stripPosAccompanimentModifiers("Tandoori Chicken (Half)")).toBe("Tandoori Chicken (Half)");
+    expect(stripPosAccompanimentModifiers("Tandoori Chicken (Full)")).toBe("Tandoori Chicken (Full)");
+    expect(stripPosAccompanimentModifiers("Idly (2 Piece)")).toBe("Idly (2 Piece)");
+    expect(stripPosAccompanimentModifiers("Chicken Lollipop (6 Pcs)")).toBe("Chicken Lollipop (6 Pcs)");
+    expect(stripPosAccompanimentModifiers("Chicken 65 (Boneless)")).toBe("Chicken 65 (Boneless)");
+    expect(normalizeBaseDishTitle("  Wheet Parotta \n (Veg Gravy) ")).toBe("wheet parotta");
+  });
+
+  it("scores base-title mapping matches when POS dish has stripped accompaniment modifiers", () => {
+    const score = scorePosMappingCandidate(
+      {
+        locationId: "loc-1",
+        externalItemId: "3030851",
+        normalizedTitle: "wheet parotta",
+        stockMode: "RECIPE",
+      },
+      {
+        locationId: "loc-1",
+        externalItemId: "3030851",
+        normalizedTitle: "wheet parotta (veg gravy)",
+        baseNormalizedTitle: "wheet parotta",
+      },
+    );
+    expect(score).toBe(33); // 18 (base title) + 10 (location) + 4 (extId) + 1 (mapped)
   });
 });

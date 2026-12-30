@@ -22,6 +22,53 @@ export function normalizeDishTitle(title: string | null | undefined): string {
     .toLowerCase();
 }
 
+const DEFAULT_STRIPPED_ACCOMPANIMENTS = new Set([
+  "veg gravy",
+  "non veg gravy",
+  "non-veg gravy",
+  "sambar",
+]);
+
+/**
+ * Strips trailing parenthetical accompaniment-only modifiers (such as
+ * `(Veg Gravy)`, `(Non Veg Gravy)`, `(Sambar)`, or combinations joined by `,` / `and` / `&`)
+ * from a POS dish title, while preserving portion/variant modifiers like `(Half)`, `(Full)`,
+ * `(2 Piece)`, `(6 Pcs)`, `(Boneless)`.
+ */
+export function stripPosAccompanimentModifiers(
+  title: string | null | undefined,
+  accompaniments: ReadonlySet<string> = DEFAULT_STRIPPED_ACCOMPANIMENTS,
+): string {
+  const collapsed = (title ?? "").replace(/\s+/g, " ").trim();
+  if (!collapsed) return "";
+
+  const match = collapsed.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
+  if (!match) return collapsed;
+
+  const base = match[1].trim();
+  const inner = match[2].trim();
+  if (!base || !inner) return collapsed;
+
+  const tokens = inner
+    .split(/\s*(?:,|\band\b|&)\s*/i)
+    .map((t) => t.replace(/\s+/g, " ").trim().toLowerCase())
+    .filter(Boolean);
+
+  if (tokens.length > 0 && tokens.every((t) => accompaniments.has(t))) {
+    return stripPosAccompanimentModifiers(base, accompaniments);
+  }
+
+  return collapsed;
+}
+
+/**
+ * Normalizes a dish title after stripping accompaniment-only modifiers
+ * (e.g. "Bun Parotta \n (Non Veg Gravy and Veg Gravy)" -> "bun parotta").
+ */
+export function normalizeBaseDishTitle(title: string | null | undefined): string {
+  return normalizeDishTitle(stripPosAccompanimentModifiers(title));
+}
+
 /**
  * Simple Dice-coefficient similarity (0..1) for intelligent fuzzy matching of TM Bill dish names.
  */

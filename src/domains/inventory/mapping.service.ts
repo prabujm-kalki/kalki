@@ -8,7 +8,12 @@ import {
   vendors,
   type PosStockMode,
 } from "@/db/schema";
-import { computeTitleSimilarity, normalizeDishTitle } from "./ledger-core";
+import {
+  computeTitleSimilarity,
+  normalizeBaseDishTitle,
+  normalizeDishTitle,
+  stripPosAccompanimentModifiers,
+} from "./ledger-core";
 
 export type SyncedDishSummary = {
   discovered: number;
@@ -135,7 +140,7 @@ export async function syncPosDishesFromTMBill(params: {
 
   const itemByNorm = new Map<string, typeof orgItems[number]>();
   for (const it of orgItems) {
-    const norm = normalizeDishTitle(it.nameEn);
+    const norm = normalizeBaseDishTitle(it.nameEn);
     // Prefer matching locationId or MENU_ITEM
     const prev = itemByNorm.get(norm);
     if (
@@ -147,19 +152,68 @@ export async function syncPosDishesFromTMBill(params: {
     }
   }
 
-  let inserted = 0;
-  let updated = 0;
-  let autoPromotedManual = 0;
+  // Collapse accompaniment-only modifier variants (e.g. Veg Gravy / Non Veg Gravy / Sambar)
+  // under the same base dish title so they don't create duplicate mappings.
+  const aggregatedRows = new Map<
+    string,
+    {
+      externalItemId: string;
+      externalTitle: string;
+      normalizedTitle: string;
+      productGroupName: string | null;
+      lastPrice: number | null;
+      lastSeenAt: Date | null;
+      soldQty30d: number;
+    }
+  >();
 
   for (const row of discoveredRows ?? []) {
-    const title = (row.externalTitle || "").trim();
-    if (!title) continue;
-    const norm = normalizeDishTitle(title);
+    const strippedTitle = stripPosAccompanimentModifiers(row.externalTitle);
+    const norm = normalizeDishTitle(strippedTitle);
+    if (!strippedTitle || !norm) continue;
     const extId = row.externalItemId ? String(row.externalItemId) : "";
     const key = `${extId}::${norm}`;
     const lastPrice = row.lastPrice !== null ? Number(row.lastPrice) : null;
     const soldQty30d = Number(row.soldQty30d || 0);
     const lastSeenAt = row.lastSeenAt ? new Date(row.lastSeenAt) : null;
+
+    const existingAgg = aggregatedRows.get(key);
+    if (!existingAgg) {
+      aggregatedRows.set(key, {
+        externalItemId: extId,
+        externalTitle: strippedTitle,
+        normalizedTitle: norm,
+        productGroupName: row.productGroupName ?? null,
+        lastPrice,
+        lastSeenAt,
+        soldQty30d,
+      });
+    } else {
+      existingAgg.soldQty30d += soldQty30d;
+      if (lastSeenAt && (!existingAgg.lastSeenAt || lastSeenAt > existingAgg.lastSeenAt)) {
+        existingAgg.lastSeenAt = lastSeenAt;
+        if (lastPrice !== null) existingAgg.lastPrice = lastPrice;
+      } else if (existingAgg.lastPrice === null && lastPrice !== null) {
+        existingAgg.lastPrice = lastPrice;
+      }
+      if (!existingAgg.productGroupName && row.productGroupName) {
+        existingAgg.productGroupName = row.productGroupName;
+      }
+    }
+  }
+
+  let inserted = 0;
+  let updated = 0;
+  let autoPromotedManual = 0;
+
+  for (const row of aggregatedRows.values()) {
+    const title = row.externalTitle;
+    const norm = row.normalizedTitle;
+    const extId = row.externalItemId;
+    const key = `${extId}::${norm}`;
+    const lastPrice = row.lastPrice;
+    const soldQty30d = row.soldQty30d;
+    const lastSeenAt = row.lastSeenAt;
     const matchedItem = itemByNorm.get(norm);
 
     const exactExisting = byExtIdAndNorm.get(key);
@@ -525,10 +579,17 @@ export function scorePosMappingCandidate(
     locationId: string;
     externalItemId?: string | null;
     normalizedTitle: string;
+    baseNormalizedTitle?: string;
   },
 ): number {
+  const titleScore =
+    query.normalizedTitle && candidate.normalizedTitle === query.normalizedTitle
+      ? 20
+      : query.baseNormalizedTitle && candidate.normalizedTitle === query.baseNormalizedTitle
+      ? 18
+      : 0;
   return (
-    (query.normalizedTitle && candidate.normalizedTitle === query.normalizedTitle ? 20 : 0) +
+    titleScore +
     (candidate.locationId === query.locationId ? 10 : 0) +
     (query.externalItemId && candidate.externalItemId === query.externalItemId ? 4 : 0) +
     (candidate.stockMode !== "UNMAPPED" ? 1 : 0)
@@ -537,7 +598,7 @@ export function scorePosMappingCandidate(
 
 /**
  * Resolves a sold POS line to the best matching mapping (exact normalizedTitle ->
- * location override -> externalItemId fallback).
+ * base title with accompaniment modifiers stripped -> location override -> externalItemId fallback).
  */
 export async function resolvePosMappingForSale(params: {
   organizationId: string;
@@ -548,7 +609,13 @@ export async function resolvePosMappingForSale(params: {
 }) {
   const { organizationId, locationId, providerName = "TMBILL", externalItemId, itemName } = params;
   const norm = normalizeDishTitle(itemName);
+  const baseNorm = normalizeBaseDishTitle(itemName);
   if (!externalItemId && !norm) return null;
+
+  const titleCondition =
+    baseNorm && baseNorm !== norm
+      ? sql`(${posItemMappings.normalizedTitle} = ${norm} OR ${posItemMappings.normalizedTitle} = ${baseNorm})`
+      : eq(posItemMappings.normalizedTitle, norm);
 
   const candidates = await db
     .select()
@@ -560,16 +627,16 @@ export async function resolvePosMappingForSale(params: {
         eq(posItemMappings.isActive, true),
         sql`(${posItemMappings.locationId} IS NULL OR ${posItemMappings.locationId} = ${locationId})`,
         externalItemId && norm
-          ? sql`(${posItemMappings.externalItemId} = ${externalItemId} OR ${posItemMappings.normalizedTitle} = ${norm})`
+          ? sql`(${posItemMappings.externalItemId} = ${externalItemId} OR ${titleCondition})`
           : externalItemId
           ? eq(posItemMappings.externalItemId, externalItemId)
-          : eq(posItemMappings.normalizedTitle, norm),
+          : titleCondition,
       ),
     );
 
   if (candidates.length === 0) return null;
 
-  const query = { locationId, externalItemId, normalizedTitle: norm };
+  const query = { locationId, externalItemId, normalizedTitle: norm, baseNormalizedTitle: baseNorm };
   candidates.sort(
     (a, b) => scorePosMappingCandidate(b, query) - scorePosMappingCandidate(a, query),
   );
