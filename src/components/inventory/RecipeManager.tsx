@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { AlertTriangle, CheckCircle2, Copy, Printer, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, Layers, Printer, Trash2 } from "lucide-react";
 import { useSessionView } from "@/components/AppShell";
 import { FilterBar, TablePagination } from "@/components/DataTable";
 import { StatusMessage } from "@/components/StatusMessage";
 import { apiGet, apiSend } from "@/lib/api";
 import { convertQuantity, getCompatibleUnits } from "@/domains/inventory/uom";
+import { BulkRecipeConfigurator, type BulkRecipeLineDraft } from "./BulkRecipeConfigurator";
 import { InventoryNav, useInventoryScopeQuery } from "./InventoryNav";
 
 type ItemOption = {
@@ -22,6 +23,8 @@ type ItemOption = {
   purchaseUnit?: string | null;
   purchaseUnitConversion?: string | null;
   itemType?: string;
+  categoryId?: string | null;
+  categoryName?: string | null;
   isTrackable?: boolean;
   isInventoryTracked?: boolean;
 };
@@ -89,6 +92,9 @@ export function RecipeManager() {
   const [recipePage, setRecipePage] = useState(1);
   const [recipePageSize, setRecipePageSize] = useState(10);
   const [lines, setLines] = useState<RecipeLineView[]>([]);
+  const [builderMode, setBuilderMode] = useState<"SINGLE" | "BULK">("SINGLE");
+  const [bulkPresetLines, setBulkPresetLines] = useState<BulkRecipeLineDraft[] | null>(null);
+  const [bulkPresetSearch, setBulkPresetSearch] = useState("");
 
   async function refreshAll() {
     if (!selected) return;
@@ -186,13 +192,11 @@ export function RecipeManager() {
     [recipes],
   );
 
-  const filteredRawMaterials = useMemo(() => {
-    const q = rawSearch.trim().toLowerCase();
+  const allRawMaterials = useMemo(() => {
     const eligible = items.filter(
       (i) =>
         i.id !== sellableItemId &&
-        (i.itemType === "RAW_MATERIAL" || i.itemType === "CONSUMABLE" || subRecipeItemIds.has(i.id)) &&
-        (!q || i.nameEn.toLowerCase().includes(q)),
+        (i.itemType === "RAW_MATERIAL" || i.itemType === "CONSUMABLE" || subRecipeItemIds.has(i.id)),
     );
     return dedupeItemsByNormalizedName(eligible).sort((a, b) => {
       // Put RAW_MATERIAL first so chefs see ingredients at top!
@@ -201,7 +205,13 @@ export function RecipeManager() {
       if (aRaw !== bRaw) return aRaw - bRaw;
       return a.nameEn.localeCompare(b.nameEn);
     });
-  }, [items, rawSearch, sellableItemId, subRecipeItemIds, dedupeItemsByNormalizedName]);
+  }, [items, sellableItemId, subRecipeItemIds, dedupeItemsByNormalizedName]);
+
+  const filteredRawMaterials = useMemo(() => {
+    const q = rawSearch.trim().toLowerCase();
+    if (!q) return allRawMaterials;
+    return allRawMaterials.filter((i) => i.nameEn.toLowerCase().includes(q));
+  }, [allRawMaterials, rawSearch]);
 
   const filteredRecipes = useMemo(() => {
     const q = recipeSearch.trim().toLowerCase();
@@ -394,7 +404,42 @@ export function RecipeManager() {
               Track A: Link TM Bill dishes to raw materials (e.g., Chicken Fried Rice = 50g Chicken + 1 Egg + 50g Basmati Rice).
             </p>
           </div>
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+            <div style={{ display: "inline-flex", border: "1px solid #cbd5e1", borderRadius: "8px", overflow: "hidden", background: "#f1f5f9" }}>
+              <button
+                type="button"
+                onClick={() => setBuilderMode("SINGLE")}
+                style={{
+                  border: "none",
+                  padding: "0.35rem 0.75rem",
+                  fontSize: "0.8rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  background: builderMode === "SINGLE" ? "#0f172a" : "transparent",
+                  color: builderMode === "SINGLE" ? "#ffffff" : "#334155",
+                }}
+              >
+                Single Dish
+              </button>
+              <button
+                type="button"
+                onClick={() => setBuilderMode("BULK")}
+                style={{
+                  border: "none",
+                  padding: "0.35rem 0.75rem",
+                  fontSize: "0.8rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.3rem",
+                  background: builderMode === "BULK" ? "#2563eb" : "transparent",
+                  color: builderMode === "BULK" ? "#ffffff" : "#334155",
+                }}
+              >
+                <Layers size={14} /> Bulk Configurator
+              </button>
+            </div>
             <Link href={`/inventory/mapping${qs}`} className="kalki-button kalki-button--secondary" style={{ textDecoration: "none", fontSize: "0.8rem" }}>
               TM Bill Mapping
             </Link>
@@ -423,6 +468,27 @@ export function RecipeManager() {
           </div>
         )}
 
+        {builderMode === "BULK" ? (
+          <BulkRecipeConfigurator
+            organizationId={selected.organizationId}
+            locationId={selected.locationId}
+            sellableItems={sellableItems}
+            rawMaterials={allRawMaterials}
+            configuredItemIds={configuredItemIds}
+            itemMap={itemMap}
+            presetLines={bulkPresetLines}
+            presetSearch={bulkPresetSearch}
+            onClearPreset={() => {
+              setBulkPresetLines(null);
+              setBulkPresetSearch("");
+            }}
+            onSaved={async (msg) => {
+              setSuccessMsg(msg);
+              setError(null);
+              await refreshAll();
+            }}
+          />
+        ) : (
         <form onSubmit={(e) => void handleSave(e)} style={{ display: "flex", flexDirection: "column", gap: "0.85rem", marginTop: "1rem" }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.75rem" }}>
             <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem", fontSize: "0.8rem", fontWeight: 600 }}>
@@ -653,6 +719,7 @@ export function RecipeManager() {
             </div>
           </div>
         </form>
+        )}
       </div>
 
       {/* Active Recipes List */}
@@ -750,8 +817,34 @@ export function RecipeManager() {
                         {missingVendor ? <><AlertTriangle size={12} /> Link ingredient vendor</> : <><CheckCircle2 size={12} /> Ready to auto-deduct</>}
                       </span>
                       <div style={{ display: "inline-flex", gap: "0.35rem" }}>
+                        <button
+                          type="button"
+                          className="kalki-button kalki-button--secondary"
+                          style={{ padding: "0.25rem 0.55rem", fontSize: "0.74rem", display: "inline-flex", alignItems: "center", gap: "0.25rem" }}
+                          onClick={() => {
+                            setBulkPresetLines(
+                              r.lines.map((l) => ({
+                                ingredientItemId: l.ingredientItemId,
+                                ingredientName: l.ingredientName,
+                                storingUnit: l.storingUnit,
+                                quantity: l.quantity,
+                                unit: l.unit,
+                                wastagePercent: l.wastagePercent,
+                                isTrackable: l.isTrackable,
+                                isInventoryTracked: l.isInventoryTracked,
+                              })),
+                            );
+                            const firstKeyword = r.sellableItemName.trim().split(/\s+/)[0] || "";
+                            setBulkPresetSearch(firstKeyword.length >= 3 ? firstKeyword : "");
+                            setBuilderMode("BULK");
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                          }}
+                          title="Apply these ingredients to multiple similar dishes"
+                        >
+                          <Layers size={12} /> Bulk
+                        </button>
                         <button type="button" className="kalki-button kalki-button--secondary" style={{ padding: "0.25rem 0.55rem", fontSize: "0.74rem" }} onClick={() => loadRecipeIntoBuilder(r, true)} title="Clone"><Copy size={12} /></button>
-                        <button type="button" className="kalki-button kalki-button--secondary" style={{ padding: "0.25rem 0.55rem", fontSize: "0.74rem" }} onClick={() => loadRecipeIntoBuilder(r, false)}>Edit</button>
+                        <button type="button" className="kalki-button kalki-button--secondary" style={{ padding: "0.25rem 0.55rem", fontSize: "0.74rem" }} onClick={() => { setBuilderMode("SINGLE"); loadRecipeIntoBuilder(r, false); }}>Edit</button>
                         <button type="button" className="kalki-button kalki-button--danger" style={{ padding: "0.25rem 0.55rem", fontSize: "0.74rem" }} onClick={() => void handleDeactivate(r.id)}><Trash2 size={12} /></button>
                       </div>
                     </div>

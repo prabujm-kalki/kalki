@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { itemRecipeLines, itemRecipes, items, posItemMappings, vendorItems } from "@/db/schema";
+import { itemRecipeLines, itemRecipes, items, vendorItems } from "@/db/schema";
 import { requireAuthenticatedUser, authorizeInventoryOperation } from "@/lib/authorization";
 import { inventoryPermissions } from "@/lib/authorization-policy";
-import { isValidUuid, normalizeDishTitle } from "@/domains/inventory/ledger-core";
+import { isValidUuid } from "@/domains/inventory/ledger-core";
+import { autoMapPosItemsForRecipe, hasCircularRecipeReference } from "@/domains/inventory/recipe-bulk-db";
 import { convertQuantity } from "@/domains/inventory/uom";
 
 const upsertRecipeSchema = z.object({
@@ -30,38 +31,6 @@ const upsertRecipeSchema = z.object({
     )
     .min(1),
 });
-
-async function hasCircularReference(
-  organizationId: string,
-  sellableItemId: string,
-  ingredientIds: string[],
-): Promise<boolean> {
-  const visited = new Set<string>([sellableItemId]);
-  const queue = [...ingredientIds];
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    if (visited.has(current)) return true;
-    visited.add(current);
-    const childRecipes = await db
-      .select({ id: itemRecipes.id })
-      .from(itemRecipes)
-      .where(
-        and(
-          eq(itemRecipes.organizationId, organizationId),
-          eq(itemRecipes.sellableItemId, current),
-          eq(itemRecipes.isActive, true),
-        ),
-      );
-    for (const cr of childRecipes) {
-      const lines = await db
-        .select({ ingredientItemId: itemRecipeLines.ingredientItemId })
-        .from(itemRecipeLines)
-        .where(eq(itemRecipeLines.recipeId, cr.id));
-      for (const l of lines) queue.push(l.ingredientItemId);
-    }
-  }
-  return false;
-}
 
 export async function GET(req: NextRequest) {
   const actor = await requireAuthenticatedUser(req);
@@ -243,7 +212,7 @@ export async function POST(req: NextRequest) {
   if (!allowed) return NextResponse.json({ error: "Access denied" }, { status: 403 });
 
   // Prevent circular sub-recipe dependencies
-  const circular = await hasCircularReference(
+  const circular = await hasCircularRecipeReference(
     organizationId,
     sellableItemId,
     lines.map((l) => l.ingredientItemId),
@@ -317,43 +286,9 @@ export async function POST(req: NextRequest) {
       })),
     );
 
-    let autoMappedCount = 0;
-    if (!isSubRecipe) {
-      const [sellable] = await tx
-        .select({ nameEn: items.nameEn })
-        .from(items)
-        .where(eq(items.id, sellableItemId))
-        .limit(1);
-
-      const normTitle = sellable?.nameEn ? normalizeDishTitle(sellable.nameEn) : "";
-      const matchTarget = normTitle
-        ? sql`(${posItemMappings.internalItemId} = ${sellableItemId} OR ${posItemMappings.normalizedTitle} = ${normTitle})`
-        : eq(posItemMappings.internalItemId, sellableItemId);
-
-      const locScope = targetLocationId
-        ? sql`(${posItemMappings.locationId} IS NULL OR ${posItemMappings.locationId} = ${targetLocationId})`
-        : sql`TRUE`;
-
-      const updatedMappings = await tx
-        .update(posItemMappings)
-        .set({
-          stockMode: "RECIPE",
-          internalItemId: sellableItemId,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(posItemMappings.organizationId, organizationId),
-            eq(posItemMappings.isActive, true),
-            locScope,
-            matchTarget,
-            sql`(${posItemMappings.stockMode} = 'UNMAPPED' OR (${posItemMappings.stockMode} = 'RECIPE' AND ${posItemMappings.internalItemId} IS NULL))`,
-          ),
-        )
-        .returning({ id: posItemMappings.id });
-
-      autoMappedCount = updatedMappings.length;
-    }
+    const autoMappedCount = !isSubRecipe
+      ? await autoMapPosItemsForRecipe(tx, organizationId, sellableItemId, targetLocationId)
+      : 0;
 
     return { created, autoMappedCount };
   });

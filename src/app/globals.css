@@ -1009,8 +1009,8 @@ input {
 }
 
 .kalki-events-page {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
+  min-height: 100%;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -1056,7 +1056,7 @@ input {
   min-height: 0;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  grid-template-rows: auto repeat(var(--calendar-weeks, 5), minmax(0, 1fr));
+  grid-template-rows: auto repeat(var(--calendar-weeks, 5), minmax(92px, 1fr));
   gap: 1px;
   background-color: #e4e4e7;
   border: 1px solid #e4e4e7;

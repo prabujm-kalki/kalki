@@ -25,10 +25,16 @@ export default function POReceivePage() {
   const organizationId = searchParams?.get("organizationId") || "";
   const locationId = searchParams?.get("locationId") || "";
   const fromDashboard = searchParams?.get("from") === "dashboard";
+  const rawReturnTo = searchParams?.get("returnTo") || "";
+  const safeReturnTo =
+    rawReturnTo.startsWith("/") && !rawReturnTo.startsWith("//") ? rawReturnTo : "";
 
   const tenantQuery = organizationId
     ? `?organizationId=${organizationId}${locationId && locationId !== "ALL" ? `&locationId=${locationId}` : ""}`
     : "";
+
+  const defaultReportsUrl = `/purchasing/reports?type=pending_receipts${organizationId ? `&organizationId=${organizationId}` : ""}${locationId ? `&locationId=${locationId}` : ""}`;
+  const backTarget = fromDashboard ? `/${tenantQuery}` : safeReturnTo || defaultReportsUrl;
 
   const [po, setPo] = useState<any>(null);
   const [vendorName, setVendorName] = useState("");
@@ -137,12 +143,8 @@ export default function POReceivePage() {
       }
 
       alert("Goods received successfully.");
-      if (fromDashboard) {
-        router.push(`/${tenantQuery}`);
-        router.refresh();
-      } else {
-        router.push(`/purchasing/reports?type=goods_received${organizationId ? `&organizationId=${organizationId}` : ""}${locationId ? `&locationId=${locationId}` : ""}`);
-      }
+      router.push(backTarget);
+      router.refresh();
     } catch (err: any) {
       setError(err.message || "An error occurred while confirming receipt");
     } finally {
@@ -168,12 +170,8 @@ export default function POReceivePage() {
         throw new Error(d.error || "Failed to cancel Purchase Order");
       }
       alert("Purchase Order cancelled.");
-      if (fromDashboard) {
-        router.push(`/${tenantQuery}`);
-        router.refresh();
-      } else {
-        router.push(`/purchasing/reports?type=pending_receipts${organizationId ? `&organizationId=${organizationId}` : ""}${locationId ? `&locationId=${locationId}` : ""}`);
-      }
+      router.push(backTarget);
+      router.refresh();
     } catch (err: any) {
       setError(err.message || "An error occurred while cancelling the Purchase Order");
     } finally {
@@ -246,7 +244,7 @@ export default function POReceivePage() {
         {/* Back Link */}
         <div style={{ marginBottom: "16px" }}>
           <Link
-            href={fromDashboard ? `/${tenantQuery}` : `/purchasing/reports?type=pending_receipts${organizationId ? `&organizationId=${organizationId}` : ""}${locationId ? `&locationId=${locationId}` : ""}`}
+            href={backTarget}
             style={{
               display: "inline-flex",
               alignItems: "center",

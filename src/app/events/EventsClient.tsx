@@ -183,6 +183,7 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
   // View state
   const [activeTab, setActiveTab] = useState<"calendar" | "marketing">("calendar");
   const [selectedMobileDay, setSelectedMobileDay] = useState<number>(() => new Date().getDate());
+  const [selectedDayModal, setSelectedDayModal] = useState<number | null>(null);
   const [selectedEventDetail, setSelectedEventDetail] = useState<EventItemData | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<EventItemData | null>(null);
@@ -194,6 +195,10 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
   // ESCAPE KEY SHORTCUT (Requirement 2): Close all modals and drawers on ESC
   useEscapeKey(() => setModalOpen(false), modalOpen);
   useEscapeKey(() => setSelectedEventDetail(null), !!selectedEventDetail && !modalOpen);
+  useEscapeKey(
+    () => setSelectedDayModal(null),
+    selectedDayModal !== null && !selectedEventDetail && !modalOpen
+  );
   useEscapeKey(() => setMarketingModalOpen(false), marketingModalOpen);
 
   // Dynamic Time Slots & Function Types from configured halls or sensible defaults
@@ -945,7 +950,8 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                       setSelectedMobileDay(dayNum);
                       return;
                     }
-                    if (dayEvents.length > 0) setSelectedEventDetail(dayEvents[0]);
+                    if (dayEvents.length > 1) setSelectedDayModal(dayNum);
+                    else if (dayEvents.length === 1) setSelectedEventDetail(dayEvents[0]);
                     else openNewEventModal(dayDateStr);
                   }}
                   style={{
@@ -977,18 +983,27 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                       >
                         {dayNum}
                         {dayEvents.length > 0 && (
-                          <span
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedDayModal(dayNum);
+                            }}
+                            title={`View all ${dayEvents.length} event${dayEvents.length > 1 ? "s" : ""} on this day`}
                             style={{
                               fontSize: "0.65rem",
                               fontWeight: 600,
-                              backgroundColor: "#f4f4f5",
-                              color: "#71717a",
-                              padding: "0 0.3rem",
+                              backgroundColor: dayEvents.length > 1 ? "#fef3c7" : "#f4f4f5",
+                              color: dayEvents.length > 1 ? "#92400e" : "#71717a",
+                              padding: "0 0.32rem",
                               borderRadius: "10px",
+                              border: dayEvents.length > 1 ? "1px solid #fcd34d" : "none",
+                              cursor: "pointer",
+                              lineHeight: 1.4,
                             }}
                           >
                             {dayEvents.length}
-                          </span>
+                          </button>
                         )}
                         {isAmavasya && (
                           <span
@@ -1109,6 +1124,7 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                         return (
                           <div
                             key={ev.id}
+                            title={`${ev.title} • ${ev.timeSlot}${ev.hallName ? ` • ${ev.hallName}` : ""}`}
                             onClick={(e) => {
                               e.stopPropagation();
                               setSelectedEventDetail(ev);
@@ -1132,9 +1148,25 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
                         );
                       })}
                       {dayEvents.length > 2 && (
-                        <span style={{ fontSize: "0.65rem", color: "#71717a", fontStyle: "italic" }}>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedDayModal(dayNum);
+                          }}
+                          style={{
+                            background: "none",
+                            border: "none",
+                            padding: 0,
+                            textAlign: "left",
+                            fontSize: "0.65rem",
+                            fontWeight: 600,
+                            color: "#b45309",
+                            cursor: "pointer",
+                          }}
+                        >
                           +{dayEvents.length - 2} more
-                        </span>
+                        </button>
                       )}
                     </div>
                   </div>
@@ -1532,6 +1564,194 @@ export default function EventsClient({ initialEvents, halls, combos, initialTime
         </div>
         </div>
       )}
+
+      {/* MODAL: DAY EVENTS LIST (VIEW ALL EVENTS ON A DATE) */}
+      {selectedDayModal !== null && (() => {
+        const modalDateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(selectedDayModal).padStart(2, "0")}`;
+        const modalDayEvents = eventsByDay.get(selectedDayModal) || [];
+        const modalTamilDay = tamilDaysMap.get(modalDateStr);
+        const modalDateLabel = new Date(year, month, selectedDayModal).toLocaleDateString("en-IN", {
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        });
+
+        return (
+          <div
+            onClick={() => setSelectedDayModal(null)}
+            style={{
+              position: "fixed",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: "rgba(0,0,0,0.45)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 9998,
+              padding: "1rem",
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                backgroundColor: "#ffffff",
+                borderRadius: "12px",
+                width: "100%",
+                maxWidth: "520px",
+                maxHeight: "85vh",
+                display: "flex",
+                flexDirection: "column",
+                padding: "1.4rem",
+                boxShadow: "0 20px 25px -5px rgba(0,0,0,0.12)",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  gap: "0.75rem",
+                  marginBottom: "1rem",
+                }}
+              >
+                <div>
+                  <h2 style={{ fontSize: "1.2rem", fontWeight: 700, color: "#18181b", margin: 0 }}>
+                    {modalDateLabel}
+                  </h2>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.3rem", flexWrap: "wrap" }}>
+                    <span style={{ fontSize: "0.78rem", color: "#71717a", fontWeight: 500 }}>
+                      {modalDayEvents.length} {modalDayEvents.length === 1 ? "event" : "events"} scheduled
+                    </span>
+                    {modalTamilDay && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTamilDay(modalTamilDay)}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          fontSize: "0.72rem",
+                          fontWeight: 600,
+                          padding: "2px 6px",
+                          borderRadius: "4px",
+                          border: "none",
+                          cursor: "pointer",
+                          backgroundColor: "#fef3c7",
+                          color: "#92400e",
+                        }}
+                      >
+                        {modalTamilDay.isMuhurtham && <MangalyamIcon size={11} />}
+                        {TAMIL_MONTH_TA[modalTamilDay.tamilMonth] || modalTamilDay.tamilMonth} {modalTamilDay.tamilDay}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDayModal(null)}
+                  style={{ background: "none", border: "none", fontSize: "1.2rem", cursor: "pointer", color: "#52525b" }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem", overflowY: "auto", paddingRight: "2px" }}>
+                {modalDayEvents.length === 0 ? (
+                  <div style={{ fontSize: "0.85rem", color: "#71717a", padding: "0.75rem 0" }}>
+                    No active events on this date.
+                  </div>
+                ) : (
+                  modalDayEvents.map((ev) => {
+                    const colorConfig = STATUS_COLORS[ev.status] || STATUS_COLORS.ENQUIRY;
+                    return (
+                      <div
+                        key={ev.id}
+                        onClick={() => setSelectedEventDetail(ev)}
+                        style={{
+                          padding: "0.75rem 0.9rem",
+                          borderRadius: "8px",
+                          backgroundColor: colorConfig.bg,
+                          border: `1px solid ${colorConfig.border}`,
+                          color: colorConfig.text,
+                          cursor: "pointer",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "0.75rem",
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div
+                            style={{
+                              fontWeight: 700,
+                              fontSize: "0.92rem",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {ev.title}
+                          </div>
+                          <div style={{ fontSize: "0.76rem", opacity: 0.9, marginTop: "0.15rem" }}>
+                            {ev.timeSlot} • {ev.hallName || "External / No Hall"} • {ev.actualPax ?? ev.expectedPax} Pax
+                          </div>
+                          {ev.contactName && (
+                            <div style={{ fontSize: "0.72rem", opacity: 0.8, marginTop: "0.1rem" }}>
+                              {ev.contactName}{ev.contactPhone ? ` (${ev.contactPhone})` : ""}
+                            </div>
+                          )}
+                        </div>
+                        <span
+                          style={{
+                            fontSize: "0.68rem",
+                            fontWeight: 700,
+                            padding: "0.18rem 0.5rem",
+                            borderRadius: "999px",
+                            border: `1px solid ${colorConfig.border}`,
+                            backgroundColor: "#ffffff",
+                            flexShrink: 0,
+                          }}
+                        >
+                          {colorConfig.label}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "1rem", paddingTop: "0.85rem", borderTop: "1px solid #f4f4f5" }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedDayModal(null);
+                    openNewEventModal(modalDateStr);
+                  }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.35rem",
+                    padding: "0.48rem 0.9rem",
+                    backgroundColor: "#18181b",
+                    color: "#ffffff",
+                    border: "none",
+                    borderRadius: "6px",
+                    fontSize: "0.82rem",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Plus size={15} />
+                  Book Event on This Date
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* MODAL: EVENT DETAILS & KUAB / INVOICE CONTROLS */}
       {selectedEventDetail && (

@@ -63,6 +63,17 @@ export default async function PurchaseReportsPage({
       ? `&organizationId=${organizationId}`
       : "";
 
+  const currentReportsParams = new URLSearchParams();
+  currentReportsParams.set("type", filterType);
+  if (statusFilter) currentReportsParams.set("status", statusFilter);
+  if (vendorFilter) currentReportsParams.set("vendor", vendorFilter);
+  if (categoryFilter) currentReportsParams.set("category", categoryFilter);
+  if (dateFrom) currentReportsParams.set("from", dateFrom);
+  if (dateTo) currentReportsParams.set("to", dateTo);
+  if (organizationId) currentReportsParams.set("organizationId", organizationId);
+  if (locationId) currentReportsParams.set("locationId", locationId);
+  const currentReportsUrl = `/purchasing/reports?${currentReportsParams.toString()}`;
+
   // Fetch all vendors for the dropdown
   const allVendors = organizationId
     ? await db.select({ id: vendors.id, name: vendors.name }).from(vendors).where(eq(vendors.organizationId, organizationId)).orderBy(vendors.name)
@@ -1256,7 +1267,7 @@ export default async function PurchaseReportsPage({
                               )}
                               {(po.status === "approved" || po.status === "sent_to_vendor" || po.status === "pending_receipt" || po.status === "in_transit" || po.status === "ordered") && (
                                 <Link
-                                  href={`/purchasing/receive/${po.id}${tenantParams ? `?${tenantParams.slice(1)}` : ""}`}
+                                  href={`/purchasing/receive/${po.id}?returnTo=${encodeURIComponent(currentReportsUrl)}${tenantParams}`}
                                   style={{
                                     display: "inline-flex",
                                     alignItems: "center",
