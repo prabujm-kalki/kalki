@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { CheckSquare, Layers, RotateCcw, SlidersHorizontal, Sparkles, Square } from "lucide-react";
 import { StatusMessage } from "@/components/StatusMessage";
 import { apiSend } from "@/lib/api";
-import { getCompatibleUnits } from "@/domains/inventory/uom";
+import { getCompatibleUnits, resolveCompatibleUnit } from "@/domains/inventory/uom";
 import {
   DEFAULT_PORTION_RULES,
   detectPortionMultiplier,
@@ -627,15 +627,20 @@ export function BulkRecipeConfigurator({
                           />
                         </td>
                         <td style={{ width: "86px" }}>
-                          <select
-                            className="kalki-select"
-                            value={line.unit}
-                            onChange={(e) => updateLine(idx, { unit: e.target.value })}
-                            style={{ padding: "0.3rem 0.35rem" }}
-                          >
-                            {!units.includes(line.unit) && <option value={line.unit}>{line.unit}</option>}
-                            {units.map((u) => <option key={u} value={u}>{u}</option>)}
-                          </select>
+                          {(() => {
+                            const resolved = resolveCompatibleUnit(units, line.unit);
+                            return (
+                              <select
+                                className="kalki-select"
+                                value={resolved.value}
+                                onChange={(e) => updateLine(idx, { unit: e.target.value })}
+                                style={{ padding: "0.3rem 0.35rem" }}
+                              >
+                                {resolved.isExtra && <option value={line.unit}>{line.unit}</option>}
+                                {units.map((u) => <option key={u} value={u}>{u}</option>)}
+                              </select>
+                            );
+                          })()}
                         </td>
                         <td style={{ width: "68px" }}>
                           <input
@@ -708,8 +713,8 @@ export function BulkRecipeConfigurator({
             <div style={{ fontWeight: 700, marginBottom: "0.3rem" }}>
               Preview ({selectedDishes.length} dishes: {selectedDishes.length - existingSelectedCount} new, {existingSelectedCount} existing):
             </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", maxHeight: "90px", overflowY: "auto" }}>
-              {selectedDishes.slice(0, 20).map((d) => {
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", maxHeight: "160px", overflowY: "auto" }}>
+              {selectedDishes.map((d) => {
                 const mult = getItemMultiplier(d);
                 const firstLine = lines[0];
                 const scaled = scaleRecipeQuantity(Number(firstLine.quantity) || 0, mult);
@@ -720,9 +725,6 @@ export function BulkRecipeConfigurator({
                   </span>
                 );
               })}
-              {selectedDishes.length > 20 && (
-                <span style={{ color: "#475569", alignSelf: "center" }}>+{selectedDishes.length - 20} more…</span>
-              )}
             </div>
           </div>
         )}

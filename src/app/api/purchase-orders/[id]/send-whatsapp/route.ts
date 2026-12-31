@@ -14,6 +14,7 @@ import { auth } from "@/lib/auth";
 import { and, desc, eq, ilike, or } from "drizzle-orm";
 import {
   isWhatsApp24hWindowOpen,
+  sendWhatsAppInteractiveButtons,
   sendWhatsAppTemplate,
   sendWhatsAppTextMessage,
 } from "@/lib/whatsapp";
@@ -272,12 +273,41 @@ export async function POST(
     ]);
 
     let sendRes: { success: boolean; messageId?: string; error?: string };
-    let dispatchedMode: "template" | "text" = "text";
+    let dispatchedMode: "interactive" | "template" | "text" = "text";
 
-    // When the 24h customer service window is open, send the exact multi-line free-form message.
+    // When the 24h customer service window is open, send interactive confirmation buttons
+    // so the vendor can confirm or flag changes in one tap directly on WhatsApp.
     if (is24hWindowOpen) {
-      sendRes = await sendWhatsAppTextMessage(phoneDigits, finalText, po.organizationId);
-      dispatchedMode = "text";
+      const ackButtons = [
+        { id: `po_confirm:${po.id}`, title: "Confirm Order" },
+        { id: `po_issue:${po.id}`, title: "Need Changes" },
+      ];
+
+      if (finalText.length <= 1024) {
+        sendRes = await sendWhatsAppInteractiveButtons({
+          mobileNumber: phoneDigits,
+          bodyText: finalText,
+          buttons: ackButtons,
+          footerText: "Tap Confirm Order to acknowledge",
+          organizationId: po.organizationId,
+        });
+        dispatchedMode = "interactive";
+      } else {
+        sendRes = await sendWhatsAppTextMessage(phoneDigits, finalText, po.organizationId);
+        dispatchedMode = "text";
+        if (sendRes.success) {
+          const confirmPromptRes = await sendWhatsAppInteractiveButtons({
+            mobileNumber: phoneDigits,
+            bodyText: `Please acknowledge Purchase Order #${poNumber}:`,
+            buttons: ackButtons,
+            organizationId: po.organizationId,
+          });
+          if (confirmPromptRes.success && confirmPromptRes.messageId) {
+            sendRes = confirmPromptRes;
+            dispatchedMode = "interactive";
+          }
+        }
+      }
     } else if (poTemplate) {
       const itemsSummaryResult = formatPoItemsSummary(lines, {
         language: vendorLanguage,
@@ -353,9 +383,21 @@ export async function POST(
     }
 
     if (sendRes.success) {
+      const now = new Date();
       await db
         .update(purchaseOrders)
-        .set({ status: "pending_receipt", updatedAt: new Date() })
+        .set({
+          status: "pending_receipt",
+          whatsappMessageId: sendRes.messageId || null,
+          whatsappDeliveryStatus: "SENT",
+          whatsappSentAt: now,
+          whatsappReadAt: null,
+          vendorAckStatus: "PENDING",
+          vendorAckAt: null,
+          vendorAckNote: null,
+          vendorAckSource: null,
+          updatedAt: now,
+        })
         .where(eq(purchaseOrders.id, id));
 
       try {

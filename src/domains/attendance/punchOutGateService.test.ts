@@ -31,18 +31,17 @@ describe("evaluatePunchInGate", () => {
     expect(res.reason).toContain("punch-out is missing");
   });
 
-  it("blocks punch-in when yesterday break-out is missing without regularization", () => {
+  it("allows punch-in when yesterday break-out is missing (only punch-in/punch-out are mandatory)", () => {
     const res = evaluatePunchInGate({
       hasYesterdayPunchIn: true,
       hasYesterdayPunchOut: true,
       hasUnclosedYesterdayBreak: true,
       hasRegularizationRequest: false,
     });
-    expect(res.allowed).toBe(false);
-    expect(res.reason).toContain("break-out is missing");
+    expect(res.allowed).toBe(true);
   });
 
-  it("blocks punch-in with combined message when both punch-out and break-out are missing", () => {
+  it("blocks punch-in only for missing punch-out when both punch-out and break-out are missing", () => {
     const res = evaluatePunchInGate({
       hasYesterdayPunchIn: true,
       hasYesterdayPunchOut: false,
@@ -50,7 +49,7 @@ describe("evaluatePunchInGate", () => {
       hasRegularizationRequest: false,
     });
     expect(res.allowed).toBe(false);
-    expect(res.reason).toContain("punch-out and break-out are missing");
+    expect(res.reason).toContain("punch-out is missing");
   });
 
   it("allows punch-in when regularization request is submitted", () => {

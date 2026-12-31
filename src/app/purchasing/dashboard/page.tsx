@@ -28,6 +28,7 @@ import {
 import { QuickPurchaseModal } from "@/components/purchasing/QuickPurchaseModal";
 import { POTimelineModal } from "@/components/purchasing/POTimelineModal";
 import { TaskTimelineModal } from "@/components/purchasing/TaskTimelineModal";
+import { VendorAckBadge } from "@/components/purchasing/VendorAckBadge";
 import { useSessionView } from "@/components/AppShell";
 import { ActionRequiredBanner } from "@/components/ui/ActionRequiredBanner";
 import { ShiftEndAuditQueue } from "@/components/purchasing/ShiftEndAuditQueue";
@@ -595,6 +596,34 @@ export default function PurchaseDashboardPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Silently poll every 20s while tab is visible so vendor WhatsApp read/confirm updates appear live
+  useEffect(() => {
+    if (!selected?.organizationId) return;
+    const interval = setInterval(async () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      try {
+        const bounds = getDateBounds(rangePreset, customFrom, customTo);
+        const catBounds = getDateBounds(categoryPeriod);
+        const res = await fetchPurchaseDashboardData({
+          startDate: bounds.startDate,
+          endDate: bounds.endDate,
+          categoryStartDate: catBounds.startDate,
+          categoryEndDate: catBounds.endDate,
+          trendRange,
+          organizationId: selected?.organizationId,
+          locationId: selected?.locationId,
+        });
+        if (res.success && res.data) {
+          setPurchases(res.data.recentPurchases);
+          setPendingDeliveries(res.data.pendingDeliveries);
+        }
+      } catch {
+        // Silent background poll
+      }
+    }, 20000);
+    return () => clearInterval(interval);
+  }, [getDateBounds, rangePreset, customFrom, customTo, categoryPeriod, trendRange, selected?.organizationId, selected?.locationId]);
 
   const handleSkipRoutineTask = async (taskId: string, vendorName: string) => {
     if (!window.confirm(`Skip routine task for ${vendorName}? This will remove it from the active queue without creating a PO.`)) {
@@ -1823,6 +1852,52 @@ export default function PurchaseDashboardPage() {
               </Link>
             </div>
 
+            {(() => {
+              const confirmedPos = purchases.filter((p) => !p.isRoutineTask && p.vendorAckStatus === "CONFIRMED");
+              const changesPos = purchases.filter((p) => !p.isRoutineTask && p.vendorAckStatus === "CHANGES_REQUESTED");
+              const seenPendingPos = purchases.filter(
+                (p) =>
+                  !p.isRoutineTask &&
+                  p.rawStatus === "pending_receipt" &&
+                  p.vendorAckStatus !== "CONFIRMED" &&
+                  p.vendorAckStatus !== "CHANGES_REQUESTED" &&
+                  (p.whatsappDeliveryStatus === "READ" || Boolean(p.whatsappReadAt))
+              );
+              if (confirmedPos.length === 0 && changesPos.length === 0 && seenPendingPos.length === 0) return null;
+              return (
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    gap: "10px",
+                    padding: "8px 12px",
+                    marginBottom: "12px",
+                    borderRadius: "8px",
+                    backgroundColor: changesPos.length > 0 ? "#fffbeb" : "#f0fdf4",
+                    border: changesPos.length > 0 ? "1px solid #fcd34d" : "1px solid #bbf7d0",
+                    fontSize: "12px",
+                  }}
+                >
+                  {confirmedPos.length > 0 && (
+                    <span style={{ color: "#166534", fontWeight: 600 }}>
+                      ✓ {confirmedPos.length} Vendor Confirmed ({confirmedPos.slice(0, 3).map((p) => p.poNumber).join(", ")}{confirmedPos.length > 3 ? ` +${confirmedPos.length - 3}` : ""})
+                    </span>
+                  )}
+                  {seenPendingPos.length > 0 && (
+                    <span style={{ color: "#0369a1", fontWeight: 600 }}>
+                      ✓✓ {seenPendingPos.length} Seen (Awaiting Confirm)
+                    </span>
+                  )}
+                  {changesPos.length > 0 && (
+                    <span style={{ color: "#92400e", fontWeight: 600 }}>
+                      ! {changesPos.length} Changes Requested ({changesPos.slice(0, 2).map((p) => p.poNumber).join(", ")})
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Desktop Table */}
             <div className="desktop-only-feed" style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "auto" }}>
@@ -1885,7 +1960,20 @@ export default function PurchaseDashboardPage() {
 
                         {/* Status Capsule */}
                         <td className="table-cell" style={{ whiteSpace: "nowrap" }}>
-                          {getStatusCapsule(po.status, po.escalationLevel)}
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                            {getStatusCapsule(po.status, po.escalationLevel)}
+                            {!po.isRoutineTask && (
+                              <VendorAckBadge
+                                whatsappDeliveryStatus={po.whatsappDeliveryStatus}
+                                whatsappSentAt={po.whatsappSentAt}
+                                whatsappReadAt={po.whatsappReadAt}
+                                vendorAckStatus={po.vendorAckStatus}
+                                vendorAckAt={po.vendorAckAt}
+                                vendorAckNote={po.vendorAckNote}
+                                vendorAckSource={po.vendorAckSource}
+                              />
+                            )}
+                          </div>
                         </td>
 
                         {/* Actions */}
@@ -2120,9 +2208,22 @@ export default function PurchaseDashboardPage() {
                     )}
                     <span style={{ fontSize: "12px", color: "#64748b" }}>{po.date}</span>
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                     <span style={{ fontSize: "14px", fontWeight: 600, color: "#1e293b" }}>{po.vendorName}</span>
-                    <div>{getStatusCapsule(po.status, po.escalationLevel)}</div>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                      {getStatusCapsule(po.status, po.escalationLevel)}
+                      {!po.isRoutineTask && (
+                        <VendorAckBadge
+                          whatsappDeliveryStatus={po.whatsappDeliveryStatus}
+                          whatsappSentAt={po.whatsappSentAt}
+                          whatsappReadAt={po.whatsappReadAt}
+                          vendorAckStatus={po.vendorAckStatus}
+                          vendorAckAt={po.vendorAckAt}
+                          vendorAckNote={po.vendorAckNote}
+                          vendorAckSource={po.vendorAckSource}
+                        />
+                      )}
+                    </div>
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: "8px", paddingTop: "8px", borderTop: "1px dashed #f1f5f9" }}>
                     {/* Routine Task Assess Button */}

@@ -28,6 +28,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         createdByUserId: purchaseOrders.createdByUserId,
         approvedByUserId: purchaseOrders.approvedByUserId,
         receivedByUserId: purchaseOrders.receivedByUserId,
+        whatsappDeliveryStatus: purchaseOrders.whatsappDeliveryStatus,
+        whatsappSentAt: purchaseOrders.whatsappSentAt,
+        whatsappReadAt: purchaseOrders.whatsappReadAt,
+        vendorAckStatus: purchaseOrders.vendorAckStatus,
+        vendorAckAt: purchaseOrders.vendorAckAt,
+        vendorAckNote: purchaseOrders.vendorAckNote,
+        vendorAckSource: purchaseOrders.vendorAckSource,
       })
       .from(purchaseOrders)
       .leftJoin(vendors, eq(purchaseOrders.vendorId, vendors.id))
@@ -116,6 +123,47 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         TotalAmount: po.totalAmount
       }
     });
+
+    // 1b. WhatsApp Sent / Seen / Vendor Acknowledged
+    if (po.whatsappSentAt) {
+      logs.push({
+        id: `${id}-wa-sent`,
+        action: 'PO Sent via WhatsApp',
+        createdAt: po.whatsappSentAt,
+        actorName: 'System (WhatsApp API)',
+        metadata: {
+          DeliveryStatus: po.whatsappDeliveryStatus || 'SENT',
+        },
+      });
+    }
+
+    if (po.whatsappReadAt) {
+      logs.push({
+        id: `${id}-wa-read`,
+        action: 'Seen by Vendor on WhatsApp',
+        createdAt: po.whatsappReadAt,
+        actorName: po.vendorName || 'Vendor',
+      });
+    }
+
+    if (po.vendorAckAt && po.vendorAckStatus) {
+      const ackAction =
+        po.vendorAckStatus === 'CONFIRMED'
+          ? 'Order Confirmed by Vendor'
+          : po.vendorAckStatus === 'CHANGES_REQUESTED'
+          ? 'Vendor Requested Changes'
+          : 'Vendor Replied';
+      logs.push({
+        id: `${id}-vendor-ack`,
+        action: ackAction,
+        createdAt: po.vendorAckAt,
+        actorName: po.vendorName || 'Vendor',
+        metadata: {
+          Source: (po.vendorAckSource || 'WHATSAPP').replace(/_/g, ' '),
+          ...(po.vendorAckNote ? { Note: po.vendorAckNote } : {}),
+        },
+      });
+    }
 
     // 2. Verified by Cashier (if applicable)
     if (po.cashierBillAmount) {

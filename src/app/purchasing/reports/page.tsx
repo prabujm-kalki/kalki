@@ -25,6 +25,7 @@ import {
 import { getSessionContext } from "@/domains/session/service";
 import { RoutineAutomationsReportTable } from "@/components/purchasing/RoutineAutomationsReportTable";
 import { CategoryBenchmarkReportClient } from "@/components/purchasing/CategoryBenchmarkReportClient";
+import { VendorAckBadge } from "@/components/purchasing/VendorAckBadge";
 
 export default async function PurchaseReportsPage({
   searchParams,
@@ -468,6 +469,13 @@ export default async function PurchaseReportsPage({
         paymentMethod: purchaseOrders.paymentMethod,
         publicToken: purchaseOrders.publicToken,
         createdAt: purchaseOrders.createdAt,
+        whatsappDeliveryStatus: purchaseOrders.whatsappDeliveryStatus,
+        whatsappSentAt: purchaseOrders.whatsappSentAt,
+        whatsappReadAt: purchaseOrders.whatsappReadAt,
+        vendorAckStatus: purchaseOrders.vendorAckStatus,
+        vendorAckAt: purchaseOrders.vendorAckAt,
+        vendorAckNote: purchaseOrders.vendorAckNote,
+        vendorAckSource: purchaseOrders.vendorAckSource,
       })
       .from(purchaseOrders)
       .leftJoin(vendors, eq(purchaseOrders.vendorId, vendors.id))
@@ -1232,7 +1240,18 @@ export default async function PurchaseReportsPage({
                             {po.vendorName || "Direct Vendor"}
                           </td>
                           <td style={{ padding: "12px 16px" }}>
-                            {getStatusCapsule(po.status)}
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                              {getStatusCapsule(po.status)}
+                              <VendorAckBadge
+                                whatsappDeliveryStatus={po.whatsappDeliveryStatus}
+                                whatsappSentAt={po.whatsappSentAt}
+                                whatsappReadAt={po.whatsappReadAt}
+                                vendorAckStatus={po.vendorAckStatus}
+                                vendorAckAt={po.vendorAckAt}
+                                vendorAckNote={po.vendorAckNote}
+                                vendorAckSource={po.vendorAckSource}
+                              />
+                            </div>
                           </td>
                           <td style={{ padding: "12px 16px", textTransform: "capitalize", color: "#64748b" }}>
                             {po.paymentMethod || "Credit"}

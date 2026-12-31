@@ -10,6 +10,42 @@ export default function PublicPurchaseOrderPage({ params }: { params: Promise<{ 
   const [lines, setLines] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [ackNote, setAckNote] = useState('');
+  const [ackSubmitting, setAckSubmitting] = useState(false);
+  const [ackFeedback, setAckFeedback] = useState<string | null>(null);
+
+  const handleAcknowledge = async (action: 'confirm' | 'changes_requested') => {
+    setAckSubmitting(true);
+    setAckFeedback(null);
+    try {
+      const res = await fetch('/api/public/po', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, action, note: ackNote }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAckFeedback(data.error || 'Could not save acknowledgment.');
+      } else {
+        setPo((prev: any) =>
+          prev
+            ? {
+                ...prev,
+                vendorAckStatus: data.vendorAckStatus,
+                vendorAckAt: data.vendorAckAt,
+                vendorAckNote: data.vendorAckNote,
+                vendorAckSource: data.vendorAckSource,
+              }
+            : prev
+        );
+        setAckNote('');
+      }
+    } catch {
+      setAckFeedback('Network error. Please try again.');
+    } finally {
+      setAckSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     fetch(`/api/public/po?token=${token}`)
@@ -48,6 +84,92 @@ export default function PublicPurchaseOrderPage({ params }: { params: Promise<{ 
         <h3 style={{ margin: '0 0 8px 0', fontSize: '16px' }}>Vendor Details:</h3>
         <p style={{ margin: 0, fontSize: '18px', fontWeight: 'bold' }}>{po.vendorName}</p>
       </div>
+
+      {!['cancelled', 'rejected'].includes((po.status || '').toLowerCase()) && (
+        <div
+          className="no-print"
+          style={{
+            marginBottom: '2rem',
+            padding: '1rem 1.25rem',
+            borderRadius: '8px',
+            border: po.vendorAckStatus === 'CONFIRMED' ? '1px solid #86efac' : po.vendorAckStatus === 'CHANGES_REQUESTED' ? '1px solid #fcd34d' : '1px solid #cbd5e1',
+            backgroundColor: po.vendorAckStatus === 'CONFIRMED' ? '#f0fdf4' : po.vendorAckStatus === 'CHANGES_REQUESTED' ? '#fffbeb' : '#f8fafc',
+          }}
+        >
+          {po.vendorAckStatus === 'CONFIRMED' ? (
+            <div>
+              <div style={{ fontWeight: 'bold', color: '#166534', fontSize: '15px' }}>
+                Order Confirmed
+              </div>
+              <div style={{ fontSize: '13px', color: '#15803d', marginTop: '4px' }}>
+                Confirmed {po.vendorAckAt ? `on ${new Date(po.vendorAckAt).toLocaleString()}` : ''}
+                {po.vendorAckNote ? ` — "${po.vendorAckNote}"` : ''}
+              </div>
+            </div>
+          ) : (
+            <div>
+              <div style={{ fontWeight: 'bold', color: '#0f172a', fontSize: '15px', marginBottom: '6px' }}>
+                {po.vendorAckStatus === 'CHANGES_REQUESTED' ? 'Changes Requested (Update or Confirm Below)' : 'Vendor Order Acknowledgment'}
+              </div>
+              <p style={{ margin: '0 0 12px 0', fontSize: '13px', color: '#475569' }}>
+                Please confirm receipt of this Purchase Order so the buyer knows it is scheduled for supply.
+              </p>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                <input
+                  type="text"
+                  value={ackNote}
+                  onChange={(e) => setAckNote(e.target.value)}
+                  placeholder="Optional note / delivery time (e.g. Tomorrow 7 AM)"
+                  style={{
+                    flex: '1 1 240px',
+                    padding: '8px 10px',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '13px',
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={ackSubmitting}
+                  onClick={() => handleAcknowledge('confirm')}
+                  style={{
+                    padding: '9px 18px',
+                    backgroundColor: '#16a34a',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '6px',
+                    cursor: ackSubmitting ? 'not-allowed' : 'pointer',
+                    fontWeight: 'bold',
+                    fontSize: '14px',
+                  }}
+                >
+                  {ackSubmitting ? 'Saving...' : 'Confirm Order'}
+                </button>
+                <button
+                  type="button"
+                  disabled={ackSubmitting}
+                  onClick={() => handleAcknowledge('changes_requested')}
+                  style={{
+                    padding: '9px 14px',
+                    backgroundColor: '#ffffff',
+                    color: '#b45309',
+                    border: '1px solid #f59e0b',
+                    borderRadius: '6px',
+                    cursor: ackSubmitting ? 'not-allowed' : 'pointer',
+                    fontWeight: '600',
+                    fontSize: '13px',
+                  }}
+                >
+                  Need Changes
+                </button>
+              </div>
+              {ackFeedback && (
+                <div style={{ marginTop: '8px', fontSize: '13px', color: '#dc2626' }}>{ackFeedback}</div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '2rem' }}>
         <thead>

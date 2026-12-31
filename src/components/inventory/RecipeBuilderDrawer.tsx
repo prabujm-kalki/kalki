@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { StatusMessage } from "@/components/StatusMessage";
 import { apiGet, apiSend } from "@/lib/api";
-import { convertQuantity, getCompatibleUnits } from "@/domains/inventory/uom";
+import { convertQuantity, getCompatibleUnits, resolveCompatibleUnit } from "@/domains/inventory/uom";
 
 type ItemOption = {
   id: string;
@@ -483,19 +483,24 @@ export function RecipeBuilderDrawer({
                                 />
                               </td>
                               <td style={{ width: "86px" }}>
-                                <select
-                                  className="kalki-select"
-                                  value={line.unit}
-                                  onChange={(e) =>
-                                    setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, unit: e.target.value } : l)))
-                                  }
-                                  style={{ padding: "0.3rem 0.35rem" }}
-                                >
-                                  {!units.includes(line.unit) && <option value={line.unit}>{line.unit}</option>}
-                                  {units.map((u) => (
-                                    <option key={u} value={u}>{u}</option>
-                                  ))}
-                                </select>
+                                {(() => {
+                                  const resolved = resolveCompatibleUnit(units, line.unit);
+                                  return (
+                                    <select
+                                      className="kalki-select"
+                                      value={resolved.value}
+                                      onChange={(e) =>
+                                        setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, unit: e.target.value } : l)))
+                                      }
+                                      style={{ padding: "0.3rem 0.35rem" }}
+                                    >
+                                      {resolved.isExtra && <option value={line.unit}>{line.unit}</option>}
+                                      {units.map((u) => (
+                                        <option key={u} value={u}>{u}</option>
+                                      ))}
+                                    </select>
+                                  );
+                                })()}
                               </td>
                               <td style={{ width: "64px" }}>
                                 <input

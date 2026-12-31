@@ -8,6 +8,7 @@ import {
   convertQuantity,
   normalizeUnit,
   getCompatibleUnits,
+  resolveCompatibleUnit,
   computeBaseUnitCost,
 } from "../uom";
 import {
@@ -76,6 +77,11 @@ describe("Phase 0: RBAC, UoM, Ledger Core, Alerts & Variance", () => {
     expect(convertQuantity(1, "dozen", "pcs")).toBe(12);
     expect(getCompatibleUnits({ unit: "kg", prepUnit: "Cup" })).toContain("g");
     expect(getCompatibleUnits({ unit: "kg", prepUnit: "Cup" })).toContain("Cup");
+    expect(getCompatibleUnits({ unit: "Kg", prepUnit: "Cup", purchaseUnit: "KG" })).toEqual(["kg", "g", "Cup"]);
+    expect(getCompatibleUnits({ unit: "NOS", purchaseUnit: "Piece" })).toEqual(["pcs", "dozen"]);
+    expect(getCompatibleUnits({ unit: "Packet", purchaseUnit: "PKT" })).toEqual(["Packet"]);
+    expect(resolveCompatibleUnit(["kg", "g", "Cup"], "Kg")).toEqual({ value: "kg", isExtra: false });
+    expect(resolveCompatibleUnit(["kg", "g", "Cup"], "Pinch")).toEqual({ value: "Pinch", isExtra: true });
     expect(computeBaseUnitCost({ lastRate: 2400, purchaseUnitConversion: 50, rateAppliesToPurchaseUnit: true })).toBe(48);
   });
 

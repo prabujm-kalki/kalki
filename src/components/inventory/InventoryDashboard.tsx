@@ -108,6 +108,11 @@ export function InventoryDashboard() {
   const [historyItem, setHistoryItem] = useState<InventoryItemView | null>(null);
   const [historyRows, setHistoryRows] = useState<LedgerHistoryRow[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyPageSize, setHistoryPageSize] = useState(25);
+  const [historyTotalCount, setHistoryTotalCount] = useState(0);
+  const [historyDays, setHistoryDays] = useState<"7" | "30" | "90" | "365" | "ALL">("7");
+  const [historyEventFilter, setHistoryEventFilter] = useState<string>("ALL");
   const [submitting, setSubmitting] = useState(false);
   const [generatingPo, setGeneratingPo] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -146,24 +151,58 @@ export function InventoryDashboard() {
     };
   }, [selected, refreshKey]);
 
-  async function openHistory(item: InventoryItemView) {
+  useEffect(() => {
+    if (!historyItem) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setHistoryItem(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [historyItem]);
+
+  async function fetchHistoryPage(
+    item: InventoryItemView,
+    page: number,
+    pageSize: number,
+    days: "7" | "30" | "90" | "365" | "ALL",
+    eventType: string,
+  ) {
     if (!selected) return;
-    setHistoryItem(item);
     setHistoryLoading(true);
-    setHistoryRows([]);
     try {
       const q = new URLSearchParams({
         organizationId: selected.organizationId,
         locationId: selected.locationId,
         vendorItemId: item.id,
+        page: String(page),
+        pageSize: String(pageSize),
+        days,
       });
-      const res = await apiGet<{ history: LedgerHistoryRow[] }>(`/api/inventory-ledger?${q.toString()}`);
+      if (eventType && eventType !== "ALL") {
+        q.set("eventType", eventType);
+      }
+      const res = await apiGet<{ history: LedgerHistoryRow[]; totalCount?: number }>(
+        `/api/inventory-ledger?${q.toString()}`,
+      );
       setHistoryRows(res.history ?? []);
+      setHistoryTotalCount(typeof res.totalCount === "number" ? res.totalCount : (res.history?.length ?? 0));
     } catch {
       setHistoryRows([]);
+      setHistoryTotalCount(0);
     } finally {
       setHistoryLoading(false);
     }
+  }
+
+  async function openHistory(item: InventoryItemView) {
+    if (!selected) return;
+    setHistoryItem(item);
+    setHistoryRows([]);
+    setHistoryTotalCount(0);
+    setHistoryPage(1);
+    setHistoryDays("7");
+    setHistoryEventFilter("ALL");
+    await fetchHistoryPage(item, 1, historyPageSize, "7", "ALL");
   }
 
   async function handleRecordMovement(event: FormEvent<HTMLFormElement>) {
@@ -551,56 +590,259 @@ export function InventoryDashboard() {
         </form>
       )}
 
-      {/* Movement History Drawer */}
+      {/* Movement History Modal */}
       {historyItem && (
-        <div className="kalki-card kalki-card--p-md" style={{ border: "2px solid #2563eb" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.65rem" }}>
-            <div>
-              <h3 style={{ margin: 0 }}>Ledger Timeline — {historyItem.itemName}</h3>
-              <p style={{ margin: 0, fontSize: "0.8rem", color: "#64748b" }}>Last 100 movements (newest first)</p>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Ledger Timeline — ${historyItem.itemName}`}
+          onClick={() => setHistoryItem(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            background: "rgba(15, 23, 42, 0.48)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "1rem",
+          }}
+        >
+          <div
+            className="kalki-card kalki-card--p-md"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "min(960px, 100%)",
+              maxHeight: "88vh",
+              display: "flex",
+              flexDirection: "column",
+              gap: "0.75rem",
+              background: "#ffffff",
+              border: "1px solid #cbd5e1",
+              boxShadow: "0 20px 50px rgba(15, 23, 42, 0.22)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem" }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: "#0f172a" }}>
+                  Ledger Timeline — {historyItem.itemName}
+                </h3>
+                <p style={{ margin: "0.15rem 0 0", fontSize: "0.8rem", color: "#64748b" }}>
+                  Newest first · Press <kbd style={{ background: "#f1f5f9", border: "1px solid #cbd5e1", borderRadius: "4px", padding: "0 4px", fontSize: "0.72rem" }}>Esc</kbd> to close
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryItem(null)}
+                aria-label="Close history"
+                style={{ background: "none", border: "none", cursor: "pointer", color: "#64748b", padding: "0.25rem" }}
+              >
+                <X size={20} />
+              </button>
             </div>
-            <button type="button" onClick={() => setHistoryItem(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "#64748b" }}>
-              <X size={18} />
-            </button>
+
+            {/* Date Range & Event Filter Bar */}
+            <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "0.6rem", paddingBottom: "0.5rem", borderBottom: "1px solid #e2e8f0" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+                {(
+                  [
+                    { key: "7", label: "Last 7 Days" },
+                    { key: "30", label: "30 Days" },
+                    { key: "90", label: "90 Days" },
+                    { key: "365", label: "1 Year" },
+                    { key: "ALL", label: "All Time" },
+                  ] as const
+                ).map((opt) => {
+                  const active = historyDays === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => {
+                        setHistoryDays(opt.key);
+                        setHistoryPage(1);
+                        void fetchHistoryPage(historyItem, 1, historyPageSize, opt.key, historyEventFilter);
+                      }}
+                      style={{
+                        padding: "0.3rem 0.65rem",
+                        borderRadius: "999px",
+                        fontSize: "0.76rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        border: active ? "1px solid #2563eb" : "1px solid #cbd5e1",
+                        background: active ? "#eff6ff" : "#ffffff",
+                        color: active ? "#1d4ed8" : "#475569",
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+                <label htmlFor="history-event-filter" style={{ fontSize: "0.76rem", color: "#64748b", fontWeight: 600 }}>
+                  Event:
+                </label>
+                <select
+                  id="history-event-filter"
+                  className="kalki-select"
+                  value={historyEventFilter}
+                  onChange={(e) => {
+                    const nextEvent = e.target.value;
+                    setHistoryEventFilter(nextEvent);
+                    setHistoryPage(1);
+                    void fetchHistoryPage(historyItem, 1, historyPageSize, historyDays, nextEvent);
+                  }}
+                  style={{ fontSize: "0.78rem", padding: "0.25rem 0.5rem" }}
+                >
+                  <option value="ALL">All Events</option>
+                  <option value="RECEIPT">Receipt (Purchase)</option>
+                  <option value="SALE_DEDUCTION">Sale Deduction</option>
+                  <option value="SALE_REVERSAL">Sale Reversal</option>
+                  <option value="CONSUMPTION">Consumption</option>
+                  <option value="ADJUSTMENT">Adjustment</option>
+                  <option value="WASTE">Waste</option>
+                  <option value="OPENING">Opening</option>
+                  <option value="OPENING_STOCK">Opening Stock</option>
+                  <option value="TRANSFER_IN">Transfer In</option>
+                  <option value="TRANSFER_OUT">Transfer Out</option>
+                  <option value="PRODUCTION_IN">Production In</option>
+                  <option value="PRODUCTION_OUT">Production Out</option>
+                  <option value="SHRINKAGE">Shrinkage</option>
+                  <option value="DAMAGE">Damage</option>
+                  <option value="EXPIRY">Expiry</option>
+                  <option value="STAFF_MEAL">Staff Meal</option>
+                </select>
+              </div>
+            </div>
+
+            {historyLoading ? (
+              <StatusMessage tone="loading">Loading ledger history…</StatusMessage>
+            ) : historyRows.length === 0 ? (
+              <StatusMessage tone="empty">
+                No movements recorded for this period. Try expanding the date range above.
+              </StatusMessage>
+            ) : (
+              <div style={{ overflowX: "auto", overflowY: "auto", maxHeight: "52vh", border: "1px solid #e2e8f0", borderRadius: "8px" }}>
+                <table className="kalki-table" style={{ width: "100%", fontSize: "0.82rem" }}>
+                  <thead>
+                    <tr>
+                      <th>When</th>
+                      <th>Event</th>
+                      <th>Source</th>
+                      <th>Change</th>
+                      <th>Balance</th>
+                      <th>Notes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {historyRows.map((h) => {
+                      const qty = Number(h.quantityChange);
+                      return (
+                        <tr key={h.id}>
+                          <td style={{ whiteSpace: "nowrap" }}>{new Date(h.recordedAt).toLocaleString("en-IN")}</td>
+                          <td><span style={{ fontWeight: 600 }}>{h.eventType}</span></td>
+                          <td style={{ color: "#64748b" }}>{h.sourceType || "MANUAL"}</td>
+                          <td style={{ fontWeight: 700, color: qty >= 0 ? "#059669" : "#dc2626" }}>
+                            {qty >= 0 ? <ArrowUpRight size={13} style={{ verticalAlign: "middle" }} /> : <ArrowDownRight size={13} style={{ verticalAlign: "middle" }} />}
+                            {qty >= 0 ? `+${qty}` : qty} {h.unitOfMeasure}
+                          </td>
+                          <td><strong>{Number(h.balanceAfter)}</strong></td>
+                          <td style={{ color: "#64748b" }}>{h.notes || "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Pagination Footer */}
+            {(() => {
+              const totalPages = Math.max(1, Math.ceil(historyTotalCount / historyPageSize));
+              const startIdx = historyTotalCount === 0 ? 0 : (historyPage - 1) * historyPageSize + 1;
+              const endIdx = Math.min(historyTotalCount, historyPage * historyPageSize);
+              const goToPage = (targetPage: number) => {
+                const clamped = Math.max(1, Math.min(totalPages, targetPage));
+                if (clamped === historyPage) return;
+                setHistoryPage(clamped);
+                void fetchHistoryPage(historyItem, clamped, historyPageSize, historyDays, historyEventFilter);
+              };
+
+              return (
+                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", paddingTop: "0.35rem", fontSize: "0.8rem", color: "#475569" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                    <span>
+                      Showing <strong>{startIdx}–{endIdx}</strong> of <strong>{historyTotalCount}</strong>
+                    </span>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                      <span>Per page:</span>
+                      <select
+                        aria-label="History rows per page"
+                        className="kalki-select"
+                        value={historyPageSize}
+                        onChange={(e) => {
+                          const nextSize = Number(e.target.value) || 25;
+                          setHistoryPageSize(nextSize);
+                          setHistoryPage(1);
+                          void fetchHistoryPage(historyItem, 1, nextSize, historyDays, historyEventFilter);
+                        }}
+                        style={{ fontSize: "0.78rem", padding: "0.2rem 0.45rem" }}
+                      >
+                        <option value={10}>10</option>
+                        <option value={25}>25</option>
+                        <option value={50}>50</option>
+                        <option value={100}>100</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                    <button
+                      type="button"
+                      className="kalki-button kalki-button--secondary"
+                      disabled={historyLoading || historyPage <= 1}
+                      onClick={() => goToPage(1)}
+                      style={{ padding: "0.25rem 0.5rem", fontSize: "0.78rem" }}
+                    >
+                      «
+                    </button>
+                    <button
+                      type="button"
+                      className="kalki-button kalki-button--secondary"
+                      disabled={historyLoading || historyPage <= 1}
+                      onClick={() => goToPage(historyPage - 1)}
+                      style={{ padding: "0.25rem 0.6rem", fontSize: "0.78rem" }}
+                    >
+                      Prev
+                    </button>
+                    <span style={{ padding: "0 0.4rem", fontWeight: 600 }}>
+                      Page {historyPage} of {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      className="kalki-button kalki-button--secondary"
+                      disabled={historyLoading || historyPage >= totalPages}
+                      onClick={() => goToPage(historyPage + 1)}
+                      style={{ padding: "0.25rem 0.6rem", fontSize: "0.78rem" }}
+                    >
+                      Next
+                    </button>
+                    <button
+                      type="button"
+                      className="kalki-button kalki-button--secondary"
+                      disabled={historyLoading || historyPage >= totalPages}
+                      onClick={() => goToPage(totalPages)}
+                      style={{ padding: "0.25rem 0.5rem", fontSize: "0.78rem" }}
+                    >
+                      »
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
-          {historyLoading ? (
-            <StatusMessage tone="loading">Loading ledger history…</StatusMessage>
-          ) : historyRows.length === 0 ? (
-            <StatusMessage tone="empty">No movements recorded yet for this item.</StatusMessage>
-          ) : (
-            <div style={{ overflowX: "auto", maxHeight: "340px", overflowY: "auto" }}>
-              <table className="kalki-table" style={{ width: "100%", fontSize: "0.82rem" }}>
-                <thead>
-                  <tr>
-                    <th>When</th>
-                    <th>Event</th>
-                    <th>Source</th>
-                    <th>Change</th>
-                    <th>Balance</th>
-                    <th>Notes</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {historyRows.map((h) => {
-                    const qty = Number(h.quantityChange);
-                    return (
-                      <tr key={h.id}>
-                        <td style={{ whiteSpace: "nowrap" }}>{new Date(h.recordedAt).toLocaleString("en-IN")}</td>
-                        <td><span style={{ fontWeight: 600 }}>{h.eventType}</span></td>
-                        <td style={{ color: "#64748b" }}>{h.sourceType || "MANUAL"}</td>
-                        <td style={{ fontWeight: 700, color: qty >= 0 ? "#059669" : "#dc2626" }}>
-                          {qty >= 0 ? <ArrowUpRight size={13} style={{ verticalAlign: "middle" }} /> : <ArrowDownRight size={13} style={{ verticalAlign: "middle" }} />}
-                          {qty >= 0 ? `+${qty}` : qty} {h.unitOfMeasure}
-                        </td>
-                        <td><strong>{Number(h.balanceAfter)}</strong></td>
-                        <td style={{ color: "#64748b" }}>{h.notes || "—"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
         </div>
       )}
 

@@ -1,4 +1,4 @@
-export type PunchType = "PUNCH_IN" | "BREAK_OUT" | "BREAK_IN" | "PUNCH_OUT";
+export type PunchType = "PUNCH_IN" | "BREAK_IN" | "BREAK_OUT" | "PUNCH_OUT";
 
 export interface DailyPunchRecord {
   punchType: string;
@@ -41,7 +41,7 @@ function parseTimeToMinutes(timeStr?: string | null): number | null {
 
 /**
  * Determines whether an employee who is currently `PUNCH_IN` (without a break)
- * should have `PUNCH_OUT` highlighted as the primary action instead of `BREAK_OUT`.
+ * should have `PUNCH_OUT` highlighted as the primary action instead of `BREAK_IN`.
  */
 function shouldFlipToPunchOut(
   firstPunchIn: Date,
@@ -70,7 +70,7 @@ function shouldFlipToPunchOut(
  * Computes the allowed punch actions (ordered for display) and the single
  * highlighted next step (`primaryOption`) for the selfie kiosk.
  *
- * Flow: PUNCH_IN -> BREAK_OUT (step out for break) -> BREAK_IN (back from break) -> PUNCH_OUT
+ * Flow: PUNCH_IN -> BREAK_IN (start break) -> BREAK_OUT (back from break) -> PUNCH_OUT
  */
 export function resolveGuidedPunchState(
   punches: ReadonlyArray<DailyPunchRecord>,
@@ -85,7 +85,7 @@ export function resolveGuidedPunchState(
 
   if (punches.length === 0) {
     return {
-      availableOptions: ["PUNCH_IN", "BREAK_OUT", "BREAK_IN", "PUNCH_OUT"],
+      availableOptions: ["PUNCH_IN", "BREAK_IN", "BREAK_OUT", "PUNCH_OUT"],
       primaryOption: "PUNCH_IN",
       isShiftConcluded: false,
       lastPunchType: null,
@@ -116,35 +116,35 @@ export function resolveGuidedPunchState(
 
     return {
       availableOptions: flipToOut
-        ? ["PUNCH_OUT", "BREAK_OUT", "BREAK_IN"]
-        : ["BREAK_OUT", "BREAK_IN", "PUNCH_OUT"],
-      primaryOption: flipToOut ? "PUNCH_OUT" : "BREAK_OUT",
+        ? ["PUNCH_OUT", "BREAK_IN", "BREAK_OUT"]
+        : ["BREAK_IN", "BREAK_OUT", "PUNCH_OUT"],
+      primaryOption: flipToOut ? "PUNCH_OUT" : "BREAK_IN",
       isShiftConcluded: false,
       lastPunchType: "PUNCH_IN",
     };
   }
 
-  if (last === "BREAK_OUT") {
-    return {
-      availableOptions: ["BREAK_IN", "BREAK_OUT", "PUNCH_OUT"],
-      primaryOption: "BREAK_IN",
-      isShiftConcluded: false,
-      lastPunchType: "BREAK_OUT",
-    };
-  }
-
   if (last === "BREAK_IN") {
     return {
-      availableOptions: ["PUNCH_OUT", "BREAK_IN", "BREAK_OUT"],
-      primaryOption: "PUNCH_OUT",
+      availableOptions: ["BREAK_OUT", "BREAK_IN", "PUNCH_OUT"],
+      primaryOption: "BREAK_OUT",
       isShiftConcluded: false,
       lastPunchType: "BREAK_IN",
     };
   }
 
+  if (last === "BREAK_OUT") {
+    return {
+      availableOptions: ["PUNCH_OUT", "BREAK_IN", "BREAK_OUT"],
+      primaryOption: "PUNCH_OUT",
+      isShiftConcluded: false,
+      lastPunchType: "BREAK_OUT",
+    };
+  }
+
   // Fallback for any unexpected historical punchType
   return {
-    availableOptions: ["PUNCH_OUT", "BREAK_OUT", "BREAK_IN"],
+    availableOptions: ["PUNCH_OUT", "BREAK_IN", "BREAK_OUT"],
     primaryOption: "PUNCH_OUT",
     isShiftConcluded: false,
     lastPunchType: last,

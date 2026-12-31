@@ -8,7 +8,7 @@ import { useSessionView } from "@/components/AppShell";
 import { FilterBar, TablePagination } from "@/components/DataTable";
 import { StatusMessage } from "@/components/StatusMessage";
 import { apiGet, apiSend } from "@/lib/api";
-import { convertQuantity, getCompatibleUnits } from "@/domains/inventory/uom";
+import { convertQuantity, getCompatibleUnits, resolveCompatibleUnit } from "@/domains/inventory/uom";
 import { BulkRecipeConfigurator, type BulkRecipeLineDraft } from "./BulkRecipeConfigurator";
 import { InventoryNav, useInventoryScopeQuery } from "./InventoryNav";
 
@@ -668,15 +668,20 @@ export function RecipeManager() {
                               />
                             </td>
                             <td style={{ width: "95px" }}>
-                              <select
-                                className="kalki-select"
-                                value={line.unit}
-                                onChange={(e) => updateLine(idx, { unit: e.target.value })}
-                                style={{ padding: "0.35rem 0.4rem" }}
-                              >
-                                {!units.includes(line.unit) && <option value={line.unit}>{line.unit}</option>}
-                                {units.map((u) => <option key={u} value={u}>{u}</option>)}
-                              </select>
+                              {(() => {
+                                const resolved = resolveCompatibleUnit(units, line.unit);
+                                return (
+                                  <select
+                                    className="kalki-select"
+                                    value={resolved.value}
+                                    onChange={(e) => updateLine(idx, { unit: e.target.value })}
+                                    style={{ padding: "0.35rem 0.4rem" }}
+                                  >
+                                    {resolved.isExtra && <option value={line.unit}>{line.unit}</option>}
+                                    {units.map((u) => <option key={u} value={u}>{u}</option>)}
+                                  </select>
+                                );
+                              })()}
                             </td>
                             <td style={{ width: "72px" }}>
                               <input

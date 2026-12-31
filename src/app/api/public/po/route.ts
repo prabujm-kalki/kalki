@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/db';
 import { purchaseOrders, purchaseOrderLines, items, vendors, organizations, vendorItems } from '@/db/schema';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, sql } from 'drizzle-orm';
 import { getLocalizedItemName } from '@/lib/whatsapp-po';
 
 export async function GET(request: Request) {
@@ -30,6 +30,11 @@ export async function GET(request: Request) {
         cashierBillAmount: purchaseOrders.cashierBillAmount,
         cashierAttachments: purchaseOrders.cashierAttachments,
         processOwnerAttachments: purchaseOrders.processOwnerAttachments,
+        vendorAckStatus: purchaseOrders.vendorAckStatus,
+        vendorAckAt: purchaseOrders.vendorAckAt,
+        vendorAckNote: purchaseOrders.vendorAckNote,
+        vendorAckSource: purchaseOrders.vendorAckSource,
+        whatsappReadAt: purchaseOrders.whatsappReadAt,
       })
       .from(purchaseOrders)
       .innerJoin(vendors, eq(purchaseOrders.vendorId, vendors.id))
@@ -72,5 +77,62 @@ export async function GET(request: Request) {
   } catch (error: any) {
     console.error('Error fetching public PO:', error);
     return NextResponse.json({ error: 'Internal Server Error', message: error.message, stack: error.stack }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const body = await request.json().catch(() => ({}));
+    const token = typeof body.token === 'string' ? body.token.trim() : '';
+    const action = body.action === 'changes_requested' ? 'changes_requested' : 'confirm';
+    const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : '';
+
+    if (!token) {
+      return NextResponse.json({ error: 'Token is required' }, { status: 400 });
+    }
+
+    const [po] = await db
+      .select({ id: purchaseOrders.id, status: purchaseOrders.status })
+      .from(purchaseOrders)
+      .where(eq(purchaseOrders.publicToken, token))
+      .limit(1);
+
+    if (!po) {
+      return NextResponse.json({ error: 'Purchase Order not found' }, { status: 404 });
+    }
+
+    if (['cancelled', 'rejected'].includes((po.status || '').toLowerCase())) {
+      return NextResponse.json({ error: 'This Purchase Order is no longer active.' }, { status: 400 });
+    }
+
+    const now = new Date();
+    const nextAckStatus = action === 'confirm' ? 'CONFIRMED' : 'CHANGES_REQUESTED';
+    const defaultNote =
+      action === 'confirm'
+        ? 'Confirmed via Purchase Order link'
+        : 'Vendor requested changes via Purchase Order link';
+
+    const [updated] = await db
+      .update(purchaseOrders)
+      .set({
+        vendorAckStatus: nextAckStatus,
+        vendorAckAt: now,
+        vendorAckNote: note || defaultNote,
+        vendorAckSource: 'PUBLIC_LINK',
+        whatsappReadAt: sql`COALESCE(${purchaseOrders.whatsappReadAt}, ${now})`,
+        updatedAt: now,
+      })
+      .where(eq(purchaseOrders.id, po.id))
+      .returning({
+        vendorAckStatus: purchaseOrders.vendorAckStatus,
+        vendorAckAt: purchaseOrders.vendorAckAt,
+        vendorAckNote: purchaseOrders.vendorAckNote,
+        vendorAckSource: purchaseOrders.vendorAckSource,
+      });
+
+    return NextResponse.json({ success: true, ...updated });
+  } catch (error: any) {
+    console.error('Error acknowledging public PO:', error);
+    return NextResponse.json({ error: 'Internal Server Error', message: error.message }, { status: 500 });
   }
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { inventoryLedger, employees, people, vendorItems } from "@/db/schema";
+import { inventoryEventTypes, inventoryLedger, employees, people, vendorItems } from "@/db/schema";
 import { requireAuthenticatedUser, authorizeInventoryOperation } from "@/lib/authorization";
 import { inventoryPermissions } from "@/lib/authorization-policy";
 import { getInventoryDashboard, recordInventoryMovement, InventoryServiceError } from "@/domains/inventory/service";
@@ -41,6 +41,44 @@ export async function GET(request: Request) {
         vendorItemId,
       );
 
+      const rawPage = Number(searchParams.get("page") || "1");
+      const rawPageSize = Number(searchParams.get("pageSize") || "25");
+      const rawDays = searchParams.get("days");
+      const eventType = searchParams.get("eventType")?.trim() || "";
+
+      const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+      const pageSize = Number.isFinite(rawPageSize) && rawPageSize >= 1 ? Math.min(Math.floor(rawPageSize), 100) : 25;
+
+      const whereConditions = [
+        eq(inventoryLedger.organizationId, organizationId),
+        eq(inventoryLedger.locationId, locationId),
+        inArray(inventoryLedger.vendorItemId, vendorItemIds),
+      ];
+
+      if (rawDays && rawDays !== "ALL") {
+        const daysNum = Number(rawDays);
+        if (Number.isFinite(daysNum) && daysNum > 0) {
+          const cutoff = new Date(Date.now() - daysNum * 24 * 60 * 60 * 1000);
+          whereConditions.push(gte(inventoryLedger.recordedAt, cutoff));
+        }
+      }
+
+      if (eventType && eventType !== "ALL") {
+        const validEventType = (inventoryEventTypes as readonly string[]).includes(eventType)
+          ? (eventType as (typeof inventoryEventTypes)[number])
+          : null;
+        if (validEventType) {
+          whereConditions.push(eq(inventoryLedger.eventType, validEventType));
+        }
+      }
+
+      const combinedWhere = and(...whereConditions);
+
+      const [{ totalCount }] = await db
+        .select({ totalCount: sql<number>`count(*)::int` })
+        .from(inventoryLedger)
+        .where(combinedWhere);
+
       const history = await db
         .select({
           id: inventoryLedger.id,
@@ -61,17 +99,12 @@ export async function GET(request: Request) {
         .innerJoin(vendorItems, eq(inventoryLedger.vendorItemId, vendorItems.id))
         .leftJoin(employees, eq(inventoryLedger.recordedBy, employees.id))
         .leftJoin(people, eq(employees.personId, people.id))
-        .where(
-          and(
-            eq(inventoryLedger.organizationId, organizationId),
-            eq(inventoryLedger.locationId, locationId),
-            inArray(inventoryLedger.vendorItemId, vendorItemIds),
-          ),
-        )
+        .where(combinedWhere)
         .orderBy(desc(inventoryLedger.recordedAt), desc(inventoryLedger.id))
-        .limit(100);
+        .limit(pageSize)
+        .offset((page - 1) * pageSize);
 
-      return NextResponse.json({ history });
+      return NextResponse.json({ history, totalCount, page, pageSize });
     }
 
     const items = await getInventoryDashboard(actor, { organizationId, locationId });

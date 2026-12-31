@@ -890,9 +890,9 @@ export type PunchInEligibilityResult = {
 };
 
 /**
- * Pure evaluator: blocks PUNCH_IN if yesterday had a PUNCH_IN without a PUNCH_OUT,
- * or an unclosed BREAK_IN without a BREAK_OUT, and no regularization request has
- * been submitted for yesterday.
+ * Pure evaluator: blocks PUNCH_IN only if yesterday had a PUNCH_IN without a
+ * PUNCH_OUT and no regularization request has been submitted for yesterday.
+ * Unpaired break punches do not block PUNCH_IN.
  */
 export function evaluatePunchInGate(params: {
   hasYesterdayPunchIn: boolean;
@@ -901,24 +901,12 @@ export function evaluatePunchInGate(params: {
   hasRegularizationRequest: boolean;
 }): PunchInEligibilityResult {
   const missingPunchOut = params.hasYesterdayPunchIn && !params.hasYesterdayPunchOut;
-  const missingBreakOut = Boolean(params.hasUnclosedYesterdayBreak);
 
-  if ((missingPunchOut || missingBreakOut) && !params.hasRegularizationRequest) {
-    let reason: string;
-    if (missingPunchOut && missingBreakOut) {
-      reason =
-        "Punch-in blocked: Yesterday's punch-out and break-out are missing. Please submit a regularization request first.";
-    } else if (missingBreakOut) {
-      reason =
-        "Punch-in blocked: Yesterday's break-out is missing. Please submit a regularization request first.";
-    } else {
-      reason =
-        "Punch-in blocked: Yesterday's punch-out is missing. Please submit a regularization request first.";
-    }
-
+  if (missingPunchOut && !params.hasRegularizationRequest) {
     return {
       allowed: false,
-      reason,
+      reason:
+        "Punch-in blocked: Yesterday's punch-out is missing. Please submit a regularization request first.",
     };
   }
   return { allowed: true };
@@ -975,15 +963,8 @@ export async function checkPunchInEligibility(params: {
   const hasYesterdayPunchOut = yesterdayPunches.some(
     (p) => p.punchType === "PUNCH_OUT"
   );
-  const breakInCount = yesterdayPunches.filter(
-    (p) => p.punchType === "BREAK_IN"
-  ).length;
-  const breakOutCount = yesterdayPunches.filter(
-    (p) => p.punchType === "BREAK_OUT"
-  ).length;
-  const hasUnclosedYesterdayBreak = breakOutCount !== breakInCount;
 
-  if ((!hasYesterdayPunchIn || hasYesterdayPunchOut) && !hasUnclosedYesterdayBreak) {
+  if (!hasYesterdayPunchIn || hasYesterdayPunchOut) {
     return { allowed: true };
   }
 
@@ -1002,7 +983,6 @@ export async function checkPunchInEligibility(params: {
   return evaluatePunchInGate({
     hasYesterdayPunchIn,
     hasYesterdayPunchOut,
-    hasUnclosedYesterdayBreak,
     hasRegularizationRequest: regRequests.length > 0,
   });
 }

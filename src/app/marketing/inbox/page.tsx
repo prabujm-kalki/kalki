@@ -514,10 +514,11 @@ export default function MarketingInboxPage() {
       style={{
         maxWidth: "1380px",
         margin: "0 auto",
-        height: "calc(100vh - 170px)",
-        minHeight: "540px",
+        height: "100%",
+        minHeight: "360px",
         display: "flex",
         flexDirection: "column",
+        overflow: "hidden",
       }}
     >
       {/* Top Header */}

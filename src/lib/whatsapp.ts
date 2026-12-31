@@ -618,10 +618,12 @@ export type WhatsAppMediaType = "image" | "document" | "audio" | "video";
  * Sends a WhatsApp Interactive Reply Buttons message (up to 3 buttons, max 20 chars each)
  * inside the 24-hour customer service window.
  */
+export type WhatsAppInteractiveButtonInput = string | { id: string; title: string };
+
 export async function sendWhatsAppInteractiveButtons(params: {
   mobileNumber: string;
   bodyText: string;
-  buttons: string[];
+  buttons: WhatsAppInteractiveButtonInput[];
   footerText?: string;
   organizationId?: string;
 }): Promise<SendWhatsAppTemplateResponse> {
@@ -640,8 +642,17 @@ export async function sendWhatsAppInteractiveButtons(params: {
   }
 
   const cleanedButtons = params.buttons
-    .map((b) => String(b || "").trim().slice(0, 20))
-    .filter(Boolean)
+    .map((b, idx) => {
+      const rawTitle = typeof b === "string" ? b : b?.title;
+      const title = String(rawTitle || "").trim().slice(0, 20);
+      if (!title) return null;
+      const customId = typeof b === "string" ? "" : String(b?.id || "").trim();
+      const id =
+        customId.slice(0, 256) ||
+        `btn_${idx + 1}_${title.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 25)}`;
+      return { id, title };
+    })
+    .filter((b): b is { id: string; title: string } => Boolean(b))
     .slice(0, 3);
 
   if (cleanedButtons.length === 0) {
@@ -660,11 +671,11 @@ export async function sendWhatsAppInteractiveButtons(params: {
         body: { text: params.bodyText },
         ...(params.footerText ? { footer: { text: params.footerText } } : {}),
         action: {
-          buttons: cleanedButtons.map((title, idx) => ({
+          buttons: cleanedButtons.map((btn) => ({
             type: "reply",
             reply: {
-              id: `btn_${idx + 1}_${title.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 25)}`,
-              title,
+              id: btn.id,
+              title: btn.title,
             },
           })),
         },
@@ -691,7 +702,7 @@ export async function sendWhatsAppInteractiveButtons(params: {
       organizationId: params.organizationId,
       metaMessageId: messageId,
       messageType: "interactive",
-      content: `${params.bodyText}\n[Buttons: ${cleanedButtons.join(" | ")}]`,
+      content: `${params.bodyText}\n[Buttons: ${cleanedButtons.map((b) => b.title).join(" | ")}]`,
       senderNumber: phoneNumberId,
       recipientNumber: recipient,
     });

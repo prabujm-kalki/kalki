@@ -12,8 +12,9 @@ import {
   locations,
   marketingCampaigns,
   campaignAudiences,
+  purchaseOrders,
 } from "@/db/schema";
-import { eq, or, ilike, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, or, sql } from "drizzle-orm";
 import { processInboundWhatsAppAutoReply } from "@/domains/marketing/inboundAutoReply";
 import { processInboundWhatsAppConsent } from "@/domains/marketing/whatsappConsent";
 
@@ -120,6 +121,40 @@ export async function POST(request: NextRequest) {
                     ...(errorData ? { metadata: sql`jsonb_set(COALESCE(metadata, '{}'::jsonb), '{delivery_error}', ${JSON.stringify(errorData)}::jsonb)` } : {}),
                   })
                   .where(eq(whatsappCommunications.metaMessageId, metaMsgId));
+
+                // Sync delivery/read status back to any Purchase Order dispatched with this message ID
+                if (["SENT", "DELIVERED", "READ", "FAILED"].includes(statusVal)) {
+                  try {
+                    if (statusVal === "READ") {
+                      await db
+                        .update(purchaseOrders)
+                        .set({
+                          whatsappDeliveryStatus: "READ",
+                          whatsappReadAt: sql`COALESCE(${purchaseOrders.whatsappReadAt}, ${timestamp})`,
+                          updatedAt: new Date(),
+                        })
+                        .where(eq(purchaseOrders.whatsappMessageId, metaMsgId));
+                    } else if (statusVal === "DELIVERED") {
+                      await db
+                        .update(purchaseOrders)
+                        .set({
+                          whatsappDeliveryStatus: sql`CASE WHEN ${purchaseOrders.whatsappDeliveryStatus} = 'READ' THEN 'READ' ELSE 'DELIVERED' END`,
+                          updatedAt: new Date(),
+                        })
+                        .where(eq(purchaseOrders.whatsappMessageId, metaMsgId));
+                    } else if (statusVal === "FAILED") {
+                      await db
+                        .update(purchaseOrders)
+                        .set({
+                          whatsappDeliveryStatus: "FAILED",
+                          updatedAt: new Date(),
+                        })
+                        .where(eq(purchaseOrders.whatsappMessageId, metaMsgId));
+                    }
+                  } catch (poStatusErr) {
+                    console.error(`[WhatsApp Webhook] PO status sync error for ${metaMsgId}:`, poStatusErr);
+                  }
+                }
 
                 // Also update Closed-Loop Campaign Attribution Audiences & Campaign aggregates
                 const matchedAudiences = await db
@@ -353,7 +388,7 @@ export async function POST(request: NextRequest) {
                   })
                   .from(vendors)
                   .where(
-                    sql`(${vendors.contactDetails}->>'phone') LIKE ${`%${strippedPhone}%`} OR (${vendors.contactDetails}->>'mobile') LIKE ${`%${strippedPhone}%`}`
+                    sql`(${vendors.contactDetails}->>'phone') LIKE ${`%${strippedPhone}%`} OR (${vendors.contactDetails}->>'mobile') LIKE ${`%${strippedPhone}%`} OR (${vendors.contactDetails}->>'whatsapp') LIKE ${`%${strippedPhone}%`}`
                   )
                   .limit(1);
 
@@ -412,6 +447,81 @@ export async function POST(request: NextRequest) {
                 console.log(
                   `[WhatsApp Webhook] Inbound message recorded: ${metaMessageId} from ${senderNumber} (Customer: ${matchedCustomerId || "none"}, Vendor: ${matchedVendorId || "none"})`
                 );
+
+                // Sync vendor PO confirmation / reply directly onto Purchase Orders
+                if (inserted.length > 0) {
+                  try {
+                    const buttonId = typeof extraMetadata?.buttonId === "string" ? extraMetadata.buttonId : "";
+                    const now = new Date();
+
+                    if (buttonId.startsWith("po_confirm:") || buttonId.startsWith("po_issue:")) {
+                      const targetPoId = buttonId.split(":")[1]?.trim();
+                      if (targetPoId) {
+                        const isConfirm = buttonId.startsWith("po_confirm:");
+                        await db
+                          .update(purchaseOrders)
+                          .set({
+                            vendorAckStatus: isConfirm ? "CONFIRMED" : "CHANGES_REQUESTED",
+                            vendorAckAt: now,
+                            vendorAckSource: "WHATSAPP_BUTTON",
+                            vendorAckNote: isConfirm
+                              ? "Confirmed via WhatsApp"
+                              : "Vendor requested changes via WhatsApp",
+                            whatsappDeliveryStatus: "READ",
+                            whatsappReadAt: sql`COALESCE(${purchaseOrders.whatsappReadAt}, ${now})`,
+                            updatedAt: now,
+                          })
+                          .where(
+                            and(
+                              eq(purchaseOrders.id, targetPoId),
+                              eq(purchaseOrders.organizationId, matchedOrgId)
+                            )
+                          );
+                      }
+                    } else if (matchedVendorId && content) {
+                      const ackCutoff = new Date(Date.now() - 72 * 60 * 60 * 1000);
+                      const [openPo] = await db
+                        .select({
+                          id: purchaseOrders.id,
+                          vendorAckStatus: purchaseOrders.vendorAckStatus,
+                        })
+                        .from(purchaseOrders)
+                        .where(
+                          and(
+                            eq(purchaseOrders.organizationId, matchedOrgId),
+                            eq(purchaseOrders.vendorId, matchedVendorId),
+                            eq(purchaseOrders.status, "pending_receipt"),
+                            gte(purchaseOrders.updatedAt, ackCutoff)
+                          )
+                        )
+                        .orderBy(desc(purchaseOrders.whatsappSentAt), desc(purchaseOrders.createdAt))
+                        .limit(1);
+
+                      if (openPo && openPo.vendorAckStatus !== "CONFIRMED") {
+                        const trimmed = content.trim();
+                        const isConfirmationText =
+                          /^(ok|okay|k|yes|y|confirm|confirmed|accept|accepted|noted|done|received|sure|agree|agreed|will\s+send|ok\s+sir|yes\s+sir|👍|✅|👌)+[!.\s]*$/i.test(
+                            trimmed
+                          ) || /^(confirm|confirmed|ok\b|okay\b|yes\b)/i.test(trimmed);
+
+                        await db
+                          .update(purchaseOrders)
+                          .set({
+                            vendorAckStatus: isConfirmationText ? "CONFIRMED" : "REPLIED",
+                            vendorAckAt: now,
+                            vendorAckSource: "WHATSAPP_TEXT",
+                            vendorAckNote: trimmed.slice(0, 300),
+                            whatsappDeliveryStatus: "READ",
+                            whatsappReadAt: sql`COALESCE(${purchaseOrders.whatsappReadAt}, ${now})`,
+                            updatedAt: now,
+                          })
+                          .where(eq(purchaseOrders.id, openPo.id));
+                      }
+                    }
+                  } catch (poAckErr) {
+                    console.error(`[WhatsApp Webhook] PO acknowledgment sync error:`, poAckErr);
+                  }
+                }
 
                 // Handle STOP / START DND consent keywords before marketing auto-replies
                 if (inserted.length > 0 && content) {

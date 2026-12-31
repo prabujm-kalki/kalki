@@ -1571,6 +1571,14 @@ export const purchaseOrders = pgTable(
     createdByUserId: text("created_by_user_id").references(() => authUsers.id),
     approvedByUserId: text("approved_by_user_id").references(() => authUsers.id),
     receivedByUserId: text("received_by_user_id").references(() => authUsers.id),
+    whatsappMessageId: text("whatsapp_message_id"),
+    whatsappDeliveryStatus: text("whatsapp_delivery_status"), // SENT, DELIVERED, READ, FAILED
+    whatsappSentAt: timestamp("whatsapp_sent_at", { withTimezone: true }),
+    whatsappReadAt: timestamp("whatsapp_read_at", { withTimezone: true }),
+    vendorAckStatus: text("vendor_ack_status"), // PENDING, CONFIRMED, CHANGES_REQUESTED, REPLIED
+    vendorAckAt: timestamp("vendor_ack_at", { withTimezone: true }),
+    vendorAckNote: text("vendor_ack_note"),
+    vendorAckSource: text("vendor_ack_source"), // WHATSAPP_BUTTON, WHATSAPP_TEXT, PUBLIC_LINK
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1587,6 +1595,9 @@ export const purchaseOrders = pgTable(
     index("purchase_orders_organization_location_idx").on(
       table.organizationId,
       table.locationId,
+    ),
+    index("purchase_orders_whatsapp_message_id_idx").on(
+      table.whatsappMessageId,
     ),
   ],
 );

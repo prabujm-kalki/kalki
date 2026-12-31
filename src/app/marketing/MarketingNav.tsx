@@ -33,11 +33,12 @@ export function MarketingNav() {
       className="kalki-module-topbar"
       style={{
         display: "flex",
-        gap: "0.25rem",
+        gap: "0.15rem",
         borderBottom: "1px solid #e2e8f0",
         backgroundColor: "#ffffff",
-        padding: "0 1.5rem",
+        padding: "0 1rem",
         overflowX: "auto",
+        flexShrink: 0,
       }}
     >
       {allLinks.map((link) => {
@@ -52,9 +53,9 @@ export function MarketingNav() {
             style={{
               display: "flex",
               alignItems: "center",
-              gap: "0.45rem",
-              padding: "0.75rem 0.95rem",
-              fontSize: "0.85rem",
+              gap: "0.4rem",
+              padding: "0.65rem 0.75rem",
+              fontSize: "0.82rem",
               fontWeight: isActive ? 600 : 500,
               color: isActive ? "#16a34a" : "#64748b",
               borderBottom: isActive ? "2px solid #16a34a" : "2px solid transparent",

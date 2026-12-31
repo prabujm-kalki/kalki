@@ -82,6 +82,13 @@ export interface RecentPurchaseItem {
   isSentToVendor?: boolean;
   isRoutineTask?: boolean;
   actionUrl?: string | null;
+  whatsappDeliveryStatus?: string | null;
+  whatsappSentAt?: string | null;
+  whatsappReadAt?: string | null;
+  vendorAckStatus?: string | null;
+  vendorAckAt?: string | null;
+  vendorAckNote?: string | null;
+  vendorAckSource?: string | null;
 }
 
 export interface PendingDeliveryItem {
@@ -425,6 +432,13 @@ export async function fetchPurchaseDashboardData(params?: {
         receivedByUserId: purchaseOrders.receivedByUserId,
         cashierBillAmount: purchaseOrders.cashierBillAmount,
         processOwnerAttachments: purchaseOrders.processOwnerAttachments,
+        whatsappDeliveryStatus: purchaseOrders.whatsappDeliveryStatus,
+        whatsappSentAt: purchaseOrders.whatsappSentAt,
+        whatsappReadAt: purchaseOrders.whatsappReadAt,
+        vendorAckStatus: purchaseOrders.vendorAckStatus,
+        vendorAckAt: purchaseOrders.vendorAckAt,
+        vendorAckNote: purchaseOrders.vendorAckNote,
+        vendorAckSource: purchaseOrders.vendorAckSource,
         itemsCount: sql<number>`(SELECT COUNT(*)::int FROM purchase_order_lines pol WHERE pol.po_id = "purchase_orders"."id")`
       })
       .from(purchaseOrders)
@@ -926,6 +940,13 @@ export async function fetchPurchaseDashboardData(params?: {
         isSentToVendor: raw === "pending_receipt" || raw === "sent_to_vendor" || raw === "in_transit" || raw === "ordered" || raw === "received" || raw === "completed" || raw === "audited",
         isRoutineTask: false,
         actionUrl: null,
+        whatsappDeliveryStatus: po.whatsappDeliveryStatus || null,
+        whatsappSentAt: po.whatsappSentAt ? new Date(po.whatsappSentAt).toISOString() : null,
+        whatsappReadAt: po.whatsappReadAt ? new Date(po.whatsappReadAt).toISOString() : null,
+        vendorAckStatus: po.vendorAckStatus || null,
+        vendorAckAt: po.vendorAckAt ? new Date(po.vendorAckAt).toISOString() : null,
+        vendorAckNote: po.vendorAckNote || null,
+        vendorAckSource: po.vendorAckSource || null,
       };
     });
 

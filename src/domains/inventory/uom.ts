@@ -232,25 +232,51 @@ export function getCompatibleUnits(item: {
   purchaseUnit?: string | null;
 }): string[] {
   const base = normalizeUnit(item.unit);
-  const set = new Set<string>([item.unit]);
+  const byNorm = new Map<string, string>();
+  const addUnit = (raw: string | null | undefined, preferCanonical = false) => {
+    const trimmed = (raw ?? "").trim();
+    if (!trimmed) return;
+    const norm = normalizeUnit(trimmed);
+    if (!byNorm.has(norm)) {
+      byNorm.set(norm, preferCanonical ? norm : trimmed);
+    }
+  };
 
   if (base in MASS_TO_G) {
-    set.add("g");
-    set.add("kg");
+    addUnit("kg", true);
+    addUnit("g", true);
   } else if (base in VOLUME_TO_ML) {
-    set.add("ml");
-    set.add("l");
-    set.add("tbsp");
-    set.add("tsp");
+    addUnit("ml", true);
+    addUnit("l", true);
+    addUnit("tbsp", true);
+    addUnit("tsp", true);
   } else if (base in COUNT_TO_PCS) {
-    set.add("pcs");
-    set.add("dozen");
+    addUnit("pcs", true);
+    addUnit("dozen", true);
+  } else {
+    addUnit(item.unit);
   }
 
-  if (item.prepUnit) set.add(item.prepUnit);
-  if (item.purchaseUnit) set.add(item.purchaseUnit);
+  addUnit(item.prepUnit);
+  addUnit(item.purchaseUnit);
 
-  return Array.from(set);
+  return Array.from(byNorm.values());
+}
+
+/**
+ * Matches a recipe line's unit against compatible options by normalized alias
+ * so mixed-case/alias values (e.g. "Kg" vs "kg") don't produce duplicate <option>s.
+ */
+export function resolveCompatibleUnit(
+  units: string[],
+  currentUnit: string,
+): { value: string; isExtra: boolean } {
+  const norm = normalizeUnit(currentUnit);
+  const match = units.find((u) => normalizeUnit(u) === norm);
+  if (match) {
+    return { value: match, isExtra: false };
+  }
+  return { value: currentUnit, isExtra: Boolean(currentUnit?.trim()) };
 }
 
 export const STANDARD_UNITS = [

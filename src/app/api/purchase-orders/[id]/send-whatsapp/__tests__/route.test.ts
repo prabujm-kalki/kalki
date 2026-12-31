@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 
 const mockSendWhatsAppTemplate = vi.fn();
 const mockSendWhatsAppTextMessage = vi.fn();
+const mockSendWhatsAppInteractiveButtons = vi.fn();
 const mockIsWhatsApp24hWindowOpen = vi.fn();
 
 vi.mock("@/lib/auth", () => ({
@@ -20,6 +21,7 @@ vi.mock("next/cache", () => ({
 vi.mock("@/lib/whatsapp", () => ({
   sendWhatsAppTemplate: (...args: any[]) => mockSendWhatsAppTemplate(...args),
   sendWhatsAppTextMessage: (...args: any[]) => mockSendWhatsAppTextMessage(...args),
+  sendWhatsAppInteractiveButtons: (...args: any[]) => mockSendWhatsAppInteractiveButtons(...args),
   isWhatsApp24hWindowOpen: (...args: any[]) => mockIsWhatsApp24hWindowOpen(...args),
 }));
 
@@ -159,10 +161,10 @@ describe("POST /api/purchase-orders/[id]/send-whatsapp", () => {
     expect(mockSendWhatsAppTextMessage).not.toHaveBeenCalled();
   });
 
-  it("uses free-form text when 24h window is open (preserving multi-line format)", async () => {
+  it("uses interactive buttons when 24h window is open (preserving multi-line format)", async () => {
     setupDefaultDbMocks();
     mockIsWhatsApp24hWindowOpen.mockResolvedValue(true);
-    mockSendWhatsAppTextMessage.mockResolvedValue({ success: true, messageId: "wamid.txt.1" });
+    mockSendWhatsAppInteractiveButtons.mockResolvedValue({ success: true, messageId: "wamid.txt.1" });
 
     const multiLineMsg =
       "Kalki Restaurant - Anakalpalayam\n25.12.2026 order details:\nSmall Onion - 500 Kg\nBig Onion - 25 Kg";
@@ -181,11 +183,13 @@ describe("POST /api/purchase-orders/[id]/send-whatsapp", () => {
 
     expect(res.status).toBe(200);
     expect(data.success).toBe(true);
-    expect(data.dispatchedMode).toBe("text");
-    expect(mockSendWhatsAppTextMessage).toHaveBeenCalledWith(
-      "919047354659",
-      multiLineMsg,
-      "org-1"
+    expect(data.dispatchedMode).toBe("interactive");
+    expect(mockSendWhatsAppInteractiveButtons).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mobileNumber: "919047354659",
+        bodyText: multiLineMsg,
+        organizationId: "org-1",
+      })
     );
     expect(mockSendWhatsAppTemplate).not.toHaveBeenCalled();
   });
@@ -373,6 +377,33 @@ describe("POST /api/purchase-orders/[id]/send-whatsapp", () => {
       ],
       "org-1",
       "en"
+    );
+  });
+
+  it("sends interactive confirmation buttons when 24h window is open", async () => {
+    setupDefaultDbMocks();
+    mockIsWhatsApp24hWindowOpen.mockResolvedValue(true);
+    mockSendWhatsAppInteractiveButtons.mockResolvedValue({ success: true, messageId: "wamid.interactive.1" });
+
+    const req = new NextRequest("http://localhost:3001/api/purchase-orders/po-1/send-whatsapp", {
+      method: "POST",
+      body: JSON.stringify({ customPhone: "919047354659", isDefaultMessage: true }),
+    });
+
+    const res = await POST(req, { params: Promise.resolve({ id: "po-1" }) });
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.dispatchedMode).toBe("interactive");
+    expect(json.messageId).toBe("wamid.interactive.1");
+    expect(mockSendWhatsAppInteractiveButtons).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mobileNumber: "919047354659",
+        organizationId: "org-1",
+        buttons: [
+          { id: "po_confirm:po-1", title: "Confirm Order" },
+          { id: "po_issue:po-1", title: "Need Changes" },
+        ],
+      })
     );
   });
 });
