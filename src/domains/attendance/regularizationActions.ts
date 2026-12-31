@@ -15,6 +15,42 @@ import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { getSessionContext } from "@/domains/session/service";
 
+const CHRONOLOGICAL_RULES: ReadonlyArray<readonly [string, string, string]> = [
+  ["PUNCH_IN", "BREAK_IN", "Break In time cannot be earlier than Punch In time."],
+  ["BREAK_IN", "BREAK_OUT", "Break Out time cannot be earlier than Break In time."],
+  ["BREAK_OUT", "PUNCH_OUT", "Punch Out time cannot be earlier than Break Out time."],
+  ["PUNCH_IN", "PUNCH_OUT", "Punch Out time cannot be earlier than Punch In time."],
+  ["PUNCH_IN", "BREAK_OUT", "Break Out time cannot be earlier than Punch In time."],
+  ["BREAK_IN", "PUNCH_OUT", "Punch Out time cannot be earlier than Break In time."],
+];
+
+/**
+ * Validates chronological order only for pairs involving at least one newly
+ * requested punch type so pre-existing punch anomalies do not block unrelated
+ * regularizations.
+ */
+function validateChronologicalOrder(
+  punches: Array<{ punchType: string; punchTimestamp: Date | string }>,
+  requestedTypes: Set<string>
+): string | null {
+  const timesByType = new Map<string, number>();
+  for (const p of punches) {
+    if (!timesByType.has(p.punchType)) {
+      timesByType.set(p.punchType, new Date(p.punchTimestamp).getTime());
+    }
+  }
+
+  for (const [earlierType, laterType, errorMessage] of CHRONOLOGICAL_RULES) {
+    if (!requestedTypes.has(earlierType) && !requestedTypes.has(laterType)) continue;
+    const earlier = timesByType.get(earlierType);
+    const later = timesByType.get(laterType);
+    if (earlier !== undefined && later !== undefined && earlier > later) {
+      return errorMessage;
+    }
+  }
+  return null;
+}
+
 export async function submitRegularizationRequest(payload: {
   date: string;
   requestedPunchType: string;
@@ -56,20 +92,10 @@ export async function submitRegularizationRequest(payload: {
     return { error: `You have already recorded a ${payload.requestedPunchType.replace("_", " ")} on this date.` };
   }
 
-  // Validate chronological order
+  // Validate chronological order for pairs involving the requested punch
   const tempPunches = [...existingPunches, { punchType: payload.requestedPunchType, punchTimestamp: payload.requestedTime }];
-
-  const pi = tempPunches.find(p => p.punchType === "PUNCH_IN")?.punchTimestamp;
-  const bi = tempPunches.find(p => p.punchType === "BREAK_IN")?.punchTimestamp;
-  const bo = tempPunches.find(p => p.punchType === "BREAK_OUT")?.punchTimestamp;
-  const po = tempPunches.find(p => p.punchType === "PUNCH_OUT")?.punchTimestamp;
-
-  if (pi && bi && pi.getTime() > bi.getTime()) return { error: "Break In time cannot be earlier than Punch In time." };
-  if (bi && bo && bi.getTime() > bo.getTime()) return { error: "Break Out time cannot be earlier than Break In time." };
-  if (bo && po && bo.getTime() > po.getTime()) return { error: "Punch Out time cannot be earlier than Break Out time." };
-  if (pi && po && pi.getTime() > po.getTime()) return { error: "Punch Out time cannot be earlier than Punch In time." };
-  if (pi && bo && pi.getTime() > bo.getTime()) return { error: "Break Out time cannot be earlier than Punch In time." };
-  if (bi && po && bi.getTime() > po.getTime()) return { error: "Punch Out time cannot be earlier than Break In time." };
+  const orderError = validateChronologicalOrder(tempPunches, new Set([payload.requestedPunchType]));
+  if (orderError) return { error: orderError };
 
   const existingRequests = await db.select().from(attendanceRegularizationRequests).where(
     and(
@@ -586,22 +612,14 @@ export async function submitBatchRegularizationRequests(payload: {
       }
     }
 
-    // Validate chronological order across existing + new punches
+    // Validate chronological order for pairs involving newly requested punches
     const combined = [
       ...existingPunches.map(p => ({ punchType: p.punchType, punchTimestamp: new Date(p.punchTimestamp) })),
       ...parsedItems,
     ];
-    const pi = combined.find(p => p.punchType === "PUNCH_IN")?.punchTimestamp;
-    const bi = combined.find(p => p.punchType === "BREAK_IN")?.punchTimestamp;
-    const bo = combined.find(p => p.punchType === "BREAK_OUT")?.punchTimestamp;
-    const po = combined.find(p => p.punchType === "PUNCH_OUT")?.punchTimestamp;
-
-    if (pi && bi && pi.getTime() > bi.getTime()) return { error: "Break In time cannot be earlier than Punch In time." };
-    if (bi && bo && bi.getTime() > bo.getTime()) return { error: "Break Out time cannot be earlier than Break In time." };
-    if (bo && po && bo.getTime() > po.getTime()) return { error: "Punch Out time cannot be earlier than Break Out time." };
-    if (pi && po && pi.getTime() > po.getTime()) return { error: "Punch Out time cannot be earlier than Punch In time." };
-    if (pi && bo && pi.getTime() > bo.getTime()) return { error: "Break Out time cannot be earlier than Punch In time." };
-    if (bi && po && bi.getTime() > po.getTime()) return { error: "Punch Out time cannot be earlier than Break In time." };
+    const requestedTypes = new Set(parsedItems.map(item => item.punchType));
+    const orderError = validateChronologicalOrder(combined, requestedTypes);
+    if (orderError) return { error: orderError };
 
     await db.transaction(async (tx) => {
       await tx.insert(attendanceRegularizationRequests).values(
