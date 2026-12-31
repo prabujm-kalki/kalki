@@ -326,9 +326,15 @@ export function EodStockCloseClient({
       setSubmittedScheduleIds((prev) =>
         prev.includes(group.scheduleId) ? prev : [...prev, group.scheduleId]
       );
+      const recon = res.eodReconciliation;
+      const reconSuffix = recon
+        ? recon.autoApproved
+          ? ` Actual inventory updated (${recon.matchedItems} matched, ${recon.shortageCount} shortage, ${recon.surplusCount} surplus).`
+          : ` Variance recorded (${recon.exceededLinesCount} item(s) exceeded tolerance — sent for supervisor approval before updating actual stock).`
+        : "";
       setMessage({
         type: "success",
-        text: `${entries.length} ${entries.length === 1 ? "item" : "items"} stock submitted successfully.`,
+        text: `${entries.length} ${entries.length === 1 ? "item" : "items"} stock submitted successfully.${reconSuffix}`,
       });
       await loadData();
     } catch (err: unknown) {

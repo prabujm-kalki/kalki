@@ -25,6 +25,7 @@ export type EodLineCalculationInput = {
   transferOutQty: number;
   wasteQty: number;
   saleDeductionQty: number;
+  adjustmentQty?: number;
   physicalRawQty: number;
   physicalPrepQty?: number;
   prepUnitConversion?: number | null;
@@ -43,7 +44,7 @@ export type EodLineCalculationResult = {
 
 /**
  * Pure reconciliation formula for a single tracked item on a business day.
- * Expected = Opening + Receipts + TransferIn - TransferOut - Waste - SaleDeduction
+ * Expected = Opening + Receipts + TransferIn - TransferOut - Waste - SaleDeduction + PriorAdjustments
  * Variance = Physical - Expected (negative = Shortage, positive = Surplus)
  */
 export function computeEodLineMetrics(input: EodLineCalculationInput): EodLineCalculationResult {
@@ -59,7 +60,8 @@ export function computeEodLineMetrics(input: EodLineCalculationInput): EodLineCa
       Number(input.transferInQty || 0) -
       Number(input.transferOutQty || 0) -
       Number(input.wasteQty || 0) -
-      Number(input.saleDeductionQty || 0)
+      Number(input.saleDeductionQty || 0) +
+      Number(input.adjustmentQty || 0)
     ).toFixed(4),
   );
 
@@ -243,13 +245,29 @@ export async function buildEodPreview(params: {
 
   const aggMap = new Map<
     string,
-    { receipt: number; transferIn: number; transferOut: number; waste: number; saleDeduction: number; openingAdded: number }
+    {
+      receipt: number;
+      transferIn: number;
+      transferOut: number;
+      waste: number;
+      saleDeduction: number;
+      openingAdded: number;
+      adjustment: number;
+    }
   >();
   for (const m of dayLedgerRows) {
     const key = viToKey.get(m.vendorItemId) ?? m.vendorItemId;
     let agg = aggMap.get(key);
     if (!agg) {
-      agg = { receipt: 0, transferIn: 0, transferOut: 0, waste: 0, saleDeduction: 0, openingAdded: 0 };
+      agg = {
+        receipt: 0,
+        transferIn: 0,
+        transferOut: 0,
+        waste: 0,
+        saleDeduction: 0,
+        openingAdded: 0,
+        adjustment: 0,
+      };
       aggMap.set(key, agg);
     }
     const q = Number(m.quantityChange || 0);
@@ -265,6 +283,8 @@ export async function buildEodPreview(params: {
       agg.saleDeduction += Math.abs(q);
     } else if (m.eventType === "SALE_REVERSAL") {
       agg.saleDeduction -= Math.abs(q);
+    } else if (m.eventType === "ADJUSTMENT") {
+      agg.adjustment += q;
     } else if (WASTE_EVENTS.has(m.eventType) || m.eventType === "PRODUCTION_OUT") {
       agg.waste += Math.abs(q);
     }
@@ -280,6 +300,7 @@ export async function buildEodPreview(params: {
       waste: 0,
       saleDeduction: 0,
       openingAdded: 0,
+      adjustment: 0,
     };
     const openingQty = Number(((openingMap.get(key) ?? 0) + agg.openingAdded).toFixed(4));
     const expectedQty = Number(
@@ -289,7 +310,8 @@ export async function buildEodPreview(params: {
         agg.transferIn -
         agg.transferOut -
         agg.waste -
-        agg.saleDeduction
+        agg.saleDeduction +
+        agg.adjustment
       ).toFixed(4),
     );
     const isDirect =
@@ -321,6 +343,7 @@ export async function buildEodPreview(params: {
       transferOutQty: Number(agg.transferOut.toFixed(4)),
       wasteQty: Number(agg.waste.toFixed(4)),
       saleDeductionQty: Number(agg.saleDeduction.toFixed(4)),
+      adjustmentQty: Number(agg.adjustment.toFixed(4)),
       expectedQty,
     };
   });
@@ -329,11 +352,59 @@ export async function buildEodPreview(params: {
     businessDate,
     blindCount: settings.blindEodCount,
     varianceTolerancePct: settings.varianceTolerancePct,
+    varianceAlertAmount: settings.varianceAlertAmount,
     autoPostEodAdjustment: settings.autoPostEodAdjustment,
     unmappedSalesCount: unmappedMappings[0]?.cnt ?? 0,
     existingSession: existingSessions[0] ?? null,
     items: itemsPreview,
   };
+}
+
+export type AutoApproveDecision = {
+  autoApprove: boolean;
+  reason: "OPENING_COUNT" | "AUTO_POST_ENABLED" | "WITHIN_TOLERANCE" | "REQUIRES_SUPERVISOR_REVIEW";
+  exceededLinesCount: number;
+};
+
+/**
+ * Industry-standard EOD auto-post policy:
+ * - OPENING counts and orgs with autoPostEodAdjustment=true post immediately.
+ * - Otherwise, if all lines are within varianceTolerancePct and varianceAlertAmount,
+ *   auto-approve so actual stock = physical closing stock with zero friction.
+ * - Any line exceeding tolerance or alert amount flags the session for supervisor review.
+ */
+export function shouldAutoApproveEodSession(params: {
+  sessionType: "EOD" | "OPENING" | "AUDIT";
+  autoPostEodAdjustment: boolean;
+  varianceTolerancePct: number;
+  varianceAlertAmount: number;
+  lines: Array<{
+    varianceQty: number;
+    variancePct: number;
+    varianceValue: number;
+    status: "MATCHED" | "SHORTAGE" | "SURPLUS";
+  }>;
+}): AutoApproveDecision {
+  const tolerancePct = Math.max(0, Number(params.varianceTolerancePct ?? 2));
+  const alertAmount = Math.max(0, Number(params.varianceAlertAmount ?? 500));
+
+  const exceededLinesCount = params.lines.filter((line) => {
+    if (Math.abs(line.varianceQty) <= 0.001) return false;
+    const pctExceeded = Math.abs(line.variancePct) > tolerancePct;
+    const amtExceeded = alertAmount > 0 && Math.abs(line.varianceValue) > alertAmount;
+    return pctExceeded || amtExceeded;
+  }).length;
+
+  if (params.sessionType === "OPENING") {
+    return { autoApprove: true, reason: "OPENING_COUNT", exceededLinesCount };
+  }
+  if (params.autoPostEodAdjustment) {
+    return { autoApprove: true, reason: "AUTO_POST_ENABLED", exceededLinesCount };
+  }
+  if (exceededLinesCount === 0) {
+    return { autoApprove: true, reason: "WITHIN_TOLERANCE", exceededLinesCount: 0 };
+  }
+  return { autoApprove: false, reason: "REQUIRES_SUPERVISOR_REVIEW", exceededLinesCount };
 }
 
 export async function submitEodCountSession(params: {
@@ -345,6 +416,7 @@ export async function submitEodCountSession(params: {
   employeeId?: string | null;
   taskInstanceId?: string | null;
   notes?: string | null;
+  skipPoQueueFeed?: boolean;
   entries: Array<{
     vendorItemId: string;
     physicalRawQty: number;
@@ -389,6 +461,7 @@ export async function submitEodCountSession(params: {
         transferOutQty: meta.transferOutQty,
         wasteQty: meta.wasteQty,
         saleDeductionQty: meta.saleDeductionQty,
+        adjustmentQty: meta.adjustmentQty,
         physicalRawQty: e.physicalRawQty,
         physicalPrepQty: e.physicalPrepQty ?? 0,
         prepUnitConversion: meta.prepUnitConversion,
@@ -470,7 +543,7 @@ export async function submitEodCountSession(params: {
 
   // Unify with existing Purchasing PO Queue & Attendance Punch-Out Gate (enter stock once!)
   let poQueueFeed = null;
-  if ((params.sessionType ?? "EOD") === "EOD") {
+  if (!params.skipPoQueueFeed && (params.sessionType ?? "EOD") === "EOD") {
     try {
       const closingEntries = computedLines
         .filter((l) => Boolean(l.meta.itemId))
@@ -493,8 +566,17 @@ export async function submitEodCountSession(params: {
     }
   }
 
-  // If org/branch configured auto-post, approve immediately so tomorrow's Opening = tonight's Physical
-  if (settings.autoPostEodAdjustment || params.sessionType === "OPENING") {
+  // Smart auto-post: auto-approve when OPENING, autoPostEodAdjustment=true, or all lines are within tolerance.
+  // Large variances stay in SUBMITTED status so a supervisor can review & approve before posting to ledger.
+  const autoApproveDecision = shouldAutoApproveEodSession({
+    sessionType: params.sessionType ?? "EOD",
+    autoPostEodAdjustment: settings.autoPostEodAdjustment,
+    varianceTolerancePct: settings.varianceTolerancePct,
+    varianceAlertAmount: settings.varianceAlertAmount,
+    lines: computedLines.map((l) => l.metrics),
+  });
+
+  if (autoApproveDecision.autoApprove) {
     await reviewEodCountSession({
       organizationId: params.organizationId,
       locationId: params.locationId,
@@ -505,7 +587,77 @@ export async function submitEodCountSession(params: {
   }
 
   const detail = await getEodSessionDetail(params.organizationId, session.id);
-  return { session: detail?.session ?? session, lines: detail?.lines ?? [], poQueueFeed };
+  return {
+    session: detail?.session ?? session,
+    lines: detail?.lines ?? [],
+    poQueueFeed,
+    autoApproveDecision,
+  };
+}
+
+/**
+ * Bridges itemId-based kitchen closing stock submissions (/purchasing/eod-stock-close)
+ * into the Inventory EOD Reconciliation engine so every closing count creates a variance
+ * record and updates actual stock (auto-posting within tolerance or flagging huge variances).
+ */
+export async function submitEodCountByItemIds(params: {
+  organizationId: string;
+  locationId: string;
+  userId: string;
+  taskInstanceId?: string | null;
+  businessDate?: string;
+  notes?: string | null;
+  entries: Array<{
+    itemId: string;
+    closingStock: number;
+    reasonCode?: string | null;
+    notes?: string | null;
+  }>;
+}) {
+  if (params.entries.length === 0) return null;
+
+  const preview = await buildEodPreview({
+    organizationId: params.organizationId,
+    locationId: params.locationId,
+    businessDate: params.businessDate,
+  });
+
+  const itemToVendorItemId = new Map<string, string>();
+  for (const row of preview.items) {
+    if (row.itemId && !itemToVendorItemId.has(row.itemId)) {
+      itemToVendorItemId.set(row.itemId, row.vendorItemId);
+    }
+  }
+
+  const mappedEntries = params.entries
+    .map((e) => {
+      const vendorItemId = itemToVendorItemId.get(e.itemId);
+      if (!vendorItemId) return null;
+      return {
+        vendorItemId,
+        physicalRawQty: Math.max(0, Number(e.closingStock || 0)),
+        physicalPrepQty: 0,
+        reasonCode: e.reasonCode ?? null,
+        notes: e.notes ?? null,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null);
+
+  if (mappedEntries.length === 0) {
+    return null;
+  }
+
+  return submitEodCountSession({
+    organizationId: params.organizationId,
+    locationId: params.locationId,
+    businessDate: params.businessDate ?? preview.businessDate,
+    sessionType: "EOD",
+    userId: params.userId,
+    taskInstanceId: params.taskInstanceId ?? null,
+    notes: params.notes ?? "Submitted from Kitchen EOD Stock Close",
+    skipPoQueueFeed: true,
+    entries: mappedEntries,
+  });
 }
 
 export async function reviewEodCountSession(params: {

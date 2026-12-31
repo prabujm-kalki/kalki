@@ -576,6 +576,44 @@ export async function submitEodStockCloseAction(params: {
     entries: params.entries,
   });
 
+  // Unify with Inventory EOD Reconciliation: compute variance & update actual stock
+  // (auto-posts within tolerance or when autoPostEodAdjustment=true; flags huge variances for review).
+  let eodReconciliation: {
+    sessionId: string;
+    status: string;
+    autoApproved: boolean;
+    exceededLinesCount: number;
+    matchedItems: number;
+    shortageCount: number;
+    surplusCount: number;
+  } | null = null;
+  try {
+    const { submitEodCountByItemIds } = await import("@/domains/inventory/eod-reconciliation.service");
+    const reconResult = await submitEodCountByItemIds({
+      organizationId: params.organizationId,
+      locationId: params.locationId,
+      userId: session.user.id,
+      taskInstanceId: res.completedTaskId ?? params.taskId ?? null,
+      entries: params.entries.map((e) => ({
+        itemId: e.itemId,
+        closingStock: e.closingStock,
+      })),
+    });
+    if (reconResult?.session) {
+      eodReconciliation = {
+        sessionId: reconResult.session.id,
+        status: reconResult.session.status,
+        autoApproved: reconResult.autoApproveDecision.autoApprove,
+        exceededLinesCount: reconResult.autoApproveDecision.exceededLinesCount,
+        matchedItems: reconResult.session.matchedItems,
+        shortageCount: reconResult.session.shortageCount,
+        surplusCount: reconResult.session.surplusCount,
+      };
+    }
+  } catch (reconErr) {
+    console.error("Inventory EOD reconciliation warning on kitchen stock close:", reconErr);
+  }
+
   // Auto-generate tentative PO(s) in pending_approval from closing stock + item targets
   try {
     const { purchaseOrders, purchaseOrderLines, vendorItems, items, vendors } = await import("@/db/schema");
@@ -788,11 +826,16 @@ export async function submitEodStockCloseAction(params: {
     revalidatePath("/");
     revalidatePath("/purchasing/dashboard");
     revalidatePath("/tasks");
+    revalidatePath("/inventory");
+    revalidatePath("/inventory/eod-count");
   } catch {
     // ignore revalidation errors in non-request contexts
   }
 
-  return res;
+  return {
+    ...res,
+    eodReconciliation,
+  };
 }
 
 export async function getLatestEodClosingStockForSchedule(params: {

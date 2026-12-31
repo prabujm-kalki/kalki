@@ -207,7 +207,11 @@ export function EodReconciliationClient() {
     setSubmitting(true);
     setMessage(null);
     try {
-      const res = await apiSend<{ session: EodSession; lines: EodSessionLine[] }>(
+      const res = await apiSend<{
+        session: EodSession;
+        lines: EodSessionLine[];
+        autoApproveDecision?: { autoApprove: boolean; exceededLinesCount: number };
+      }>(
         "/api/inventory/eod-count",
         "POST",
         {
@@ -222,9 +226,12 @@ export function EodReconciliationClient() {
       );
       setActiveReport({ session: res.session, lines: res.lines });
       setMode("REPORT");
+      const isApproved = res.session.status === "APPROVED";
       setMessage({
         tone: "success",
-        text: `EOD Stock Close submitted for ${businessDate} (${entries.length} items). PO Queue updated & variance report generated.`,
+        text: isApproved
+          ? `EOD Stock Close submitted & auto-approved for ${businessDate} (${entries.length} items). Actual stock updated to physical count.`
+          : `EOD Stock Close submitted for ${businessDate} (${entries.length} items). Large variance detected (${res.autoApproveDecision?.exceededLinesCount ?? 0} item(s)) — awaiting supervisor approval before updating actual stock.`,
       });
       await loadData(businessDate);
     } catch (err) {

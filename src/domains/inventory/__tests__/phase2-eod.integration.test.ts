@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeEodLineMetrics } from "../eod-reconciliation.service";
+import { computeEodLineMetrics, shouldAutoApproveEodSession } from "../eod-reconciliation.service";
 import { computeSuggestedPoFromClosingStock } from "@/domains/purchasing/eodClosingStockService";
 import { evaluatePunchOutGate } from "@/domains/attendance/punchOutGateService";
 
@@ -114,5 +114,88 @@ describe("Phase 2 Integration: EOD Reconciliation -> Variance Report -> PO Queue
       },
     ]);
     expect(unblocked.allowed).toBe(true);
+  });
+
+  it("applies prior same-day adjustmentQty without double-counting on recount", () => {
+    // Expected before prior adjustment: 10 - 3 = 7. Prior EOD adjustment posted: -1 => current expected = 6.
+    // New physical count = 6 => variance = 0 (MATCHED).
+    const recount = computeEodLineMetrics({
+      openingQty: 10,
+      receiptQty: 0,
+      transferInQty: 0,
+      transferOutQty: 0,
+      wasteQty: 0,
+      saleDeductionQty: 3,
+      adjustmentQty: -1,
+      physicalRawQty: 6,
+      unitCost: 100,
+      tolerancePct: 2,
+    });
+    expect(recount.expectedQty).toBe(6);
+    expect(recount.varianceQty).toBe(0);
+    expect(recount.status).toBe("MATCHED");
+  });
+
+  it("auto-approves within tolerance and flags huge variances for supervisor review", () => {
+    const withinTol = shouldAutoApproveEodSession({
+      sessionType: "EOD",
+      autoPostEodAdjustment: false,
+      varianceTolerancePct: 2,
+      varianceAlertAmount: 500,
+      lines: [
+        { varianceQty: -0.1, variancePct: -1.5, varianceValue: -30, status: "MATCHED" },
+        { varianceQty: 0, variancePct: 0, varianceValue: 0, status: "MATCHED" },
+      ],
+    });
+    expect(withinTol).toEqual({
+      autoApprove: true,
+      reason: "WITHIN_TOLERANCE",
+      exceededLinesCount: 0,
+    });
+
+    const hugePctVariance = shouldAutoApproveEodSession({
+      sessionType: "EOD",
+      autoPostEodAdjustment: false,
+      varianceTolerancePct: 2,
+      varianceAlertAmount: 500,
+      lines: [
+        { varianceQty: -5, variancePct: -25, varianceValue: -200, status: "SHORTAGE" },
+      ],
+    });
+    expect(hugePctVariance).toEqual({
+      autoApprove: false,
+      reason: "REQUIRES_SUPERVISOR_REVIEW",
+      exceededLinesCount: 1,
+    });
+
+    const hugeAmountVariance = shouldAutoApproveEodSession({
+      sessionType: "EOD",
+      autoPostEodAdjustment: false,
+      varianceTolerancePct: 2,
+      varianceAlertAmount: 500,
+      lines: [
+        { varianceQty: -1, variancePct: -1, varianceValue: -800, status: "MATCHED" },
+      ],
+    });
+    expect(hugeAmountVariance).toEqual({
+      autoApprove: false,
+      reason: "REQUIRES_SUPERVISOR_REVIEW",
+      exceededLinesCount: 1,
+    });
+
+    const forceAutoPost = shouldAutoApproveEodSession({
+      sessionType: "EOD",
+      autoPostEodAdjustment: true,
+      varianceTolerancePct: 2,
+      varianceAlertAmount: 500,
+      lines: [
+        { varianceQty: -5, variancePct: -25, varianceValue: -2000, status: "SHORTAGE" },
+      ],
+    });
+    expect(forceAutoPost).toEqual({
+      autoApprove: true,
+      reason: "AUTO_POST_ENABLED",
+      exceededLinesCount: 1,
+    });
   });
 });
