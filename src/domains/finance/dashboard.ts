@@ -137,8 +137,22 @@ async function resolveDashboardAccountSets(organizationId: string): Promise<Reso
   const opexAccountIds: string[] = [];
 
   for (const acc of allAccounts) {
-    if (acc.controlAccountType === "CUSTOMER_RECEIVABLE") arAccountIds.push(acc.id);
-    if (acc.controlAccountType === "VENDOR_PAYABLE") apAccountIds.push(acc.id);
+    if (
+      acc.controlAccountType === "CUSTOMER_RECEIVABLE" ||
+      acc.controlAccountType === "ACCOUNTS_RECEIVABLE" ||
+      acc.code === "1210" ||
+      acc.code === "AR-CTRL"
+    ) {
+      arAccountIds.push(acc.id);
+    }
+    if (
+      acc.controlAccountType === "VENDOR_PAYABLE" ||
+      acc.controlAccountType === "ACCOUNTS_PAYABLE" ||
+      acc.code === "2110" ||
+      acc.code === "AP-CTRL"
+    ) {
+      apAccountIds.push(acc.id);
+    }
     if (
       (acc.accountGroupId && bankCashGroups.has(acc.accountGroupId)) ||
       (acc.controlAccountType && cashControlTypes.has(acc.controlAccountType)) ||
@@ -208,6 +222,46 @@ async function getSalesReceivablesFallback(
       AND si.status != 'CANCELLED'
       AND DATE(si.invoice_date) <= ${asOfDate}::date
       ${locationFilter}
+  `);
+
+  const row = (res.rows?.[0] || {}) as Record<string, any>;
+  return {
+    curr: Number(row.curr_outstanding || 0),
+    prior: Number(row.prior_outstanding || 0),
+  };
+}
+
+/**
+ * Fallback/subledger calculation for outstanding vendor payables as of current & prior dates
+ * from supplier_invoices minus payments and purchase_debit_notes.
+ */
+async function getPayablesFallback(
+  organizationId: string,
+  locationId: string,
+  asOfDate: string,
+  priorAsOfDate: string,
+  needCurr: boolean,
+  needPrior: boolean
+): Promise<{ curr: number; prior: number }> {
+  if (!needCurr && !needPrior) return { curr: 0, prior: 0 };
+
+  const hasLocation = Boolean(locationId && locationId !== "ALL");
+  const invLocFilter = hasLocation ? sql`AND location_id = ${locationId}` : sql``;
+  const payLocFilter = hasLocation ? sql`AND location_id = ${locationId}` : sql``;
+  const dnLocFilter = hasLocation ? sql`AND location_id = ${locationId}` : sql``;
+
+  const res = await db.execute(sql`
+    SELECT
+      GREATEST(0,
+        COALESCE((SELECT SUM(CAST(total_amount AS NUMERIC)) FROM supplier_invoices WHERE organization_id = ${organizationId} AND status != 'DRAFT' AND DATE(invoice_date) <= ${asOfDate}::date ${invLocFilter}), 0)
+        - COALESCE((SELECT SUM(CAST(amount AS NUMERIC)) FROM payments WHERE organization_id = ${organizationId} AND DATE(payment_date) <= ${asOfDate}::date ${payLocFilter}), 0)
+        - COALESCE((SELECT SUM(CAST(amount AS NUMERIC)) FROM purchase_debit_notes WHERE organization_id = ${organizationId} AND DATE(note_date) <= ${asOfDate}::date ${dnLocFilter}), 0)
+      ) AS curr_outstanding,
+      GREATEST(0,
+        COALESCE((SELECT SUM(CAST(total_amount AS NUMERIC)) FROM supplier_invoices WHERE organization_id = ${organizationId} AND status != 'DRAFT' AND DATE(invoice_date) <= ${priorAsOfDate}::date ${invLocFilter}), 0)
+        - COALESCE((SELECT SUM(CAST(amount AS NUMERIC)) FROM payments WHERE organization_id = ${organizationId} AND DATE(payment_date) <= ${priorAsOfDate}::date ${payLocFilter}), 0)
+        - COALESCE((SELECT SUM(CAST(amount AS NUMERIC)) FROM purchase_debit_notes WHERE organization_id = ${organizationId} AND DATE(note_date) <= ${priorAsOfDate}::date ${dnLocFilter}), 0)
+      ) AS prior_outstanding
   `);
 
   const row = (res.rows?.[0] || {}) as Record<string, any>;
@@ -454,7 +508,7 @@ export async function getFinanceDashboardMetrics(
 
   const cashBalance = parseFloat(balRow?.cashCurr || "0");
   const ledgerReceivables = parseFloat(balRow?.arCurr || "0");
-  const payablesBalance = parseFloat(balRow?.apCurr || "0");
+  const ledgerPayables = parseFloat(balRow?.apCurr || "0");
   const revenue = parseFloat(balRow?.revCurr || "0");
   const cogs = parseFloat(balRow?.cogsCurr || "0");
   const operatingExpenses = parseFloat(balRow?.opexCurr || "0");
@@ -463,7 +517,7 @@ export async function getFinanceDashboardMetrics(
 
   const pCashBalance = parseFloat(balRow?.cashPrior || "0");
   const pLedgerReceivables = parseFloat(balRow?.arPrior || "0");
-  const pPayablesBalance = parseFloat(balRow?.apPrior || "0");
+  const pLedgerPayables = parseFloat(balRow?.apPrior || "0");
   const pRevenue = parseFloat(balRow?.revPrior || "0");
   const pCogs = parseFloat(balRow?.cogsPrior || "0");
   const pExpenses = parseFloat(balRow?.opexPrior || "0");
@@ -523,7 +577,7 @@ export async function getFinanceDashboardMetrics(
   // 1) Sales receivables fallback (only if ledger AR is 0)
   // 2) Combined purchaseOrders count for audit + pendingBills
   // 3) Single batch query for all recentEntries' journalLineItems
-  const [salesArFallback, [poCounts], recentLines] = await Promise.all([
+  const [salesArFallback, payablesFallback, [poCounts], recentLines] = await Promise.all([
     getSalesReceivablesFallback(
       organizationId,
       locationId,
@@ -531,6 +585,14 @@ export async function getFinanceDashboardMetrics(
       priorEndStr,
       ledgerReceivables === 0,
       pLedgerReceivables === 0
+    ),
+    getPayablesFallback(
+      organizationId,
+      locationId,
+      asOfDate,
+      priorEndStr,
+      ledgerPayables === 0,
+      pLedgerPayables === 0
     ),
     db
       .select({
@@ -555,6 +617,8 @@ export async function getFinanceDashboardMetrics(
 
   const receivablesBalance = ledgerReceivables !== 0 ? ledgerReceivables : salesArFallback.curr;
   const pReceivablesBalance = pLedgerReceivables !== 0 ? pLedgerReceivables : salesArFallback.prior;
+  const payablesBalance = ledgerPayables !== 0 ? ledgerPayables : payablesFallback.curr;
+  const pPayablesBalance = pLedgerPayables !== 0 ? pLedgerPayables : payablesFallback.prior;
 
   const getPct = (curr: number, prev: number) => {
     if (prev === 0) return curr === 0 ? undefined : curr > 0 ? 100 : -100;

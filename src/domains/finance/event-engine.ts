@@ -121,8 +121,10 @@ export async function processAccountingEvent(payload: AccountingEventPayload) {
 
         let orgAccounts = await queryOrgAccounts();
 
-        // Auto-heal organizations that were created without a Chart of Accounts
-        if (orgAccounts.length === 0) {
+        // Auto-heal organizations that were created without a full Chart of Accounts
+        // (e.g., 0 accounts or only partial system accounts like 1290/2190)
+        const hasCoreCoa = orgAccounts.some((a) => a.code === "2110" || a.code === "1110");
+        if (orgAccounts.length === 0 || !hasCoreCoa) {
           const { seedDefaultChartOfAccounts } = await import("@/domains/accounts/seeder");
           await seedDefaultChartOfAccounts(payload.organizationId, tx);
 

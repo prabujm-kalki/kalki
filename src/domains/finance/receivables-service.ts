@@ -1,6 +1,11 @@
 import { db } from "@/db";
 import { customers, salesInvoices, salesReceipts, salesCreditNotes, journalEntries, journalLineItems, accounts, salesReceiptAllocations, creditNoteApplications } from "@/db/schema";
 import { eq, sql, and, gte, lte, ilike, or } from "drizzle-orm";
+import {
+  resolveCashOrBankAccount,
+  resolveReceivableAccount,
+  resolveRevenueAccount,
+} from "./account-resolver";
 
 export async function getCustomerBalances(organizationId: string, searchQuery?: string, page: number = 1, limit: number = 10) {
   const offset = (page - 1) * limit;
@@ -180,55 +185,24 @@ export async function createReceipt(input: {
       );
     }
 
-    // 3. Find System Accounts
-    const allAccounts = await tx.select().from(accounts).where(
-      eq(accounts.organizationId, input.organizationId)
-    );
+    // 3. Find System Accounts (auto-seed default COA if missing)
+    const loadActiveAccounts = () =>
+      tx
+        .select()
+        .from(accounts)
+        .where(and(eq(accounts.organizationId, input.organizationId), eq(accounts.isActive, true)));
 
-    const arAccount = allAccounts.find(a => 
-      a.controlAccountType === 'ACCOUNTS_RECEIVABLE' || 
-      a.controlAccountType === 'CUSTOMER_RECEIVABLE' ||
-      a.code === '1210' ||
-      a.code === 'AR-CTRL' ||
-      a.name.toLowerCase().includes('accounts receivable')
-    );
+    let allAccounts = await loadActiveAccounts();
+    let arAccount = resolveReceivableAccount(allAccounts);
+    let depositAccount = resolveCashOrBankAccount(allAccounts, input.paymentMethod);
 
-    const methodUpper = String(input.paymentMethod || 'CASH').trim().toUpperCase();
-    const isCashPayment = methodUpper === 'CASH';
-
-    const cashInHandAccount = allAccounts.find(a =>
-      a.code === '1110' ||
-      a.code === 'CASH-001' ||
-      a.controlAccountType === 'CASH' ||
-      a.name.toLowerCase().includes('cash in hand')
-    );
-
-    const mainBankAccount =
-      allAccounts.find(a =>
-        a.code === 'BANK-001' ||
-        a.name.toLowerCase().includes('main bank') ||
-        a.name.toLowerCase().includes('main account')
-      ) ||
-      allAccounts.find(a =>
-        a.code === '1130' ||
-        a.name.toLowerCase().includes('bank') ||
-        a.name.toLowerCase().includes('upi')
-      );
-
-    const fallbackCashOrBank = allAccounts.find(a =>
-      a.controlAccountType === 'CASH_AND_BANK' ||
-      a.controlAccountType === 'CASH' ||
-      a.code === '1110' ||
-      a.code === '1130' ||
-      a.code === 'CASH-001' ||
-      a.code === 'BANK-001' ||
-      a.name.toLowerCase().includes('cash in hand') ||
-      a.name.toLowerCase().includes('bank')
-    );
-
-    const depositAccount = isCashPayment
-      ? (cashInHandAccount || fallbackCashOrBank)
-      : (mainBankAccount || fallbackCashOrBank);
+    if (!arAccount || !depositAccount) {
+      const { seedDefaultChartOfAccounts } = await import("@/domains/accounts/seeder");
+      await seedDefaultChartOfAccounts(input.organizationId, tx);
+      allAccounts = await loadActiveAccounts();
+      arAccount = resolveReceivableAccount(allAccounts);
+      depositAccount = resolveCashOrBankAccount(allAccounts, input.paymentMethod);
+    }
 
     if (!arAccount || !depositAccount) {
       throw new Error("Critical system accounts (AR or CASH/BANK) are not configured.");
@@ -404,26 +378,24 @@ export async function createSalesInvoice(input: {
       createdUserId: "00000000-0000-0000-0000-000000000000"
     }).returning();
 
-    // 2. Find System Accounts
-    const allAccounts = await tx.select().from(accounts).where(
-      eq(accounts.organizationId, input.organizationId)
-    );
+    // 2. Find System Accounts (auto-seed default COA if missing)
+    const loadActiveAccounts = () =>
+      tx
+        .select()
+        .from(accounts)
+        .where(and(eq(accounts.organizationId, input.organizationId), eq(accounts.isActive, true)));
 
-    const arAccount = allAccounts.find(a => 
-      a.controlAccountType === 'ACCOUNTS_RECEIVABLE' || 
-      a.controlAccountType === 'CUSTOMER_RECEIVABLE' ||
-      a.code === '1210' ||
-      a.code === 'AR-CTRL' ||
-      a.name.toLowerCase().includes('accounts receivable')
-    );
-    const revenueAccount = allAccounts.find(a => 
-      a.controlAccountType === 'REVENUE_SALES' || 
-      a.controlAccountType === 'REVENUE' ||
-      a.code === '1001' ||
-      a.code === '4100' ||
-      a.name.toLowerCase().includes('sales') ||
-      a.name.toLowerCase().includes('revenue')
-    );
+    let allAccounts = await loadActiveAccounts();
+    let arAccount = resolveReceivableAccount(allAccounts);
+    let revenueAccount = resolveRevenueAccount(allAccounts);
+
+    if (!arAccount || !revenueAccount) {
+      const { seedDefaultChartOfAccounts } = await import("@/domains/accounts/seeder");
+      await seedDefaultChartOfAccounts(input.organizationId, tx);
+      allAccounts = await loadActiveAccounts();
+      arAccount = resolveReceivableAccount(allAccounts);
+      revenueAccount = resolveRevenueAccount(allAccounts);
+    }
 
     if (!arAccount || !revenueAccount) {
       throw new Error("Critical system accounts (AR or REVENUE) are not configured.");
@@ -494,14 +466,24 @@ export async function createCreditNote(input: {
       status: 'issued'
     }).returning();
 
-    // 2. Find System Accounts
-    const systemAccounts = await tx.select().from(accounts).where(and(
-      eq(accounts.organizationId, input.organizationId),
-      eq(accounts.isSystemAccount, true)
-    ));
+    // 2. Find System Accounts (auto-seed default COA if missing)
+    const loadActiveAccounts = () =>
+      tx
+        .select()
+        .from(accounts)
+        .where(and(eq(accounts.organizationId, input.organizationId), eq(accounts.isActive, true)));
 
-    const arAccount = systemAccounts.find(a => a.controlAccountType === 'ACCOUNTS_RECEIVABLE');
-    const revenueAccount = systemAccounts.find(a => a.controlAccountType === 'REVENUE_SALES');
+    let allAccounts = await loadActiveAccounts();
+    let arAccount = resolveReceivableAccount(allAccounts);
+    let revenueAccount = resolveRevenueAccount(allAccounts);
+
+    if (!arAccount || !revenueAccount) {
+      const { seedDefaultChartOfAccounts } = await import("@/domains/accounts/seeder");
+      await seedDefaultChartOfAccounts(input.organizationId, tx);
+      allAccounts = await loadActiveAccounts();
+      arAccount = resolveReceivableAccount(allAccounts);
+      revenueAccount = resolveRevenueAccount(allAccounts);
+    }
 
     if (!arAccount || !revenueAccount) {
       throw new Error("Critical system accounts (AR or REVENUE) are not configured.");

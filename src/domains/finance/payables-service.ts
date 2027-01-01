@@ -2,7 +2,11 @@ import { db } from "@/db";
 import { vendors, purchaseBills, supplierInvoices, payments, purchasePayments, purchaseDebitNotes, journalEntries, journalLineItems, accounts, accountGroups, accountTypes, purchasePaymentAllocations } from "@/db/schema";
 import { eq, sql, and } from "drizzle-orm";
 import { v4 as uuidv4 } from 'uuid';
-import { resolveExpenseAccount } from './account-resolver';
+import {
+  resolveCashOrBankAccount,
+  resolveExpenseAccount,
+  resolvePayableAccount,
+} from './account-resolver';
 
 export async function getVendorBalances(organizationId: string, locationId?: string) {
   const invoiceJoinCondition = locationId
@@ -86,14 +90,24 @@ export async function createVendorPayment(input: {
       );
     }
 
-    // 3. Find System Accounts
-    const systemAccounts = await tx.select().from(accounts).where(and(
-      eq(accounts.organizationId, input.organizationId),
-      eq(accounts.isSystemAccount, true)
-    ));
+    // 3. Find System Accounts (auto-seed default COA if missing)
+    const loadActiveAccounts = () =>
+      tx
+        .select()
+        .from(accounts)
+        .where(and(eq(accounts.organizationId, input.organizationId), eq(accounts.isActive, true)));
 
-    const apAccount = systemAccounts.find(a => a.controlAccountType === 'ACCOUNTS_PAYABLE');
-    const cashAccount = systemAccounts.find(a => a.controlAccountType === 'CASH_AND_BANK' || a.controlAccountType === 'CASH');
+    let allAccounts = await loadActiveAccounts();
+    let apAccount = resolvePayableAccount(allAccounts);
+    let cashAccount = resolveCashOrBankAccount(allAccounts, input.paymentMethod);
+
+    if (!apAccount || !cashAccount) {
+      const { seedDefaultChartOfAccounts } = await import("@/domains/accounts/seeder");
+      await seedDefaultChartOfAccounts(input.organizationId, tx);
+      allAccounts = await loadActiveAccounts();
+      apAccount = resolvePayableAccount(allAccounts);
+      cashAccount = resolveCashOrBankAccount(allAccounts, input.paymentMethod);
+    }
 
     if (!apAccount || !cashAccount) {
       throw new Error("Critical system accounts (AP or CASH) are not configured.");
@@ -189,29 +203,37 @@ export async function createPurchaseBill(input: {
       status: 'open'
     }).returning();
 
-    // 2. Find System & Expense/COGS Accounts
-    const orgAccounts = await tx
-      .select({
-        id: accounts.id,
-        code: accounts.code,
-        name: accounts.name,
-        isSystemAccount: accounts.isSystemAccount,
-        controlAccountType: accounts.controlAccountType,
-        systemCategory: accountGroups.systemCategory,
-        groupName: accountGroups.name,
-        typeCategory: accountTypes.category,
-      })
-      .from(accounts)
-      .leftJoin(accountGroups, eq(accounts.accountGroupId, accountGroups.id))
-      .leftJoin(accountTypes, eq(accountGroups.accountTypeId, accountTypes.id))
-      .where(and(eq(accounts.organizationId, input.organizationId), eq(accounts.isActive, true)));
+    // 2. Find System & Expense/COGS Accounts (auto-seed default COA if missing)
+    const loadOrgAccounts = () =>
+      tx
+        .select({
+          id: accounts.id,
+          code: accounts.code,
+          name: accounts.name,
+          isSystemAccount: accounts.isSystemAccount,
+          controlAccountType: accounts.controlAccountType,
+          systemCategory: accountGroups.systemCategory,
+          groupName: accountGroups.name,
+          typeCategory: accountTypes.category,
+        })
+        .from(accounts)
+        .leftJoin(accountGroups, eq(accounts.accountGroupId, accountGroups.id))
+        .leftJoin(accountTypes, eq(accountGroups.accountTypeId, accountTypes.id))
+        .where(and(eq(accounts.organizationId, input.organizationId), eq(accounts.isActive, true)));
 
-    const apAccount = orgAccounts.find(
-      a => a.controlAccountType === 'ACCOUNTS_PAYABLE' || a.controlAccountType === 'VENDOR_PAYABLE' || a.code === '2110'
-    );
-
+    let orgAccounts = await loadOrgAccounts();
     const targetCategory = input.expenseCategory || 'COGS';
-    const expenseAccount = resolveExpenseAccount(orgAccounts, targetCategory);
+
+    let apAccount = resolvePayableAccount(orgAccounts);
+    let expenseAccount = resolveExpenseAccount(orgAccounts, targetCategory);
+
+    if (!apAccount || !expenseAccount) {
+      const { seedDefaultChartOfAccounts } = await import("@/domains/accounts/seeder");
+      await seedDefaultChartOfAccounts(input.organizationId, tx);
+      orgAccounts = await loadOrgAccounts();
+      apAccount = resolvePayableAccount(orgAccounts);
+      expenseAccount = resolveExpenseAccount(orgAccounts, targetCategory);
+    }
 
     if (!apAccount || !expenseAccount) {
       throw new Error("Critical system accounts (AP or COGS/EXPENSE) are not configured.");
