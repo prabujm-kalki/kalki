@@ -1,8 +1,34 @@
 import { db } from "@/db";
 import { accountTypes, accountGroups, accounts, accountingMappings } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
-type DbExecutor = Pick<typeof db, "select" | "insert">;
+type DbExecutor = Pick<typeof db, "select" | "insert" | "update">;
+
+export const STANDARD_ACCOUNTING_MAPPINGS: Array<{
+  sourceModule: string;
+  mappingType: string;
+  sourceReferenceId: string;
+  accountCode: string;
+}> = [
+  { sourceModule: "PURCHASE", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "GRNI_SUSPENSE", accountCode: "2105" },
+  { sourceModule: "PURCHASE", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "VENDOR_PAYABLE", accountCode: "2110" },
+  { sourceModule: "PURCHASE", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "BANK_CASH", accountCode: "1130" },
+  { sourceModule: "INVENTORY", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "INVENTORY_ASSET", accountCode: "1310" },
+  { sourceModule: "INVENTORY", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "INVENTORY_CONSUMABLE_EXPENSE", accountCode: "5100" },
+  { sourceModule: "INVENTORY", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "GRNI_SUSPENSE", accountCode: "2105" },
+  { sourceModule: "SALES", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "SALES_REVENUE", accountCode: "4110" },
+  { sourceModule: "SALES", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "TAX_PAYABLE", accountCode: "2220" },
+  { sourceModule: "SALES", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "CASH_SHORTAGE_EXPENSE", accountCode: "6200" },
+  { sourceModule: "SALES", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "CASH_OVERAGE_REVENUE", accountCode: "4110" },
+  { sourceModule: "SALES", mappingType: "PAYMENT_METHOD", sourceReferenceId: "CASH", accountCode: "1110" },
+  { sourceModule: "SALES", mappingType: "PAYMENT_METHOD", sourceReferenceId: "UPI", accountCode: "1130" },
+  { sourceModule: "SALES", mappingType: "PAYMENT_METHOD", sourceReferenceId: "CARD", accountCode: "1130" },
+  { sourceModule: "SYSTEM", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "INTER_BRANCH_RECEIVABLE", accountCode: "1290" },
+  { sourceModule: "SYSTEM", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "INTER_BRANCH_PAYABLE", accountCode: "2190" },
+  { sourceModule: "PAYROLL", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "SALARY_EXPENSE", accountCode: "6110" },
+  { sourceModule: "PAYROLL", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "SALARY_PAYABLE", accountCode: "2310" },
+  { sourceModule: "PAYROLL", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "STATUTORY_PAYABLE", accountCode: "2230" },
+];
 
 /**
  * Idempotently seeds the default Chart of Accounts and standard accounting mappings
@@ -144,33 +170,7 @@ export async function seedDefaultChartOfAccounts(organizationId: string, executo
   }
 
   // 4. Default Accounting Mappings (idempotent via unique constraint)
-  const defaultMappings: Array<{
-    sourceModule: string;
-    mappingType: string;
-    sourceReferenceId: string;
-    accountCode: string;
-  }> = [
-    { sourceModule: "PURCHASE", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "GRNI_SUSPENSE", accountCode: "2105" },
-    { sourceModule: "PURCHASE", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "VENDOR_PAYABLE", accountCode: "2110" },
-    { sourceModule: "PURCHASE", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "BANK_CASH", accountCode: "1130" },
-    { sourceModule: "INVENTORY", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "INVENTORY_ASSET", accountCode: "1310" },
-    { sourceModule: "INVENTORY", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "INVENTORY_CONSUMABLE_EXPENSE", accountCode: "5100" },
-    { sourceModule: "INVENTORY", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "GRNI_SUSPENSE", accountCode: "2105" },
-    { sourceModule: "SALES", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "SALES_REVENUE", accountCode: "4110" },
-    { sourceModule: "SALES", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "TAX_PAYABLE", accountCode: "2220" },
-    { sourceModule: "SALES", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "CASH_SHORTAGE_EXPENSE", accountCode: "6200" },
-    { sourceModule: "SALES", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "CASH_OVERAGE_REVENUE", accountCode: "4110" },
-    { sourceModule: "SALES", mappingType: "PAYMENT_METHOD", sourceReferenceId: "CASH", accountCode: "1110" },
-    { sourceModule: "SALES", mappingType: "PAYMENT_METHOD", sourceReferenceId: "UPI", accountCode: "1130" },
-    { sourceModule: "SALES", mappingType: "PAYMENT_METHOD", sourceReferenceId: "CARD", accountCode: "1130" },
-    { sourceModule: "SYSTEM", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "INTER_BRANCH_RECEIVABLE", accountCode: "1290" },
-    { sourceModule: "SYSTEM", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "INTER_BRANCH_PAYABLE", accountCode: "2190" },
-    { sourceModule: "PAYROLL", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "SALARY_EXPENSE", accountCode: "6110" },
-    { sourceModule: "PAYROLL", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "SALARY_PAYABLE", accountCode: "2310" },
-    { sourceModule: "PAYROLL", mappingType: "SYSTEM_DEFAULT", sourceReferenceId: "STATUTORY_PAYABLE", accountCode: "2230" },
-  ];
-
-  const mappingRows = defaultMappings
+  const mappingRows = STANDARD_ACCOUNTING_MAPPINGS
     .filter((m) => Boolean(accountMap[m.accountCode]))
     .map((m) => ({
       organizationId,
@@ -182,5 +182,54 @@ export async function seedDefaultChartOfAccounts(organizationId: string, executo
 
   if (mappingRows.length > 0) {
     await executor.insert(accountingMappings).values(mappingRows).onConflictDoNothing();
+  }
+}
+
+/**
+ * Resets all SYSTEM_DEFAULT accounting mappings for an organization back to the
+ * standard Chart of Accounts defaults, preserving custom PAYMENT_METHOD mappings.
+ */
+export async function resetSystemAccountingMappings(organizationId: string) {
+  await seedDefaultChartOfAccounts(organizationId);
+
+  const orgAccounts = await db
+    .select({ id: accounts.id, code: accounts.code })
+    .from(accounts)
+    .where(and(eq(accounts.organizationId, organizationId), eq(accounts.isActive, true)));
+
+  const codeToId = new Map(orgAccounts.map((a) => [a.code, a.id]));
+  const systemDefaults = STANDARD_ACCOUNTING_MAPPINGS.filter((m) => m.mappingType === "SYSTEM_DEFAULT");
+
+  for (const def of systemDefaults) {
+    const accountId = codeToId.get(def.accountCode);
+    if (!accountId) continue;
+
+    const existing = await db
+      .select({ id: accountingMappings.id })
+      .from(accountingMappings)
+      .where(
+        and(
+          eq(accountingMappings.organizationId, organizationId),
+          eq(accountingMappings.sourceModule, def.sourceModule),
+          eq(accountingMappings.mappingType, def.mappingType),
+          eq(accountingMappings.sourceReferenceId, def.sourceReferenceId)
+        )
+      )
+      .limit(1);
+
+    if (existing[0]) {
+      await db
+        .update(accountingMappings)
+        .set({ accountId, isActive: true, updatedAt: new Date() })
+        .where(eq(accountingMappings.id, existing[0].id));
+    } else {
+      await db.insert(accountingMappings).values({
+        organizationId,
+        sourceModule: def.sourceModule,
+        mappingType: def.mappingType,
+        sourceReferenceId: def.sourceReferenceId,
+        accountId,
+      });
+    }
   }
 }

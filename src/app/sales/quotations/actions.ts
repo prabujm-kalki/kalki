@@ -14,6 +14,7 @@ import {
 } from "@/db/schema";
 import crypto from "crypto";
 import { revalidatePath } from "next/cache";
+import { deductInventoryForSaleLines } from "@/domains/inventory/recipe-deduction.service";
 
 function safeRevalidate(path: string) {
   try {
@@ -676,14 +677,37 @@ export async function convertQuotationToInvoice(quotationId: string) {
       })
       .where(eq(salesQuotations.id, quotationId));
 
+    // Deduct inventory (recipes / direct items) for converted invoice
+    let stockDeduction = null;
+    try {
+      stockDeduction = await deductInventoryForSaleLines({
+        organizationId: quotation.organizationId,
+        locationId: quotation.locationId,
+        referenceId: createdInvoice.id,
+        saleTimestamp: createdInvoice.invoiceDate ?? new Date(),
+        sourceType: "KALKI_POS",
+        providerName: "KALKI_POS",
+        notesPrefix: `Quotation Conversion (${quotation.quotationNumber} -> ${invoiceNumber})`,
+        lines: lines.map((l) => ({
+          itemId: l.itemId || null,
+          itemName: l.itemName,
+          quantity: parseFloat(String(l.quantity)) || 0,
+        })),
+      });
+    } catch (dedErr) {
+      console.error("[convertQuotationToInvoice] Inventory deduction failed:", dedErr);
+    }
+
     safeRevalidate("/sales/quotations");
     safeRevalidate("/sales/invoices");
+    safeRevalidate("/inventory");
     return {
       success: true,
       data: {
         invoiceId: createdInvoice.id,
         invoiceNumber: createdInvoice.invoiceNumber,
         grandTotal: createdInvoice.grandTotal,
+        stockDeduction,
       },
     };
   } catch (err: any) {

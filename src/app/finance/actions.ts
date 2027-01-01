@@ -3,6 +3,7 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { getChartOfAccounts, createAccount, getAccountingMappings, createAccountingMapping } from "@/domains/accounts/service";
+import { resetSystemAccountingMappings } from "@/domains/accounts/seeder";
 import { processManualJournalEntry } from "@/domains/finance/event-engine";
 import { ManualJournalPayload } from "@/domains/finance/types";
 import { db } from "@/db";
@@ -124,6 +125,18 @@ export async function saveAccountingMapping(input: {
   try {
     const mapping = await createAccountingMapping(input);
     return { success: true, data: mapping };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+}
+
+export async function resetStandardSystemMappings(organizationId: string) {
+  const session = await getAuthSession();
+  if (!session?.user) throw new Error("Unauthorized");
+
+  try {
+    await resetSystemAccountingMappings(organizationId);
+    return { success: true };
   } catch (error: any) {
     return { success: false, error: error.message };
   }
