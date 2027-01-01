@@ -21,6 +21,76 @@ async function getAuthSession() {
 }
 
 /**
+ * Upserts a SYSTEM_DEFAULT accounting mapping, falling back to select-then-update/insert
+ * if the database is missing the composite unique constraint (PG error 42P10).
+ */
+async function upsertSystemMapping(
+  organizationId: string,
+  sourceReferenceId: string,
+  accountId: string
+) {
+  const values = {
+    organizationId,
+    sourceModule: "SYSTEM",
+    mappingType: "SYSTEM_DEFAULT",
+    sourceReferenceId,
+    accountId,
+  };
+
+  try {
+    const [upserted] = await db
+      .insert(accountingMappings)
+      .values(values)
+      .onConflictDoUpdate({
+        target: [
+          accountingMappings.organizationId,
+          accountingMappings.sourceModule,
+          accountingMappings.mappingType,
+          accountingMappings.sourceReferenceId,
+        ],
+        set: { accountId, isActive: true },
+      })
+      .returning();
+    return upserted;
+  } catch (err: unknown) {
+    const pgCode =
+      (err as { code?: string; cause?: { code?: string } })?.code ??
+      (err as { cause?: { code?: string } })?.cause?.code;
+    if (pgCode !== "42P10") {
+      throw err;
+    }
+
+    const [existing] = await db
+      .select()
+      .from(accountingMappings)
+      .where(
+        and(
+          eq(accountingMappings.organizationId, organizationId),
+          eq(accountingMappings.sourceModule, "SYSTEM"),
+          eq(accountingMappings.mappingType, "SYSTEM_DEFAULT"),
+          eq(accountingMappings.sourceReferenceId, sourceReferenceId)
+        )
+      )
+      .limit(1);
+
+    if (existing) {
+      const [updated] = await db
+        .update(accountingMappings)
+        .set({ accountId, isActive: true, updatedAt: new Date() })
+        .where(eq(accountingMappings.id, existing.id))
+        .returning();
+      return updated;
+    }
+
+    const [inserted] = await db
+      .insert(accountingMappings)
+      .values(values)
+      .returning();
+    return inserted;
+  }
+}
+
+/**
  * Ensures that INTER_BRANCH_RECEIVABLE and INTER_BRANCH_PAYABLE accounts and mappings
  * exist for the organization. Automatically creates them if not already configured.
  */
@@ -135,41 +205,19 @@ export async function ensureInterBranchSetup(organizationId: string) {
 
   // 4. Create missing mappings for SYSTEM module
   if (!recMapping) {
-    const [insertedRec] = await db.insert(accountingMappings).values({
+    recMapping = await upsertSystemMapping(
       organizationId,
-      sourceModule: "SYSTEM",
-      mappingType: "SYSTEM_DEFAULT",
-      sourceReferenceId: "INTER_BRANCH_RECEIVABLE",
-      accountId: recAccount.id,
-    }).onConflictDoUpdate({
-      target: [
-        accountingMappings.organizationId,
-        accountingMappings.sourceModule,
-        accountingMappings.mappingType,
-        accountingMappings.sourceReferenceId
-      ],
-      set: { accountId: recAccount.id, isActive: true }
-    }).returning();
-    recMapping = insertedRec;
+      "INTER_BRANCH_RECEIVABLE",
+      recAccount.id
+    );
   }
 
   if (!payMapping) {
-    const [insertedPay] = await db.insert(accountingMappings).values({
+    payMapping = await upsertSystemMapping(
       organizationId,
-      sourceModule: "SYSTEM",
-      mappingType: "SYSTEM_DEFAULT",
-      sourceReferenceId: "INTER_BRANCH_PAYABLE",
-      accountId: payAccount.id,
-    }).onConflictDoUpdate({
-      target: [
-        accountingMappings.organizationId,
-        accountingMappings.sourceModule,
-        accountingMappings.mappingType,
-        accountingMappings.sourceReferenceId
-      ],
-      set: { accountId: payAccount.id, isActive: true }
-    }).returning();
-    payMapping = insertedPay;
+      "INTER_BRANCH_PAYABLE",
+      payAccount.id
+    );
   }
 
   return { recMapping, payMapping };

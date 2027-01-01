@@ -400,6 +400,13 @@
       "when": 1791892000000,
       "tag": "0056_b2b_sales_invoices_advance_due",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1798776400000,
+      "tag": "0057_accounting_mappings_unique_constraint",
+      "breakpoints": true
     }
   ]
 }

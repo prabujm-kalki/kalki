@@ -114,6 +114,10 @@ export async function POST(request: Request) {
         isActive: true,
       });
 
+      // Seed default Chart of Accounts and accounting mappings for the new organization
+      const { seedDefaultChartOfAccounts } = await import("@/domains/accounts/seeder");
+      await seedDefaultChartOfAccounts(newOrg.id, tx);
+
       // If initial location details provided (or default location is created)
       let initialLoc = null;
       if (defaultLocationName && defaultLocationName.trim()) {

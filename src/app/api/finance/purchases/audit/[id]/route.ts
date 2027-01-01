@@ -296,6 +296,15 @@ export async function POST(
     });
   } catch (error) {
     console.error('Audit processing error:', error);
-    return NextResponse.json({ error: 'Failed to process audit' }, { status: 500 });
+    const message = error instanceof Error ? error.message : 'Failed to process audit';
+    const isClientOrDomainError =
+      error instanceof Error &&
+      (error.name === 'AccountingError' ||
+        error.name === 'FinanceServiceError' ||
+        message.startsWith('Invalid '));
+    return NextResponse.json(
+      { error: message },
+      { status: isClientOrDomainError ? 422 : 500 }
+    );
   }
 }
