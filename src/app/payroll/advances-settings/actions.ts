@@ -11,8 +11,31 @@ import {
 } from "@/domains/payroll/advances/service";
 import { getSessionContext } from "@/domains/session/service";
 import { db } from "@/db";
-import { roles } from "@/db/schema";
-import { asc } from "drizzle-orm";
+import { roles, advanceTypeDefinitions } from "@/db/schema";
+import { asc, eq } from "drizzle-orm";
+
+const PAYROLL_CONFIG_MANAGE_PERMS = [
+  "*",
+  "payroll.configuration:create",
+  "payroll.configuration:update",
+  "payroll.advances:create",
+  "payroll.advances:update",
+  "payroll.advances:approve",
+  "payroll.advances:write",
+];
+
+function hasManagementAccess(
+  context: Awaited<ReturnType<typeof getSessionContext>>,
+  organizationId: string,
+): boolean {
+  if (context.isOwner) return true;
+  const matchingScopes = (context.scopes || []).filter(
+    (s) => s.organizationId === organizationId,
+  );
+  return matchingScopes.some((scope) =>
+    (scope.permissions || []).some((p) => PAYROLL_CONFIG_MANAGE_PERMS.includes(p)),
+  );
+}
 
 export async function fetchApprovalRolesAction() {
   try {
@@ -57,14 +80,13 @@ export async function createAdvanceTypeAction(payload: Omit<AdvanceTypePayload, 
     
     const context = await getSessionContext(session.user);
     const orgId = clientOrgId || context.scopes?.[0]?.organizationId;
-    const locId = context.scopes?.[0]?.locationId;
+    const locId =
+      context.scopes?.find((s) => s.organizationId === orgId)?.locationId ||
+      context.scopes?.[0]?.locationId;
     if (!orgId) throw new Error("No active organization found");
 
-    if (!context.isOwner) {
-      const perms = context.scopes?.[0]?.permissions || [];
-      if (!perms.includes("payroll:manage") && !perms.includes("payroll:write")) {
-        throw new Error("Unauthorized: Management access required.");
-      }
+    if (!hasManagementAccess(context, orgId)) {
+      throw new Error("Unauthorized: Management access required.");
     }
 
     const created = await createAdvanceType({
@@ -84,11 +106,15 @@ export async function updateAdvanceTypeAction(id: string, payload: Partial<Advan
     if (!session?.user) throw new Error("Unauthorized");
 
     const context = await getSessionContext(session.user);
-    if (!context.isOwner) {
-      const perms = context.scopes?.[0]?.permissions || [];
-      if (!perms.includes("payroll:manage") && !perms.includes("payroll:write")) {
-        throw new Error("Unauthorized: Management access required.");
-      }
+    const [existing] = await db
+      .select({ organizationId: advanceTypeDefinitions.organizationId })
+      .from(advanceTypeDefinitions)
+      .where(eq(advanceTypeDefinitions.id, id))
+      .limit(1);
+    if (!existing) throw new Error("Advance type not found");
+
+    if (!hasManagementAccess(context, existing.organizationId)) {
+      throw new Error("Unauthorized: Management access required.");
     }
 
     const updated = await updateAdvanceType(id, payload);
@@ -104,11 +130,15 @@ export async function deleteAdvanceTypeAction(id: string) {
     if (!session?.user) throw new Error("Unauthorized");
 
     const context = await getSessionContext(session.user);
-    if (!context.isOwner) {
-      const perms = context.scopes?.[0]?.permissions || [];
-      if (!perms.includes("payroll:manage") && !perms.includes("payroll:write")) {
-        throw new Error("Unauthorized: Management access required.");
-      }
+    const [existing] = await db
+      .select({ organizationId: advanceTypeDefinitions.organizationId })
+      .from(advanceTypeDefinitions)
+      .where(eq(advanceTypeDefinitions.id, id))
+      .limit(1);
+    if (!existing) throw new Error("Advance type not found");
+
+    if (!hasManagementAccess(context, existing.organizationId)) {
+      throw new Error("Unauthorized: Management access required.");
     }
 
     await deleteAdvanceType(id);

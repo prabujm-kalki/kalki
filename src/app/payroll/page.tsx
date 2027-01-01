@@ -42,7 +42,7 @@ function PayrollDashboard() {
           >
             <PlayCircle size={18} /> Payroll Processing
           </button>
-          {(session?.isOwner || selected?.permissions?.includes("payroll.advances:read") || selected?.permissions?.includes("payroll.advances:write")) && (
+          {(session?.isOwner || selected?.permissions?.some(p => p === "*" || p.startsWith("payroll.advances:") || p.startsWith("payroll.configuration:"))) && (
             <button
               className={`kalki-module-link ${activeTab === 'advances' ? 'active' : ''}`}
               onClick={() => setActiveTab('advances')}

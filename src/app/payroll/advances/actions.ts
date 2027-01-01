@@ -163,9 +163,12 @@ export async function approveOrRejectAdvanceAction(requestId: string, status: "A
 
     const context = await getSessionContext(session.user);
     
-    // Fetch request info to verify reporting manager status
+    // Fetch request info to verify reporting manager status and organization scope
     const reqInfo = await db
-      .select({ reportingEmployeeId: employees.reportingEmployeeId })
+      .select({
+        organizationId: employeeAdvanceRequests.organizationId,
+        reportingEmployeeId: employees.reportingEmployeeId,
+      })
       .from(employeeAdvanceRequests)
       .innerJoin(employees, eq(employeeAdvanceRequests.employeeId, employees.id))
       .where(eq(employeeAdvanceRequests.id, requestId))
@@ -177,8 +180,15 @@ export async function approveOrRejectAdvanceAction(requestId: string, status: "A
     const currentEmpId = empRecords.length > 0 ? empRecords[0].id : null;
 
     if (!context.isOwner) {
-      const perms = context.scopes?.[0]?.permissions || [];
-      const hasPayrollPerms = perms.includes("payroll:manage") || perms.includes("payroll:write");
+      const approvePerms = [
+        "*",
+        "payroll.advances:approve",
+        "payroll.advances:update",
+        "payroll.advances:write",
+      ];
+      const hasPayrollPerms = (context.scopes || [])
+        .filter((s) => s.organizationId === reqInfo[0].organizationId)
+        .some((s) => (s.permissions || []).some((p) => approvePerms.includes(p)));
       const isReportingManager = currentEmpId && reqInfo[0].reportingEmployeeId === currentEmpId;
       
       if (!hasPayrollPerms && !isReportingManager) {
@@ -202,13 +212,29 @@ export async function fetchPaymentAccountsAction(clientOrgId?: string) {
     if (!organizationId) throw new Error("Organization not found");
 
     const { accounts, accountGroups } = await import("@/db/schema");
+    const { or, inArray, ilike, ne, isNull } = await import("drizzle-orm");
     const rows = await db
       .select({ id: accounts.id, name: accounts.name, code: accounts.code })
       .from(accounts)
       .innerJoin(accountGroups, eq(accounts.accountGroupId, accountGroups.id))
-      .where(and(eq(accounts.organizationId, organizationId), eq(accountGroups.systemCategory, "BANK_CASH")));
+      .where(
+        and(
+          eq(accounts.organizationId, organizationId),
+          eq(accounts.isActive, true),
+          or(
+            eq(accountGroups.systemCategory, "BANK_CASH"),
+            inArray(accountGroups.code, ["1100", "BANK_CASH"]),
+            ilike(accountGroups.name, "%Cash%"),
+            ilike(accountGroups.name, "%Bank%"),
+          ),
+          or(isNull(accounts.controlAccountType), ne(accounts.controlAccountType, "EMPLOYEE_ADVANCE")),
+        ),
+      );
 
-    return { success: true, data: rows };
+    return {
+      success: true,
+      data: rows.filter((r) => !/advance/i.test(r.name)),
+    };
   } catch (err: any) {
     return { success: false, error: err.message };
   }

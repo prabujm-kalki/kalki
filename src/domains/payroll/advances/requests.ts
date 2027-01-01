@@ -511,8 +511,8 @@ export interface DisburseAdvancePayload {
  * - Updates the request status from APPROVED -> DISBURSED.
  */
 export async function disburseAdvanceRequest(data: DisburseAdvancePayload) {
-  const { accounts, accountGroups, journalEntries, journalLineItems } = await import("@/db/schema");
-  const { ilike } = await import("drizzle-orm");
+  const { accounts, accountGroups, accountTypes, journalEntries, journalLineItems } = await import("@/db/schema");
+  const { ilike, inArray, isNull, ne, or } = await import("drizzle-orm");
 
   return await db.transaction(async (tx) => {
     const [existing] = await tx
@@ -566,10 +566,24 @@ export async function disburseAdvanceRequest(data: DisburseAdvancePayload) {
 
     if (!advanceAssetAccount) {
       let [assetGroup] = await tx
-        .select()
+        .select({ id: accountGroups.id })
         .from(accountGroups)
-        .where(eq(accountGroups.organizationId, data.organizationId))
+        .innerJoin(accountTypes, eq(accountGroups.accountTypeId, accountTypes.id))
+        .where(
+          and(
+            eq(accountGroups.organizationId, data.organizationId),
+            eq(accountTypes.category, "ASSET")
+          )
+        )
         .limit(1);
+
+      if (!assetGroup) {
+        [assetGroup] = await tx
+          .select({ id: accountGroups.id })
+          .from(accountGroups)
+          .where(eq(accountGroups.organizationId, data.organizationId))
+          .limit(1);
+      }
 
       if (!assetGroup) {
         throw new Error("No Account Group found for this organization. Please configure Chart of Accounts.");
@@ -606,16 +620,25 @@ export async function disburseAdvanceRequest(data: DisburseAdvancePayload) {
     }
 
     if (!paymentAccount) {
-      const bankCashAccounts = await tx
-        .select({ id: accounts.id, name: accounts.name })
-        .from(accounts)
-        .innerJoin(accountGroups, eq(accounts.accountGroupId, accountGroups.id))
-        .where(
-          and(
-            eq(accounts.organizationId, data.organizationId),
-            eq(accountGroups.systemCategory, "BANK_CASH")
+      const bankCashAccounts = (
+        await tx
+          .select({ id: accounts.id, name: accounts.name })
+          .from(accounts)
+          .innerJoin(accountGroups, eq(accounts.accountGroupId, accountGroups.id))
+          .where(
+            and(
+              eq(accounts.organizationId, data.organizationId),
+              eq(accounts.isActive, true),
+              or(
+                eq(accountGroups.systemCategory, "BANK_CASH"),
+                inArray(accountGroups.code, ["1100", "BANK_CASH"]),
+                ilike(accountGroups.name, "%Cash%"),
+                ilike(accountGroups.name, "%Bank%")
+              ),
+              or(isNull(accounts.controlAccountType), ne(accounts.controlAccountType, "EMPLOYEE_ADVANCE"))
+            )
           )
-        );
+      ).filter((a) => !/advance/i.test(a.name));
 
       if (data.paymentMode === "CASH") {
         paymentAccount =
