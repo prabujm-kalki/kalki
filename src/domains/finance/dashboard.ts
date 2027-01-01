@@ -86,6 +86,8 @@ async function resolveDashboardAccountSets(organizationId: string): Promise<Reso
         id: accountGroups.id,
         parentId: accountGroups.parentGroupId,
         systemCategory: accountGroups.systemCategory,
+        code: accountGroups.code,
+        name: accountGroups.name,
       })
       .from(accountGroups)
       .where(eq(accountGroups.organizationId, organizationId)),
@@ -95,6 +97,7 @@ async function resolveDashboardAccountSets(organizationId: string): Promise<Reso
         accountGroupId: accounts.accountGroupId,
         controlAccountType: accounts.controlAccountType,
         code: accounts.code,
+        name: accounts.name,
       })
       .from(accounts)
       .where(eq(accounts.organizationId, organizationId)),
@@ -108,9 +111,11 @@ async function resolveDashboardAccountSets(organizationId: string): Promise<Reso
     else childrenByParent.set(g.parentId, [g.id]);
   }
 
-  const getGroupIdsForCategory = (category: string): Set<string> => {
+  const getGroupIdsForPredicate = (
+    predicate: (g: (typeof allGroups)[number]) => boolean
+  ): Set<string> => {
     const valid = new Set<string>();
-    const queue = allGroups.filter((g) => g.systemCategory === category).map((g) => g.id);
+    const queue = allGroups.filter(predicate).map((g) => g.id);
     while (queue.length > 0) {
       const id = queue.shift()!;
       if (valid.has(id)) continue;
@@ -121,7 +126,19 @@ async function resolveDashboardAccountSets(organizationId: string): Promise<Reso
     return valid;
   };
 
-  const bankCashGroups = getGroupIdsForCategory("BANK_CASH");
+  const getGroupIdsForCategory = (category: string): Set<string> =>
+    getGroupIdsForPredicate((g) => g.systemCategory === category);
+
+  const bankCashGroups = getGroupIdsForPredicate((g) => {
+    const nameLower = (g.name || "").toLowerCase();
+    return (
+      g.systemCategory === "BANK_CASH" ||
+      g.code === "1100" ||
+      g.code === "CCE" ||
+      nameLower.includes("cash") ||
+      nameLower.includes("bank")
+    );
+  });
   const revenueGroups = getGroupIdsForCategory("REVENUE");
   const cogsGroups = getGroupIdsForCategory("COGS");
   const opexGroups = getGroupIdsForCategory("OPERATING_EXPENSE");
@@ -574,25 +591,26 @@ export async function getFinanceDashboardMetrics(
   const recentEntryIds = recentEntries.map((e) => e.id);
 
   // Run remaining dependent queries in parallel:
-  // 1) Sales receivables fallback (only if ledger AR is 0)
-  // 2) Combined purchaseOrders count for audit + pendingBills
-  // 3) Single batch query for all recentEntries' journalLineItems
+  // 1) Sales receivables fallback (if ledger AR is <= 0, e.g. Sales/Quotation invoices without JEs)
+  // 2) Payables fallback (if ledger AP is <= 0)
+  // 3) Combined purchaseOrders count for audit + pendingBills
+  // 4) Single batch query for all recentEntries' journalLineItems
   const [salesArFallback, payablesFallback, [poCounts], recentLines] = await Promise.all([
     getSalesReceivablesFallback(
       organizationId,
       locationId,
       asOfDate,
       priorEndStr,
-      ledgerReceivables === 0,
-      pLedgerReceivables === 0
+      ledgerReceivables <= 0,
+      pLedgerReceivables <= 0
     ),
     getPayablesFallback(
       organizationId,
       locationId,
       asOfDate,
       priorEndStr,
-      ledgerPayables === 0,
-      pLedgerPayables === 0
+      ledgerPayables <= 0,
+      pLedgerPayables <= 0
     ),
     db
       .select({
@@ -615,10 +633,10 @@ export async function getFinanceDashboardMetrics(
       : Promise.resolve([]),
   ]);
 
-  const receivablesBalance = ledgerReceivables !== 0 ? ledgerReceivables : salesArFallback.curr;
-  const pReceivablesBalance = pLedgerReceivables !== 0 ? pLedgerReceivables : salesArFallback.prior;
-  const payablesBalance = ledgerPayables !== 0 ? ledgerPayables : payablesFallback.curr;
-  const pPayablesBalance = pLedgerPayables !== 0 ? pLedgerPayables : payablesFallback.prior;
+  const receivablesBalance = ledgerReceivables > 0 ? ledgerReceivables : salesArFallback.curr;
+  const pReceivablesBalance = pLedgerReceivables > 0 ? pLedgerReceivables : salesArFallback.prior;
+  const payablesBalance = ledgerPayables > 0 ? ledgerPayables : payablesFallback.curr;
+  const pPayablesBalance = pLedgerPayables > 0 ? pLedgerPayables : payablesFallback.prior;
 
   const getPct = (curr: number, prev: number) => {
     if (prev === 0) return curr === 0 ? undefined : curr > 0 ? 100 : -100;
