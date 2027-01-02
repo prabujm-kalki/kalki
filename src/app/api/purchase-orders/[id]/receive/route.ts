@@ -16,6 +16,7 @@ import {
   getLocationBusinessDayStartTime,
   resolveEmployeeIdForLocation,
 } from "@/domains/inventory/ledger-core";
+import { resolveGrnStockConversion } from "@/domains/inventory/uom";
 import { eq, and } from "drizzle-orm";
 import { promises as fs } from "fs";
 import path from "path";
@@ -112,6 +113,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
               id: items.id,
               nameEn: items.nameEn,
               unit: items.unit,
+              purchaseUnit: items.purchaseUnit,
+              purchaseUnitConversion: items.purchaseUnitConversion,
               currentPrice: items.currentPrice,
               isTrackable: items.isTrackable,
               isInventoryTracked: items.isInventoryTracked,
@@ -198,20 +201,36 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
                   .where(eq(vendorItems.id, vItem.id));
               }
 
-              await appendLedgerEntry(tx, {
-                organizationId: po.organizationId,
-                locationId: po.locationId,
-                vendorItemId: vItem.id,
-                eventType: "RECEIPT",
-                quantityChange: rQty,
-                recordedByEmployeeId,
-                referenceId: po.id,
-                businessDate,
-                unitCost: unitCost > 0 ? unitCost : null,
-                sourceType: "PO_GRN",
-                notes: `PO Receipt (GRN): ${po.poNumber || po.id.slice(0, 8)}`,
+              const conv = resolveGrnStockConversion({
+                receivedOrderQty: rQty,
+                orderUnitRate: unitCost,
+                receivedStockQty: line.receivedStockQuantity,
+                baseUnit: itemMeta.unit,
+                purchaseUnit: itemMeta.purchaseUnit,
+                purchaseUnitConversion: itemMeta.purchaseUnitConversion,
               });
-              receiptsPosted++;
+
+              if (conv.stockQty > 0) {
+                const poLabel = po.poNumber || po.id.slice(0, 8);
+                const grnNotes = conv.requiresDualUnit
+                  ? `PO Receipt (GRN): ${poLabel} (${rQty} ${conv.orderUnit} → ${conv.stockQty} ${conv.baseUnit})`
+                  : `PO Receipt (GRN): ${poLabel}`;
+
+                await appendLedgerEntry(tx, {
+                  organizationId: po.organizationId,
+                  locationId: po.locationId,
+                  vendorItemId: vItem.id,
+                  eventType: "RECEIPT",
+                  quantityChange: conv.stockQty,
+                  recordedByEmployeeId,
+                  referenceId: po.id,
+                  businessDate,
+                  unitCost: conv.stockUnitCost > 0 ? conv.stockUnitCost : null,
+                  sourceType: "PO_GRN",
+                  notes: grnNotes,
+                });
+                receiptsPosted++;
+              }
             }
           }
         }

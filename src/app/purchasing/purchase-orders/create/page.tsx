@@ -545,7 +545,8 @@ export default function CreatePOPage() {
                     .map((item) => {
                     const index = vendorItems.findIndex((v) => v.id === item.id);
                     if (index === -1) return null;
-                    const purchaseUnitDisplay = item.purchaseUnit ? ` ${item.purchaseUnit}` : '';
+                    const effectiveOrderUnit = item.purchaseUnit || item.unitOfMeasure || '';
+                    const purchaseUnitDisplay = effectiveOrderUnit ? ` ${effectiveOrderUnit}` : '';
                     const dayOfWeek = new Date().getDay();
                     const activeSurgePct = dayOfWeek === 5 ? Number(item.fridaySurge || 0) : dayOfWeek === 6 ? Number(item.saturdaySurge || 0) : 0;
                     const surgeMult = activeSurgePct > 0 ? 1 + (activeSurgePct / 100) : 1;

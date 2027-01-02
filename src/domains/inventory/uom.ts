@@ -327,3 +327,69 @@ export function computeBaseUnitCost(params: {
   }
   return Number(baseRate.toFixed(4));
 }
+
+/**
+ * Resolves the inventory stock quantity (in `baseUnit`) and per-base-unit cost
+ * when receiving a PO line ordered in `purchaseUnit` (or `baseUnit`).
+ * Supports explicit `receivedStockQuantity` overrides for catch-weight / variable-yield
+ * items (e.g. ordered 2 Kg, counted 17 Pieces).
+ */
+export function resolveGrnStockConversion(params: {
+  receivedOrderQty: number;
+  orderUnitRate: number;
+  receivedStockQty?: number | string | null;
+  baseUnit: string;
+  purchaseUnit?: string | null;
+  purchaseUnitConversion?: number | string | null;
+}): {
+  orderUnit: string;
+  baseUnit: string;
+  requiresDualUnit: boolean;
+  stockQty: number;
+  stockUnitCost: number;
+} {
+  const orderQty = Number(params.receivedOrderQty) || 0;
+  const orderRate = Number(params.orderUnitRate) || 0;
+  const baseUnit = (params.baseUnit || "").trim() || "pcs";
+  const orderUnit = (params.purchaseUnit || "").trim() || baseUnit;
+  const requiresDualUnit = normalizeUnit(orderUnit) !== normalizeUnit(baseUnit);
+
+  let stockQty = 0;
+  if (orderQty > 0) {
+    const explicitStock =
+      params.receivedStockQty !== undefined &&
+      params.receivedStockQty !== null &&
+      String(params.receivedStockQty).trim() !== ""
+        ? Number(params.receivedStockQty)
+        : NaN;
+
+    if (Number.isFinite(explicitStock) && explicitStock > 0) {
+      stockQty = Number(explicitStock.toFixed(4));
+    } else if (requiresDualUnit) {
+      stockQty = Number(
+        convertQuantity(orderQty, orderUnit, baseUnit, {
+          baseUnit,
+          purchaseUnit: params.purchaseUnit,
+          purchaseUnitConversion: params.purchaseUnitConversion,
+        }).toFixed(4),
+      );
+    } else {
+      stockQty = Number(orderQty.toFixed(4));
+    }
+  }
+
+  const stockUnitCost =
+    stockQty > 0 && orderRate > 0
+      ? Number(((orderQty * orderRate) / stockQty).toFixed(4))
+      : orderRate > 0
+        ? Number(orderRate.toFixed(4))
+        : 0;
+
+  return {
+    orderUnit,
+    baseUnit,
+    requiresDualUnit,
+    stockQty,
+    stockUnitCost,
+  };
+}

@@ -4,13 +4,21 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter, useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, AlertCircle, PackageCheck } from "lucide-react";
+import { resolveGrnStockConversion } from "@/domains/inventory/uom";
 
 interface ReceiveLineItem {
   id: string;
   itemId: string;
   itemName: string;
+  unit: string;
+  purchaseUnit: string | null;
+  purchaseUnitConversion: number | null;
+  orderUnit: string;
+  requiresDualUnit: boolean;
   orderedQuantity: string;
   receivedQuantity: string;
+  receivedStockQuantity: string;
+  stockCountOverridden: boolean;
   isZero: boolean;
   acknowledged: boolean;
   actionTaken: "OK" | "ZERO" | "MODIFIED" | null;
@@ -61,16 +69,32 @@ export default function POReceivePage() {
       // Only display items that were actually ordered (orderedQuantity > 0)
       const initializedLines: ReceiveLineItem[] = (data.lines || [])
         .filter((l: any) => Number(l.orderedQuantity || 0) > 0)
-        .map((l: any) => ({
-          id: l.id,
-          itemId: l.itemId,
-          itemName: l.itemName,
-          orderedQuantity: l.orderedQuantity,
-          receivedQuantity: l.orderedQuantity,
-          isZero: false,
-          acknowledged: false,
-          actionTaken: null,
-        }));
+        .map((l: any) => {
+          const conv = resolveGrnStockConversion({
+            receivedOrderQty: Number(l.orderedQuantity || 0),
+            orderUnitRate: 0,
+            baseUnit: l.unit || "",
+            purchaseUnit: l.purchaseUnit || null,
+            purchaseUnitConversion: l.purchaseUnitConversion ?? null,
+          });
+          return {
+            id: l.id,
+            itemId: l.itemId,
+            itemName: l.itemName,
+            unit: l.unit || "",
+            purchaseUnit: l.purchaseUnit || null,
+            purchaseUnitConversion: l.purchaseUnitConversion ? Number(l.purchaseUnitConversion) : null,
+            orderUnit: conv.orderUnit,
+            requiresDualUnit: conv.requiresDualUnit,
+            orderedQuantity: l.orderedQuantity,
+            receivedQuantity: l.orderedQuantity,
+            receivedStockQuantity: conv.requiresDualUnit ? String(conv.stockQty) : l.orderedQuantity,
+            stockCountOverridden: false,
+            isZero: false,
+            acknowledged: false,
+            actionTaken: null,
+          };
+        });
       setLines(initializedLines);
     } catch (err: any) {
       setError(err.message || "Failed to load PO details");
@@ -83,20 +107,53 @@ export default function POReceivePage() {
     fetchPODetails();
   }, [fetchPODetails]);
 
+  const computeDefaultStockQty = (line: ReceiveLineItem, orderQtyStr: string): string => {
+    const qty = Number(orderQtyStr || 0);
+    if (qty <= 0) return "0";
+    const conv = resolveGrnStockConversion({
+      receivedOrderQty: qty,
+      orderUnitRate: 0,
+      baseUnit: line.unit,
+      purchaseUnit: line.purchaseUnit,
+      purchaseUnitConversion: line.purchaseUnitConversion,
+    });
+    return String(conv.stockQty);
+  };
+
   const handleQtyChange = (index: number, value: string) => {
     const newLines = [...lines];
+    const line = newLines[index];
     const isZero = Number(value) === 0;
-    const isFull = Number(value) === Number(newLines[index].orderedQuantity);
-    newLines[index].receivedQuantity = value;
-    newLines[index].isZero = isZero;
-    newLines[index].acknowledged = true;
-    newLines[index].actionTaken = isFull ? "OK" : (isZero ? "ZERO" : "MODIFIED");
+    const isFull = Number(value) === Number(line.orderedQuantity);
+    line.receivedQuantity = value;
+    if (line.requiresDualUnit && !line.stockCountOverridden) {
+      line.receivedStockQuantity = computeDefaultStockQty(line, value);
+    }
+    line.isZero = isZero;
+    line.acknowledged = true;
+    line.actionTaken = isFull ? "OK" : (isZero ? "ZERO" : "MODIFIED");
+    setLines(newLines);
+  };
+
+  const handleStockQtyChange = (index: number, value: string) => {
+    const newLines = [...lines];
+    const line = newLines[index];
+    line.receivedStockQuantity = value;
+    line.stockCountOverridden = true;
+    line.acknowledged = true;
+    if (!line.actionTaken) {
+      const isZero = Number(line.receivedQuantity) === 0;
+      const isFull = Number(line.receivedQuantity) === Number(line.orderedQuantity);
+      line.actionTaken = isFull ? "OK" : (isZero ? "ZERO" : "MODIFIED");
+    }
     setLines(newLines);
   };
 
   const handleSetZero = (index: number) => {
     const newLines = [...lines];
     newLines[index].receivedQuantity = "0";
+    newLines[index].receivedStockQuantity = "0";
+    newLines[index].stockCountOverridden = false;
     newLines[index].isZero = true;
     newLines[index].acknowledged = true;
     newLines[index].actionTaken = "ZERO";
@@ -105,10 +162,14 @@ export default function POReceivePage() {
 
   const handleSetOk = (index: number) => {
     const newLines = [...lines];
-    newLines[index].receivedQuantity = newLines[index].orderedQuantity;
-    newLines[index].isZero = false;
-    newLines[index].acknowledged = true;
-    newLines[index].actionTaken = "OK";
+    const line = newLines[index];
+    line.receivedQuantity = line.orderedQuantity;
+    if (line.requiresDualUnit && !line.stockCountOverridden) {
+      line.receivedStockQuantity = computeDefaultStockQty(line, line.orderedQuantity);
+    }
+    line.isZero = false;
+    line.acknowledged = true;
+    line.actionTaken = "OK";
     setLines(newLines);
   };
 
@@ -132,7 +193,8 @@ export default function POReceivePage() {
           receivedLines: lines.map(l => ({
             id: l.id,
             orderedQuantity: l.orderedQuantity,
-            receivedQuantity: l.receivedQuantity
+            receivedQuantity: l.receivedQuantity,
+            ...(l.requiresDualUnit ? { receivedStockQuantity: l.receivedStockQuantity } : {}),
           }))
         }),
       });
@@ -394,30 +456,69 @@ export default function POReceivePage() {
                     }}
                   >
                     <td style={{ padding: "12px 16px", fontWeight: 600, color: "#1e293b" }}>
-                      {line.itemName}
+                      <div>{line.itemName}</div>
+                      {line.requiresDualUnit && (
+                        <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 500, marginTop: "2px" }}>
+                          Ordered in {line.orderUnit} → Stocked in {line.unit}
+                          {line.purchaseUnitConversion ? ` (est. 1 ${line.orderUnit} ≈ ${line.purchaseUnitConversion} ${line.unit})` : ""}
+                        </div>
+                      )}
                     </td>
                     <td style={{ padding: "12px 16px", textAlign: "center", fontWeight: 600, color: "#0f172a" }}>
-                      {line.orderedQuantity}
+                      {line.orderedQuantity} <span style={{ fontSize: "11px", color: "#64748b", fontWeight: 500 }}>{line.orderUnit}</span>
                     </td>
                     <td style={{ padding: "12px 16px", textAlign: "center" }}>
-                      <input 
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={line.receivedQuantity}
-                        onChange={(e) => handleQtyChange(idx, e.target.value)}
-                        style={{ 
-                          width: "110px", 
-                          padding: "7px 10px", 
-                          borderRadius: "6px", 
-                          border: line.isZero ? "1px solid #f87171" : (isAck ? "1px solid #86efac" : "1px solid #cbd5e1"), 
-                          textAlign: "center",
-                          fontSize: "13px",
-                          fontWeight: 600,
-                          backgroundColor: line.isZero ? "#fee2e2" : "#ffffff",
-                          color: line.isZero ? "#b91c1c" : "#0f172a"
-                        }}
-                      />
+                      <div style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", gap: "6px" }}>
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                          <input 
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={line.receivedQuantity}
+                            onChange={(e) => handleQtyChange(idx, e.target.value)}
+                            style={{ 
+                              width: "90px", 
+                              padding: "7px 10px", 
+                              borderRadius: "6px", 
+                              border: line.isZero ? "1px solid #f87171" : (isAck ? "1px solid #86efac" : "1px solid #cbd5e1"), 
+                              textAlign: "center",
+                              fontSize: "13px",
+                              fontWeight: 600,
+                              backgroundColor: line.isZero ? "#fee2e2" : "#ffffff",
+                              color: line.isZero ? "#b91c1c" : "#0f172a"
+                            }}
+                          />
+                          <span style={{ fontSize: "12px", fontWeight: 600, color: "#475569", minWidth: "32px", textAlign: "left" }}>
+                            {line.orderUnit}
+                          </span>
+                        </div>
+                        {line.requiresDualUnit && !line.isZero && (
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={line.receivedStockQuantity}
+                              onChange={(e) => handleStockQtyChange(idx, e.target.value)}
+                              title={`Actual inventory count in ${line.unit}`}
+                              style={{
+                                width: "90px",
+                                padding: "5px 8px",
+                                borderRadius: "6px",
+                                border: "1px solid #38bdf8",
+                                textAlign: "center",
+                                fontSize: "12px",
+                                fontWeight: 700,
+                                backgroundColor: "#f0f9ff",
+                                color: "#0369a1",
+                              }}
+                            />
+                            <span style={{ fontSize: "11px", fontWeight: 600, color: "#0369a1", minWidth: "32px", textAlign: "left" }}>
+                              {line.unit}
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     </td>
                     <td style={{ padding: "12px 16px", textAlign: "center" }}>
                       {!isAck ? (
@@ -536,7 +637,10 @@ export default function POReceivePage() {
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "8px" }}>
                     <div>
                       <div style={{ fontWeight: 700, fontSize: "14px", color: "#0f172a" }}>{line.itemName}</div>
-                      <div style={{ fontSize: "12px", color: "#64748b" }}>Ordered: <strong>{line.orderedQuantity}</strong></div>
+                      <div style={{ fontSize: "12px", color: "#64748b" }}>
+                        Ordered: <strong>{line.orderedQuantity} {line.orderUnit}</strong>
+                        {line.requiresDualUnit ? ` • Stocked in ${line.unit}` : ""}
+                      </div>
                     </div>
                     <div>
                       {!isAck ? (
@@ -560,27 +664,54 @@ export default function POReceivePage() {
                   </div>
 
                   {/* Quantity input & quick buttons */}
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "10px", gap: "8px" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                      <span style={{ fontSize: "12px", color: "#64748b", fontWeight: 600 }}>Received:</span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={line.receivedQuantity}
-                        onChange={(e) => handleQtyChange(idx, e.target.value)}
-                        style={{
-                          width: "75px",
-                          padding: "6px 8px",
-                          borderRadius: "6px",
-                          border: line.isZero ? "1px solid #f87171" : (isAck ? "1px solid #86efac" : "1px solid #cbd5e1"),
-                          textAlign: "center",
-                          fontSize: "13px",
-                          fontWeight: 700,
-                          backgroundColor: line.isZero ? "#fee2e2" : "#ffffff",
-                          color: line.isZero ? "#b91c1c" : "#0f172a",
-                        }}
-                      />
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "10px", gap: "8px", flexWrap: "wrap" }}>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                        <span style={{ fontSize: "12px", color: "#64748b", fontWeight: 600 }}>Received:</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={line.receivedQuantity}
+                          onChange={(e) => handleQtyChange(idx, e.target.value)}
+                          style={{
+                            width: "75px",
+                            padding: "6px 8px",
+                            borderRadius: "6px",
+                            border: line.isZero ? "1px solid #f87171" : (isAck ? "1px solid #86efac" : "1px solid #cbd5e1"),
+                            textAlign: "center",
+                            fontSize: "13px",
+                            fontWeight: 700,
+                            backgroundColor: line.isZero ? "#fee2e2" : "#ffffff",
+                            color: line.isZero ? "#b91c1c" : "#0f172a",
+                          }}
+                        />
+                        <span style={{ fontSize: "12px", color: "#475569", fontWeight: 600 }}>{line.orderUnit}</span>
+                      </div>
+                      {line.requiresDualUnit && !line.isZero && (
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                          <span style={{ fontSize: "11px", color: "#0369a1", fontWeight: 600 }}>Counted:</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={line.receivedStockQuantity}
+                            onChange={(e) => handleStockQtyChange(idx, e.target.value)}
+                            style={{
+                              width: "75px",
+                              padding: "5px 8px",
+                              borderRadius: "6px",
+                              border: "1px solid #38bdf8",
+                              textAlign: "center",
+                              fontSize: "12px",
+                              fontWeight: 700,
+                              backgroundColor: "#f0f9ff",
+                              color: "#0369a1",
+                            }}
+                          />
+                          <span style={{ fontSize: "11px", color: "#0369a1", fontWeight: 600 }}>{line.unit}</span>
+                        </div>
+                      )}
                     </div>
 
                     <div style={{ display: "flex", gap: "6px" }}>

@@ -45,6 +45,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         line: purchaseOrderLines,
         itemName: items.nameEn,
         unit: items.unit,
+        purchaseUnit: items.purchaseUnit,
+        purchaseUnitConversion: items.purchaseUnitConversion,
       })
       .from(purchaseOrderLines)
       .innerJoin(items, eq(purchaseOrderLines.itemId, items.id))
@@ -97,6 +99,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         ...l.line,
         itemName: l.itemName,
         unit: l.unit,
+        purchaseUnit: l.purchaseUnit,
+        purchaseUnitConversion: l.purchaseUnitConversion ? Number(l.purchaseUnitConversion) : null,
+        unitOfMeasure: l.purchaseUnit || l.unit || "",
         eodClosingStock: closingStockMap.has(l.line.itemId) ? closingStockMap.get(l.line.itemId) : null,
       }))
     });

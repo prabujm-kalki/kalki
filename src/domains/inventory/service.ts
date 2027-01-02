@@ -7,6 +7,7 @@ import { authorizeInventoryOperation, loadAuthorizationGrants } from "@/lib/auth
 import { financePermissions, inventoryPermissions, isAnyPermissionAuthorized } from "@/lib/authorization-policy";
 import { processAccountingEvent } from "@/domains/finance/event-engine";
 import { appendLedgerEntry, computeBusinessDate, getLatestBalanceForVendorItem, getLatestBalancesMap, getLocationBusinessDayStartTime, resolveEmployeeIdForLocation } from "./ledger-core";
+import { resolveGrnStockConversion } from "./uom";
 
 type Actor = { id: string } | null;
 
@@ -971,6 +972,7 @@ const receivePOSchema = scopeSchema.extend({
       z.object({
         purchaseOrderLineId: z.string().uuid(),
         receivedQuantity: z.number().min(0),
+        receivedStockQuantity: z.number().min(0).optional(),
         unitRate: z.number().nonnegative().optional(),
       }),
     )
@@ -1055,6 +1057,8 @@ export async function receivePurchaseOrder(actor: Actor, input: ReceivePOInput) 
           id: items.id,
           nameEn: items.nameEn,
           unit: items.unit,
+          purchaseUnit: items.purchaseUnit,
+          purchaseUnitConversion: items.purchaseUnitConversion,
           currentPrice: items.currentPrice,
           isTrackable: items.isTrackable,
           isInventoryTracked: items.isInventoryTracked,
@@ -1141,20 +1145,36 @@ export async function receivePurchaseOrder(actor: Actor, input: ReceivePOInput) 
           .where(eq(vendorItems.id, vItem.id));
       }
 
-      await appendLedgerEntry(tx, {
-        organizationId: parsed.data.organizationId,
-        locationId: parsed.data.locationId,
-        vendorItemId: vItem.id,
-        eventType: "RECEIPT",
-        quantityChange: rQty,
-        recordedByEmployeeId,
-        referenceId: po.id,
-        businessDate,
-        unitCost: effectiveRate > 0 ? effectiveRate : null,
-        sourceType: "PO_GRN",
-        notes: parsed.data.notes ?? `PO Receipt (GRN): ${po.poNumber || po.id.slice(0, 8)}`,
+      const conv = resolveGrnStockConversion({
+        receivedOrderQty: rQty,
+        orderUnitRate: effectiveRate,
+        receivedStockQty: reqLine.receivedStockQuantity,
+        baseUnit: itemMeta.unit,
+        purchaseUnit: itemMeta.purchaseUnit,
+        purchaseUnitConversion: itemMeta.purchaseUnitConversion,
       });
-      receiptsPosted++;
+
+      if (conv.stockQty > 0) {
+        const poLabel = po.poNumber || po.id.slice(0, 8);
+        const defaultNotes = conv.requiresDualUnit
+          ? `PO Receipt (GRN): ${poLabel} (${rQty} ${conv.orderUnit} → ${conv.stockQty} ${conv.baseUnit})`
+          : `PO Receipt (GRN): ${poLabel}`;
+
+        await appendLedgerEntry(tx, {
+          organizationId: parsed.data.organizationId,
+          locationId: parsed.data.locationId,
+          vendorItemId: vItem.id,
+          eventType: "RECEIPT",
+          quantityChange: conv.stockQty,
+          recordedByEmployeeId,
+          referenceId: po.id,
+          businessDate,
+          unitCost: conv.stockUnitCost > 0 ? conv.stockUnitCost : null,
+          sourceType: "PO_GRN",
+          notes: parsed.data.notes ?? defaultNotes,
+        });
+        receiptsPosted++;
+      }
     }
 
     const nextStatus = allZero ? "cancelled" : "received";
