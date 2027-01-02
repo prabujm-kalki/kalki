@@ -32,7 +32,7 @@ const DEFAULT_SETTINGS = {
   blindEodCount: false,
   varianceTolerancePct: 2,
   varianceAlertAmount: 500,
-  autoPostEodAdjustment: false,
+  autoPostEodAdjustment: true,
   requireWasteApprovalAboveAmount: 500,
   defaultWastageReason: "SPOILAGE" as (typeof wastageReasonCodes)[number],
   businessDayStartTime: "06:00",

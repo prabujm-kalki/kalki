@@ -50,10 +50,36 @@ async function findActiveRecipe(
         sql`(${itemRecipes.locationId} IS NULL OR ${itemRecipes.locationId} = ${locationId})`,
       ),
     );
-  if (candidates.length === 0) return null;
-  // Prefer branch-specific override over org-wide template
-  const branchOverride = candidates.find((r: any) => r.locationId === locationId);
-  return branchOverride ?? candidates[0];
+  if (candidates.length > 0) {
+    // Prefer branch-specific override over org-wide template
+    const branchOverride = candidates.find((r: any) => r.locationId === locationId);
+    return branchOverride ?? candidates[0];
+  }
+
+  // Fallback: match by normalized dish name across duplicate per-location master items
+  const [sellable] = await tx
+    .select({ nameEn: items.nameEn })
+    .from(items)
+    .where(eq(items.id, sellableItemId))
+    .limit(1);
+  const normName = (sellable?.nameEn || "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!normName) return null;
+
+  const fallbackCandidates = await tx
+    .select({ recipe: itemRecipes })
+    .from(itemRecipes)
+    .innerJoin(items, eq(itemRecipes.sellableItemId, items.id))
+    .where(
+      and(
+        eq(itemRecipes.organizationId, organizationId),
+        eq(itemRecipes.isActive, true),
+        sql`(${itemRecipes.locationId} IS NULL OR ${itemRecipes.locationId} = ${locationId})`,
+        sql`LOWER(REGEXP_REPLACE(TRIM(${items.nameEn}), '\\s+', ' ', 'g')) = ${normName}`,
+      ),
+    );
+  if (fallbackCandidates.length === 0) return null;
+  const branchOverride = fallbackCandidates.find((r: any) => r.recipe.locationId === locationId);
+  return (branchOverride ?? fallbackCandidates[0]).recipe;
 }
 
 async function resolveVendorItemForIngredient(
@@ -91,7 +117,32 @@ async function resolveVendorItemForIngredient(
     )
     .limit(1);
 
-  return vi ?? null;
+  if (vi) return vi;
+
+  // Fallback: match by normalized item name across duplicate per-location master items
+  const [ing] = await tx
+    .select({ nameEn: items.nameEn })
+    .from(items)
+    .where(eq(items.id, itemId))
+    .limit(1);
+  const normName = (ing?.nameEn || "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!normName) return null;
+
+  const [byName] = await tx
+    .select({ vi: vendorItems })
+    .from(vendorItems)
+    .leftJoin(items, eq(vendorItems.itemId, items.id))
+    .where(
+      and(
+        eq(vendorItems.organizationId, organizationId),
+        eq(vendorItems.locationId, locationId),
+        eq(vendorItems.isActive, true),
+        sql`(LOWER(REGEXP_REPLACE(TRIM(${items.nameEn}), '\\s+', ' ', 'g')) = ${normName} OR LOWER(REGEXP_REPLACE(TRIM(${vendorItems.itemName}), '\\s+', ' ', 'g')) = ${normName})`,
+      ),
+    )
+    .limit(1);
+
+  return byName?.vi ?? null;
 }
 
 /**
@@ -203,7 +254,7 @@ async function explodeRecipeToLedger(
         isInventoryTracked: items.isInventoryTracked,
       })
       .from(items)
-      .where(eq(items.id, rLine.ingredientItemId))
+      .where(eq(items.id, vi.itemId ?? rLine.ingredientItemId))
       .limit(1);
 
     if (ingItem && (ingItem.isTrackable === false || ingItem.isInventoryTracked === false)) {

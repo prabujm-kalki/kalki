@@ -360,6 +360,11 @@ export function EodStockCloseClient({
       {message && (
         <div
           style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "0.6rem",
             padding: "0.75rem 1rem",
             borderRadius: "8px",
             fontSize: "0.85rem",
@@ -369,7 +374,13 @@ export function EodStockCloseClient({
             border: `1px solid ${message.type === "success" ? "#a7f3d0" : "#fecaca"}`,
           }}
         >
-          {message.text}
+          <span>{message.text}</span>
+          {message.type === "success" && (
+            <span style={{ display: "inline-flex", gap: "0.75rem", fontSize: "0.8rem", fontWeight: 600 }}>
+              <a href="/inventory/reports" style={{ color: "#065f46", textDecoration: "underline" }}>View Difference Report</a>
+              <a href="/inventory/eod-count" style={{ color: "#065f46", textDecoration: "underline" }}>Review / Approve EOD</a>
+            </span>
+          )}
         </div>
       )}
 

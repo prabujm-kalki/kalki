@@ -5,6 +5,7 @@ import { isValidUuid } from "@/domains/inventory/ledger-core";
 import { getVarianceReport } from "@/domains/inventory/variance.service";
 import { listEodSessions } from "@/domains/inventory/eod-reconciliation.service";
 import {
+  getEodDifferenceReport,
   getEodTrendReport,
   getMenuCostingReport,
   getStockMovementStatement,
@@ -37,6 +38,8 @@ export async function GET(req: NextRequest) {
   const fromDate = from
     ? new Date(`${from}T00:00:00+05:30`)
     : new Date(toDate.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const toBusinessDate = to || toDate.toISOString().slice(0, 10);
+  const fromBusinessDate = from || fromDate.toISOString().slice(0, 10);
 
   if (type === "variance") {
     const report = await getVarianceReport({ organizationId, locationId, fromDate, toDate });
@@ -54,14 +57,19 @@ export async function GET(req: NextRequest) {
     const sessions = await listEodSessions(organizationId, locationId, 60);
     return NextResponse.json({ sessions });
   }
+  if (type === "eod_difference") {
+    const rows = await getEodDifferenceReport({ organizationId, locationId, fromBusinessDate, toBusinessDate });
+    return NextResponse.json({ rows });
+  }
 
-  const [trend, variance, menuCosting, statement, eodSessions] = await Promise.all([
+  const [trend, variance, menuCosting, statement, eodSessions, eodDifferences] = await Promise.all([
     getEodTrendReport(organizationId, locationId, 14),
     getVarianceReport({ organizationId, locationId, fromDate, toDate }),
     getMenuCostingReport(organizationId, locationId),
     getStockMovementStatement({ organizationId, locationId, fromDate, toDate }),
     listEodSessions(organizationId, locationId, 30),
+    getEodDifferenceReport({ organizationId, locationId, fromBusinessDate, toBusinessDate }),
   ]);
 
-  return NextResponse.json({ trend, variance, menuCosting, statement, eodSessions });
+  return NextResponse.json({ trend, variance, menuCosting, statement, eodSessions, eodDifferences });
 }

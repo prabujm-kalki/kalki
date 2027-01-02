@@ -6,6 +6,7 @@ import {
   itemRecipes,
   items,
   posItemMappings,
+  stockCountLines,
   stockCountSessions,
   vendorItems,
 } from "@/db/schema";
@@ -285,4 +286,58 @@ export async function getEodTrendReport(organizationId: string, locationId: stri
       surplusValue: Number(r.totalSurplusValue || 0),
       accuracyPct: r.totalItems > 0 ? Math.round((r.matchedItems / r.totalItems) * 100) : 100,
     }));
+}
+
+export async function getEodDifferenceReport(params: {
+  organizationId: string;
+  locationId: string;
+  fromBusinessDate: string;
+  toBusinessDate: string;
+}) {
+  const { organizationId, locationId, fromBusinessDate, toBusinessDate } = params;
+  const rows = await db
+    .select({
+      id: stockCountLines.id,
+      sessionId: stockCountSessions.id,
+      businessDate: stockCountSessions.businessDate,
+      sessionStatus: stockCountSessions.status,
+      itemName: stockCountLines.itemName,
+      unitOfMeasure: stockCountLines.unitOfMeasure,
+      openingQty: stockCountLines.openingQty,
+      receiptQty: stockCountLines.receiptQty,
+      saleDeductionQty: stockCountLines.saleDeductionQty,
+      wasteQty: stockCountLines.wasteQty,
+      expectedQty: stockCountLines.expectedQty,
+      physicalQty: stockCountLines.physicalQty,
+      varianceQty: stockCountLines.varianceQty,
+      variancePct: stockCountLines.variancePct,
+      varianceValue: stockCountLines.varianceValue,
+      status: stockCountLines.status,
+      reasonCode: stockCountLines.reasonCode,
+    })
+    .from(stockCountLines)
+    .innerJoin(stockCountSessions, eq(stockCountLines.sessionId, stockCountSessions.id))
+    .where(
+      and(
+        eq(stockCountSessions.organizationId, organizationId),
+        eq(stockCountSessions.locationId, locationId),
+        eq(stockCountSessions.sessionType, "EOD"),
+        gte(stockCountSessions.businessDate, fromBusinessDate),
+        lte(stockCountSessions.businessDate, toBusinessDate),
+      ),
+    )
+    .orderBy(desc(stockCountSessions.businessDate), desc(stockCountSessions.createdAt), stockCountLines.itemName);
+
+  return rows.map((r) => ({
+    ...r,
+    openingQty: Number(r.openingQty || 0),
+    receiptQty: Number(r.receiptQty || 0),
+    saleDeductionQty: Number(r.saleDeductionQty || 0),
+    wasteQty: Number(r.wasteQty || 0),
+    expectedQty: Number(r.expectedQty || 0),
+    physicalQty: Number(r.physicalQty || 0),
+    varianceQty: Number(r.varianceQty || 0),
+    variancePct: Number(r.variancePct || 0),
+    varianceValue: Number(r.varianceValue || 0),
+  }));
 }

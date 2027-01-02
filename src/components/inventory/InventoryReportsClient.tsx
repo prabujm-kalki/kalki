@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BarChart3, Download, Printer } from "lucide-react";
 import {
@@ -20,7 +21,7 @@ import { InventoryNav } from "./InventoryNav";
 
 export function InventoryReportsClient() {
   const { selected } = useSessionView();
-  const [tab, setTab] = useState<"TREND" | "MENU" | "STATEMENT" | "VARIANCE">("TREND");
+  const [tab, setTab] = useState<"EOD_DIFF" | "TREND" | "MENU" | "STATEMENT" | "VARIANCE">("EOD_DIFF");
   const [from, setFrom] = useState(() => new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
   const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
   const [loading, setLoading] = useState(true);
@@ -34,7 +35,8 @@ export function InventoryReportsClient() {
     menuCosting: any[];
     statement: any[];
     eodSessions: any[];
-  }>({ trend: [], variance: [], menuCosting: [], statement: [], eodSessions: [] });
+    eodDifferences: any[];
+  }>({ trend: [], variance: [], menuCosting: [], statement: [], eodSessions: [], eodDifferences: [] });
 
   const loadData = useCallback(async () => {
     if (!selected) return;
@@ -48,6 +50,7 @@ export function InventoryReportsClient() {
         menuCosting: res.menuCosting ?? [],
         statement: res.statement ?? [],
         eodSessions: res.eodSessions ?? [],
+        eodDifferences: res.eodDifferences ?? [],
       });
     } finally {
       setLoading(false);
@@ -60,7 +63,15 @@ export function InventoryReportsClient() {
 
   function exportActiveCsv() {
     const dataset =
-      tab === "MENU" ? data.menuCosting : tab === "STATEMENT" ? data.statement : tab === "VARIANCE" ? data.variance : data.trend;
+      tab === "EOD_DIFF"
+        ? data.eodDifferences
+        : tab === "MENU"
+        ? data.menuCosting
+        : tab === "STATEMENT"
+        ? data.statement
+        : tab === "VARIANCE"
+        ? data.variance
+        : data.trend;
     if (!dataset.length) return;
     const cols = Object.keys(dataset[0]);
     const csv = [
@@ -95,8 +106,21 @@ export function InventoryReportsClient() {
     return data.variance.filter((v: any) => !q || String(v.itemName || "").toLowerCase().includes(q));
   }, [data.variance, search]);
 
+  const filteredEodDiff = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return data.eodDifferences.filter((r: any) => !q || String(r.itemName || "").toLowerCase().includes(q));
+  }, [data.eodDifferences, search]);
+
   const activeTotal =
-    tab === "MENU" ? filteredMenu.length : tab === "STATEMENT" ? filteredStatement.length : tab === "VARIANCE" ? filteredVariance.length : 0;
+    tab === "EOD_DIFF"
+      ? filteredEodDiff.length
+      : tab === "MENU"
+      ? filteredMenu.length
+      : tab === "STATEMENT"
+      ? filteredStatement.length
+      : tab === "VARIANCE"
+      ? filteredVariance.length
+      : 0;
   const totalPages = Math.max(1, Math.ceil(activeTotal / pageSize));
   const safePage = Math.min(currentPage, totalPages);
   const pageStart = (safePage - 1) * pageSize;
@@ -128,6 +152,7 @@ export function InventoryReportsClient() {
 
         <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", marginTop: "0.8rem" }}>
           {[
+            { k: "EOD_DIFF" as const, l: `EOD Difference (${data.eodDifferences.length})` },
             { k: "TREND" as const, l: "EOD Variance Trend" },
             { k: "MENU" as const, l: `Menu Costing (${data.menuCosting.length})` },
             { k: "STATEMENT" as const, l: `Movement Statement (${data.statement.length})` },
@@ -142,6 +167,63 @@ export function InventoryReportsClient() {
 
       {loading ? (
         <StatusMessage tone="loading">Generating reports…</StatusMessage>
+      ) : tab === "EOD_DIFF" ? (
+        <div className="kalki-card kalki-card--p-none" style={{ overflow: "hidden" }}>
+          <FilterBar embedded searchQuery={search} onSearchChange={(val) => { setSearch(val); setCurrentPage(1); }} searchPlaceholder="Search item name…" onResetFilters={() => { setSearch(""); setCurrentPage(1); }} />
+          {filteredEodDiff.length === 0 ? (
+            <div style={{ padding: "1.5rem" }}><StatusMessage tone="empty">{data.eodDifferences.length === 0 ? "No EOD stock close submissions in this date range." : "No items match your search."}</StatusMessage></div>
+          ) : (
+            <>
+              <div style={{ overflowX: "auto" }}>
+                <table className="kalki-table" style={{ width: "100%", fontSize: "0.8rem" }}>
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Item</th>
+                      <th>Expected</th>
+                      <th>EOD Close</th>
+                      <th>Difference</th>
+                      <th>Impact (₹)</th>
+                      <th>Result</th>
+                      <th>Stock Posting</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredEodDiff.slice(pageStart, pageStart + pageSize).map((r: any) => (
+                      <tr key={r.id}>
+                        <td>{r.businessDate}</td>
+                        <td><strong>{r.itemName}</strong> ({r.unitOfMeasure})</td>
+                        <td>{r.expectedQty}</td>
+                        <td><strong>{r.physicalQty}</strong></td>
+                        <td style={{ fontWeight: 700, color: r.varianceQty < 0 ? "#dc2626" : r.varianceQty > 0 ? "#d97706" : "#059669" }}>
+                          {r.varianceQty > 0 ? `+${r.varianceQty}` : r.varianceQty} ({r.variancePct}%)
+                        </td>
+                        <td style={{ fontWeight: 600, color: r.varianceValue < 0 ? "#dc2626" : r.varianceValue > 0 ? "#d97706" : "#475569" }}>
+                          ₹{r.varianceValue}
+                        </td>
+                        <td>
+                          <span style={{ fontWeight: 700, fontSize: "0.72rem", color: r.status === "SHORTAGE" ? "#dc2626" : r.status === "SURPLUS" ? "#d97706" : "#059669" }}>
+                            {r.status}
+                          </span>
+                        </td>
+                        <td>
+                          {r.sessionStatus === "APPROVED" ? (
+                            <span style={{ fontSize: "0.74rem", fontWeight: 600, color: "#059669" }}>Updated</span>
+                          ) : (
+                            <Link href="/inventory/eod-count" style={{ fontSize: "0.74rem", fontWeight: 600, color: "#2563eb", textDecoration: "underline" }}>
+                              {r.sessionStatus} (Review)
+                            </Link>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <TablePagination totalItems={filteredEodDiff.length} currentPage={safePage} pageSize={pageSize} onPageChange={setCurrentPage} onPageSizeChange={setPageSize} itemLabel="lines" />
+            </>
+          )}
+        </div>
       ) : tab === "TREND" ? (
         <div className="kalki-card kalki-card--p-md">
           <h3 style={{ margin: "0 0 0.75rem 0" }}>Daily EOD Shortage vs Surplus Value (₹)</h3>
